@@ -1,3 +1,4 @@
+from random import sample
 from time import time
 from typing import Annotated, Literal
 
@@ -32,6 +33,10 @@ class CreateMatch(BaseModel):
 
 class MatchTarget(BaseModel):
     match_id: MatchId
+
+
+class SelectSkin(MatchTarget):
+    skin: Annotated[StrictInt, Field(ge=1, le=10)] | None
 
 
 class StartPreparation(MatchTarget):
@@ -185,6 +190,10 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "skipped": game_data.get("skipped", []),
         "finish_reason": game_data.get("finish_reason"),
         "version_names": game_data.get("version_names", {}),
+        "snake_colors": versions.round_colors(round_data, players)
+        if preparing
+        else game_data.get("snake_colors", {}),
+        "snake_skins": game_data.get("snake_skins", {}),
         "algorithm_error": game_data.get("errors", {}).get(str(team_id)),
     }
 
@@ -301,7 +310,14 @@ def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTa
             MatchRound(
                 match_id=match.id,
                 next_at=time() + 60 * data.preparation_minutes,
-                game={},
+                game={
+                    "snake_colors": dict(
+                        zip(
+                            (str(id) for id, _ in players),
+                            sample(versions.TEAM_COLORS, len(players)),
+                        )
+                    )
+                },
             )
         )
     elif action in ("cancel_preparation", "start_match_early"):
@@ -468,12 +484,43 @@ def save_online_turn(db: Session, match_id: int, previous_tick: int, turn):
     return (None if state.finished else rd.next_at), True, state.finished
 
 
+def select_skin(db: Session, team_id: int, data: SelectSkin) -> bool:
+    match = require_match(db, data.match_id)
+    round_data = db.get(MatchRound, match.id)
+    if (
+        match.status != "preparing"
+        or round_data is None
+        or round_data.next_at <= time()
+    ):
+        raise MatchError(
+            "preparation_ended", "Скин можно менять только во время подготовки."
+        )
+    membership = db.get(MatchMembership, team_id)
+    if (
+        membership is None
+        or membership.match_id != match.id
+        or membership.role == "organizer_observer"
+    ):
+        raise MatchError("forbidden", "Действие доступно только команде-участнице.")
+    team = str(team_id)
+    skins = dict(round_data.game.get("snake_skins", {}))
+    if skins.get(team) == data.skin:
+        return False
+    if data.skin is None:
+        skins.pop(team)
+    else:
+        skins[team] = data.skin
+    round_data.game = {**round_data.game, "snake_skins": skins}
+    return True
+
+
 def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
     model = {
         "create_match": CreateMatch,
         "start_preparation": StartPreparation,
         "submit_version": SubmitVersion,
         "select_version": SelectVersion,
+        "select_skin": SelectSkin,
         "rename_version": RenameVersion,
     }.get(action, MatchTarget)
     data = model.model_validate(payload)
@@ -484,6 +531,8 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         match_id = data.match_id
         if isinstance(data, (SubmitVersion, SelectVersion)):
             changed = change_version(db, team_id, data, key)
+        elif isinstance(data, SelectSkin):
+            changed = select_skin(db, team_id, data)
         else:
             changed = update_match(db, team_id, action, data)
     next_at = None

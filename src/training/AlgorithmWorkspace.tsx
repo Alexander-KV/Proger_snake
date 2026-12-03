@@ -298,7 +298,13 @@ export default function AlgorithmWorkspace({
           )}
         </section>
       </section>
-      {training && <TrainingScreen source={source} />}
+      {training && (
+        <TrainingScreen
+          source={source}
+          snakeColor={data.snake_colors[data.my_team_id]}
+          snakeSkin={data.snake_skins[data.my_team_id]}
+        />
+      )}
     </div>
   )
 }

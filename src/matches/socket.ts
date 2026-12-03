@@ -54,6 +54,8 @@ export type MatchLobbyData = MatchSummary & {
   arena: Arena | null
   skipped: TeamLabel[]
   finish_reason: 'not_enough_algorithms' | null
+  snake_colors: Record<number, string>
+  snake_skins: Record<number, number>
   version_names: Record<number, string>
   algorithm_error: AlgorithmIssue | null
   runner_waiting: boolean

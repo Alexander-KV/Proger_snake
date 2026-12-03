@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArenaBoard, ArenaResults } from './ArenaBoard'
+import { arenaColors } from './arenaColors'
 import {
   botNames,
   defaultConfig,
@@ -41,7 +42,15 @@ function describe(error: unknown) {
     : 'Не удалось выполнить действие.'
 }
 
-export default function TrainingScreen({ source }: { source: string }) {
+export default function TrainingScreen({
+  source,
+  snakeColor,
+  snakeSkin,
+}: {
+  source: string
+  snakeColor: string | undefined
+  snakeSkin: number | undefined
+}) {
   const [map, setMap] = useState<PreparedMap>()
   const [config, setConfig] = useState(defaultConfig)
   const [bots, setBots] = useState(initialBots)
@@ -226,6 +235,15 @@ export default function TrainingScreen({ source }: { source: string }) {
   }
 
   const arena = run?.arena ?? map?.arena
+  const trainingColors = snakeColor
+    ? Object.fromEntries(
+        [
+          snakeColor,
+          ...arenaColors.filter((color) => color !== snakeColor),
+        ].map((color, index) => [index + 1, color]),
+      )
+    : undefined
+  const trainingSkins = snakeSkin === undefined ? undefined : { 1: snakeSkin }
   const status = run?.arena.finished
     ? 'Матч завершён'
     : playing
@@ -242,8 +260,14 @@ export default function TrainingScreen({ source }: { source: string }) {
         <h3 id="training-title">Тестовый матч</h3>
         <span role="status">{status}</span>
       </div>
-      {arena && <ArenaBoard arena={arena} />}
-      {run && <ArenaResults arena={run.arena} />}
+      {arena && (
+        <ArenaBoard
+          arena={arena}
+          snakeColors={trainingColors}
+          snakeSkins={trainingSkins}
+        />
+      )}
+      {run && <ArenaResults arena={run.arena} snakeColors={trainingColors} />}
       {run?.error && (
         <p className="match-error" role="alert">
           Решение на такте {run.error.tick}

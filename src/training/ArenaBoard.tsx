@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import type { Cell } from '../matches/socket'
 import type { Arena } from './api'
 
-const colors = ['#377a44', '#265e9d', '#ae510b', '#784594']
+import { arenaColors } from './arenaColors'
 const legend = {
   normal: 'Обычная еда',
   gold: 'Золотая еда',
@@ -12,7 +12,15 @@ const legend = {
   shield: 'Щит',
 } as const
 
-export function ArenaBoard({ arena }: { arena: Arena }) {
+export function ArenaBoard({
+  arena,
+  snakeColors,
+  snakeSkins,
+}: {
+  arena: Arena
+  snakeColors?: Record<number, string>
+  snakeSkins?: Record<number, number>
+}) {
   function position([x, y]: Cell): CSSProperties {
     return {
       left: `${(x / arena.width) * 100}%`,
@@ -55,7 +63,12 @@ export function ArenaBoard({ arena }: { arena: Arena }) {
             snake.head && (
               <div
                 key={snake.id}
-                style={{ '--snake': colors[index] } as CSSProperties}
+                data-skin={snakeSkins?.[snake.id]}
+                style={
+                  {
+                    '--snake': snakeColors?.[snake.id] ?? arenaColors[index],
+                  } as CSSProperties
+                }
               >
                 {snake.body
                   .slice(snake.movement?.progress ? 0 : 1)
@@ -89,9 +102,11 @@ export function ArenaBoard({ arena }: { arena: Arena }) {
 export function ArenaResults({
   arena,
   versionNames = {},
+  snakeColors,
 }: {
   arena: Arena
   versionNames?: Record<number, string>
+  snakeColors?: Record<number, string>
 }) {
   if (!arena.finished) {
     return (
@@ -101,7 +116,10 @@ export function ArenaResults({
             <span>
               <span
                 className="match-team-color"
-                style={{ backgroundColor: colors[index] }}
+                style={{
+                  backgroundColor:
+                    snakeColors?.[snake.id] ?? arenaColors[index],
+                }}
               />
               {snake.name}
             </span>

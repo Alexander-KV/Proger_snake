@@ -60,6 +60,15 @@ def test_preparation_cutoff_versions_and_results_access(
         selected = mine["versions"][0]["id"]
     act(1, "select_version", **target, version_id=selected)
     act(1, "rename_version", **target, version_id=selected, name="Финал")
+    assert len(set(mine["snake_colors"].values())) == 3
+    act(1, "select_skin", **target, skin=1)
+    act(2, "select_skin", **target, skin=1)
+    with Session(engine) as db:
+        assert snapshot(db, 3, view)["snake_skins"] == {"1": 1, "2": 1}
+    act(1, "select_skin", **target, skin=None)
+    with Session(engine) as db:
+        assert snapshot(db, 1, view)["snake_skins"] == {"2": 1}
+    act(1, "select_skin", **target, skin=2)
     if early_start:
         with pytest.raises(MatchError, match="только организатору"):
             act(2, "start_match_early", **target)
@@ -68,6 +77,8 @@ def test_preparation_cutoff_versions_and_results_access(
         now = deadline
     with pytest.raises(MatchError, match="Подготовка завершена"):
         act(1, "submit_version", **target, source="late")
+    with pytest.raises(MatchError, match="во время подготовки"):
+        act(1, "select_skin", **target, skin=3)
     with Session(engine) as db:
         assert advance_round(db, match)[1:] == (True, True)
         result = snapshot(db, 3, view)
@@ -78,9 +89,17 @@ def test_preparation_cutoff_versions_and_results_access(
         state = decode_state(game["state"])
         assert result["status"] == ("running" if with_second_submission else "finished")
         assert len(state.snakes) in (0, 2)
-        if not with_second_submission:
+        if with_second_submission:
+            colors = result["snake_colors"]
+            assert set(colors) == {"1", "2"}
+            assert colors == {key: mine["snake_colors"][key] for key in colors}
+            assert result["snake_skins"] == {"1": 2, "2": 1}
+        else:
             assert result["arena"]["winners"] == []
             assert result["finish_reason"] == "not_enough_algorithms"
+    if with_second_submission:
+        with pytest.raises(MatchError, match="во время подготовки"):
+            act(1, "select_skin", **target, skin=None)
 
 
 def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypatch):

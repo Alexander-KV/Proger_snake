@@ -41,6 +41,7 @@ class Message(BaseModel):
         "submit_version",
         "rename_version",
         "select_version",
+        "select_skin",
         "cancel_countdown",
     ]
     request_id: str = Field(pattern=r"^[a-fA-F0-9]{32}$")
@@ -336,6 +337,8 @@ class MatchSocket:
                 self.schedule(value, next_at)
             if message.type in ("submit_version", "select_version", "rename_version"):
                 await self.publish(value, include_list=False, team_id=peer.team_id)
+            elif message.type == "select_skin":
+                await self.publish(value, include_list=False)
             else:
                 await self.publish(value)
 

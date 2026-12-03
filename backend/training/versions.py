@@ -11,6 +11,13 @@ from backend.training.maps import ArenaConfig, generate_map
 from backend.training.state import ArenaState, encode_state
 
 ROUND_FORMAT = 2
+TEAM_COLORS = ("#377a44", "#265e9d", "#ae510b", "#784594", "#9f3053", "#20767b")
+
+
+def round_colors(round_data: MatchRound, players: list[dict]) -> dict:
+    return round_data.game.get(
+        "snake_colors", dict(zip((str(p["id"]) for p in players), TEAM_COLORS))
+    )
 
 
 def personal_versions(db: Session, match_id: int, team_id: int):
@@ -104,11 +111,15 @@ def freeze(db: Session, round_data: MatchRound, board_size: int) -> bool:
         if enough
         else ArenaState(width=board_size, height=board_size, snakes=())
     )
+    colors = round_colors(round_data, preparation.participants)
+    skins = round_data.game.get("snake_skins", {})
     round_data.game = {
         "format": ROUND_FORMAT,
         "state": encode_state(state),
         "versions": versions,
         "version_names": names,
+        "snake_colors": {team: colors[team] for team in versions},
+        "snake_skins": {team: skins[team] for team in versions if team in skins},
         "memories": {},
         "errors": {},
         "skipped": skipped,

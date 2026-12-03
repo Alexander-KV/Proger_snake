@@ -4,6 +4,7 @@ import MatchArena, { MatchScores } from './MatchArena'
 import MatchControls from './MatchControls'
 import MatchGuide from './MatchGuide'
 import PreparationClock from './PreparationClock'
+import SnakeSkinMenu from './SnakeSkinMenu'
 import { MatchError, MatchSocket } from './socket'
 import useMatchSubscription from './useMatchSubscription'
 import '../training/training.css'
@@ -53,7 +54,8 @@ export default function MatchLobby({
       | 'start_preparation'
       | 'start_match_early'
       | 'cancel_preparation'
-      | 'cancel_countdown',
+      | 'cancel_countdown'
+      | 'select_skin',
     payload: object = {},
   ) {
     setBusy(true)
@@ -102,6 +104,7 @@ export default function MatchLobby({
   const isOrganizer = data.my_role !== 'participant'
   const finished = data.status === 'finished'
   const waiting = data.status === 'waiting'
+  const myColor = data.snake_colors[data.my_team_id]
   return (
     <div
       className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}`}
@@ -113,11 +116,23 @@ export default function MatchLobby({
           serverTime={data.server_time}
         />
       ) : data.arena ? (
-        <ArenaBoard arena={data.arena} />
+        <ArenaBoard
+          arena={data.arena}
+          snakeColors={data.snake_colors}
+          snakeSkins={data.snake_skins}
+        />
       ) : (
         <MatchArena data={data} />
       )}
 
+      {data.status === 'preparing' && myColor && (
+        <SnakeSkinMenu
+          color={myColor}
+          skin={data.snake_skins[data.my_team_id]}
+          disabled={busy || !online}
+          onSelect={(skin) => void act('select_skin', { skin })}
+        />
+      )}
       {data.status === 'preparing' && data.my_role !== 'organizer_observer' && (
         <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
           <AlgorithmWorkspace data={data} socket={socket} online={online} />
@@ -137,6 +152,7 @@ export default function MatchLobby({
             <ArenaResults
               arena={data.arena}
               versionNames={data.version_names}
+              snakeColors={data.snake_colors}
             />
             {data.runner_waiting && (
               <p className="match-error" role="status">
