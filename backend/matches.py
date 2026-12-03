@@ -304,12 +304,15 @@ def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTa
                 game={},
             )
         )
-    elif action == "cancel_preparation":
+    elif action in ("cancel_preparation", "start_match_early"):
         pending = db.get(MatchRound, match.id)
         if match.status != "preparing" or pending is None or pending.next_at <= time():
             raise MatchError("no_preparation", "Сейчас нет активной подготовки.")
-        match.status = "waiting"
-        db.delete(pending)
+        if action == "start_match_early":
+            pending.next_at = time()
+        else:
+            match.status = "waiting"
+            db.delete(pending)
     elif action == "cancel_countdown":
         if match.status != "countdown":
             raise MatchError("no_countdown", "Сейчас нет активного отсчёта.")
@@ -484,7 +487,7 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         else:
             changed = update_match(db, team_id, action, data)
     next_at = None
-    if action == "start_preparation":
+    if action in ("start_preparation", "start_match_early"):
         next_at = db.get_one(MatchRound, match_id).next_at
     db.commit()
     return match_id, changed, next_at

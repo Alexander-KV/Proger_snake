@@ -9,9 +9,10 @@ from backend.models import MatchRound, Team
 from backend.training.state import decode_state
 
 
+@pytest.mark.parametrize("early_start", [False, True])
 @pytest.mark.parametrize("with_second_submission", [True, False])
 def test_preparation_cutoff_versions_and_results_access(
-    tmp_path, monkeypatch, with_second_submission
+    tmp_path, monkeypatch, with_second_submission, early_start
 ):
     engine = create_engine(f"sqlite:///{tmp_path / 'match.db'}")
     SQLModel.metadata.create_all(engine)
@@ -59,7 +60,12 @@ def test_preparation_cutoff_versions_and_results_access(
         selected = mine["versions"][0]["id"]
     act(1, "select_version", **target, version_id=selected)
     act(1, "rename_version", **target, version_id=selected, name="Финал")
-    now = deadline
+    if early_start:
+        with pytest.raises(MatchError, match="только организатору"):
+            act(2, "start_match_early", **target)
+        assert act(1, "start_match_early", **target)[1:] == (True, now)
+    else:
+        now = deadline
     with pytest.raises(MatchError, match="Подготовка завершена"):
         act(1, "submit_version", **target, source="late")
     with Session(engine) as db:

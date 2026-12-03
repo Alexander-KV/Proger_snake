@@ -6,6 +6,7 @@ export default function MatchControls({
   disabled,
   onStart,
   onCancelCountdown,
+  onStartEarly,
   onCancelPreparation,
   onCancelMatch,
 }: {
@@ -13,6 +14,7 @@ export default function MatchControls({
   disabled: boolean
   onStart: (minutes: number) => void
   onCancelCountdown: () => void
+  onStartEarly: () => void
   onCancelPreparation: () => void
   onCancelMatch: () => void
 }) {
@@ -60,13 +62,28 @@ export default function MatchControls({
         </form>
       )}
       {data.status === 'preparing' && (
-        <button
-          className="match-button"
-          disabled={disabled}
-          onClick={onCancelPreparation}
-        >
-          Остановить подготовку
-        </button>
+        <>
+          <p className="match-muted" id="match-start-early-hint">
+            Для игры нужны отправленные алгоритмы хотя бы двух команд.
+          </p>
+          <div className="match-actions">
+            <button
+              className="match-button is-primary"
+              disabled={disabled}
+              aria-describedby="match-start-early-hint"
+              onClick={onStartEarly}
+            >
+              Начать игру досрочно
+            </button>
+            <button
+              className="match-button"
+              disabled={disabled}
+              onClick={onCancelPreparation}
+            >
+              Остановить подготовку
+            </button>
+          </div>
+        </>
       )}
       {data.status === 'countdown' && (
         <button

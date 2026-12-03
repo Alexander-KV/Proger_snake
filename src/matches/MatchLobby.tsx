@@ -51,6 +51,7 @@ export default function MatchLobby({
       | 'close_match'
       | 'leave_match'
       | 'start_preparation'
+      | 'start_match_early'
       | 'cancel_preparation'
       | 'cancel_countdown',
     payload: object = {},
@@ -230,6 +231,7 @@ export default function MatchLobby({
             onStart={(minutes) =>
               void act('start_preparation', { preparation_minutes: minutes })
             }
+            onStartEarly={() => void act('start_match_early')}
             onCancelPreparation={() => void act('cancel_preparation')}
             onCancelCountdown={() => void act('cancel_countdown')}
             onCancelMatch={() => {
