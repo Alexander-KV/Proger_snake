@@ -35,8 +35,19 @@ def test_preparation_cutoff_versions_and_results_access(
         with Session(engine) as db:
             return mutate(db, id, action, data, key)
 
+    board = dict(
+        width=8,
+        height=12,
+        normal=0,
+        gold=2,
+        water=5,
+        poison=0,
+        shields=3,
+        obstacles=1,
+        gold_refill_ticks=4,
+    )
     match, _, _ = act(
-        1, "create_match", organizer_role="organizer_player", board_size=16, capacity=3
+        1, "create_match", organizer_role="organizer_player", board=board, capacity=3
     )
     target = {"match_id": match}
     for id in (2, 3):
@@ -72,7 +83,17 @@ def test_preparation_cutoff_versions_and_results_access(
         state = decode_state(game["state"])
         assert result["status"] == ("running" if with_second_submission else "finished")
         assert len(state.snakes) in (0, 2)
-        if not with_second_submission:
+        assert (state.width, state.height) == (8, 12)
+        if with_second_submission:
+            assert sorted(state.food.values()) == ["gold", "gold"]
+            assert (
+                len(state.water),
+                len(state.poison),
+                len(state.shields),
+                len(state.obstacles),
+            ) == (5, 0, 3, 1)
+            assert state.food_refill_ticks["gold"] == 4
+        else:
             assert result["arena"]["winners"] == []
             assert result["finish_reason"] == "not_enough_algorithms"
 

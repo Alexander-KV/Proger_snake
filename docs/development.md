@@ -65,8 +65,8 @@
 - Если новый тест не добавлен, выполнять подходящие существующие автоматические
   и ручные проверки; в итоговом ответе указывать, что проверено, что не проверено и почему.
   При изменении кода обязательны `npm run lint` и `npm run build`.
-- Во frontend тестовый раннер пока не настроен. Для backend используется pytest:
-  `uv run --project backend --locked python -m pytest backend/tests`.
+- `npm test` запускает тесты интерполяции и редактора карт на встроенном раннере Node.js.
+  Тесты backend запускаются через `uv run --project backend --locked python -m pytest backend/tests`.
 
 ## Форматирование кода
 

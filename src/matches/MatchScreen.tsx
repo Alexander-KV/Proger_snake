@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { getRoute, openRoute, type MatchRoute } from '../routes'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
 import MatchLobby from './MatchLobby'
-import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
 import { MatchSocket, type Connection } from './socket'
 import './matches.css'
 
@@ -34,9 +34,9 @@ export default function MatchScreen({
         ? 'Матчи'
         : 'Матч #' + route
   const previous =
-    route === 'new' || route === 'list' ? onMenu : () => openMatchRoute('list')
+    route === 'new' || route === 'list' ? onMenu : () => openRoute('list')
   function navigate(target: MatchRoute) {
-    if (getMatchRoute() === route) openMatchRoute(target)
+    if (getRoute() === route) openRoute(target)
   }
   return (
     <main className="match-screen" id="main">

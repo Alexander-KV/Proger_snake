@@ -1,7 +1,14 @@
 from time import time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StrictInt, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import func, text
 from sqlmodel import Session, select
 
@@ -10,13 +17,22 @@ from backend.models import (
     AlgorithmSelection,
     AlgorithmVersion,
     Match,
+    MatchBoard,
     MatchMembership,
     MatchPreparation,
     MatchRound,
     Team,
 )
 from backend.training import versions
+from backend.training.maps import (
+    BoardConfig,
+    MapDraft,
+    board_from_map,
+    map_object_counts,
+    materialize_map,
+)
 from backend.training.protocol import SOURCE_LIMIT
+from backend.training.saved_maps import owned_map
 from backend.training.state import arena_view, decode_state, encode_state
 
 MINIMUM_PLAYERS = 2
@@ -26,8 +42,30 @@ MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 class CreateMatch(BaseModel):
     capacity: Literal[2, 3, 4]
-    board_size: Literal[16, 24, 32]
     organizer_role: Literal["organizer_observer", "organizer_player"]
+    board: BoardConfig | None = None
+    board_size: Literal[16, 24, 32] | None = None
+    map_id: MatchId | None = None
+    map_draft: MapDraft | None = None
+
+    @model_validator(mode="after")
+    def one_board_format(self):
+        if (
+            sum(
+                value is not None
+                for value in (self.board, self.board_size, self.map_id, self.map_draft)
+            )
+            > 1
+        ):
+            raise ValueError("Укажите один формат настроек поля.")
+        if self.map_draft is not None and "seed" not in self.map_draft.model_fields_set:
+            raise ValueError("Укажите seed карты.")
+        return self
+
+    def board_config(self) -> BoardConfig:
+        if self.board_size is not None:
+            return BoardConfig(width=self.board_size, height=self.board_size)
+        return self.board if self.board is not None else BoardConfig()
 
 
 class MatchTarget(BaseModel):
@@ -96,11 +134,19 @@ def player_count(db: Session, match_id: int) -> int:
     ).one()
 
 
-def summarize(match: Match, count: int) -> dict:
+def saved_board(match: Match, stored: MatchBoard | None) -> BoardConfig:
+    if stored is not None:
+        return BoardConfig.model_validate(stored.config.get("board", stored.config))
+    return BoardConfig(width=match.board_size, height=match.board_size)
+
+
+def summarize(match: Match, count: int, board: BoardConfig) -> dict:
     return {
         "id": match.id,
         "capacity": match.capacity,
         "board_size": match.board_size,
+        "width": board.width,
+        "height": board.height,
         "participant_count": count,
         "status": match.status,
     }
@@ -116,14 +162,18 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
             .subquery()
         )
         rows = db.exec(
-            select(Match, func.coalesce(counts.c.players, 0))
+            select(Match, func.coalesce(counts.c.players, 0), MatchBoard)
             .outerjoin(counts, Match.id == counts.c.match_id)
+            .outerjoin(MatchBoard, Match.id == MatchBoard.match_id)
             .where(Match.status.in_(("waiting", "preparing", "countdown", "running")))
             .order_by(Match.created_at.desc(), Match.id.desc())
         )
         return {
             "current_match_id": membership.match_id if membership else None,
-            "matches": [summarize(match, count) for match, count in rows],
+            "matches": [
+                summarize(match, count, saved_board(match, stored))
+                for match, count, stored in rows
+            ],
         }
 
     if view.match_id is None:
@@ -162,10 +212,15 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
 
     organizer = db.get(Team, match.organizer_team_id)
     assert organizer is not None
+    stored = db.get(MatchBoard, match.id)
+    board = saved_board(match, stored)
     preparing = match.status == "preparing" and round_data is not None
     return {
-        **summarize(match, len(players)),
+        **summarize(match, len(players), board),
+        "board": board.model_dump() if modern or not game_data else None,
+        "map_name": stored.config.get("map_name") if stored else None,
         "organizer": {"id": organizer.id, "name": organizer.name},
+        "organizer_role": match.organizer_role,
         "participants": players,
         "my_role": role,
         "my_team_id": team_id,
@@ -209,6 +264,55 @@ def require_available(membership: MatchMembership | None):
         )
 
 
+def initial_board(
+    db: Session, team_id: int, data: CreateMatch
+) -> tuple[BoardConfig, dict]:
+    try:
+        if data.map_id is not None:
+            row = owned_map(db, team_id, data.map_id)
+            if row is None:
+                raise MatchError("map_not_found", "Карта не найдена.")
+            state = decode_state(row.data["state"])
+            name = row.name
+        elif data.map_draft is not None:
+            state = materialize_map(data.map_draft)
+            name = "Карта из редактора"
+        else:
+            board = data.board_config()
+            map_object_counts(board, board.width * board.height - 3 * data.capacity)
+            return board, board.model_dump()
+
+        board = board_from_map(state)
+        if len(state.snakes) < data.capacity:
+            raise ValueError(
+                f"На карте предусмотрено {len(state.snakes)} стартовых мест."
+            )
+        return board, {
+            "board": board.model_dump(),
+            "layout": encode_state(state),
+            "map_id": data.map_id,
+            "map_name": name,
+        }
+    except ValueError as exc:
+        raise MatchError("invalid_request", str(exc)) from exc
+
+
+def same_board_request(
+    match: Match, stored: MatchBoard | None, data: CreateMatch
+) -> bool:
+    config = stored.config if stored is not None else {}
+    if data.map_id is not None:
+        return config.get("map_id") == data.map_id
+    if data.map_draft is not None:
+        if config.get("map_id") is not None or "layout" not in config:
+            return False
+        try:
+            return materialize_map(data.map_draft) == decode_state(config["layout"])
+        except ValueError:
+            return False
+    return "layout" not in config and saved_board(match, stored) == data.board_config()
+
+
 def create_match(
     db: Session, team_id: int, data: CreateMatch, request_id: str
 ) -> tuple[int, bool]:
@@ -218,8 +322,10 @@ def create_match(
         )
     ).first()
     if previous is not None:
-        if any(
-            getattr(previous, key) != value for key, value in data.model_dump().items()
+        if (
+            previous.capacity != data.capacity
+            or previous.organizer_role != data.organizer_role
+            or not same_board_request(previous, db.get(MatchBoard, previous.id), data)
         ):
             raise MatchError(
                 "request_id_reused",
@@ -229,8 +335,11 @@ def create_match(
         return previous.id, False
 
     require_available(db.get(MatchMembership, team_id))
+    board, config = initial_board(db, team_id, data)
     match = Match(
-        **data.model_dump(),
+        capacity=data.capacity,
+        board_size=board.width,
+        organizer_role=data.organizer_role,
         organizer_team_id=team_id,
         request_id=request_id,
         created_at=time(),
@@ -238,6 +347,7 @@ def create_match(
     db.add(match)
     db.flush()
     assert match.id is not None
+    db.add(MatchBoard(match_id=match.id, config=config))
     db.add(
         MatchMembership(team_id=team_id, match_id=match.id, role=data.organizer_role)
     )
@@ -348,7 +458,12 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
     if round_data.next_at > now:
         return round_data.next_at, False, False
     if match.status == "preparing":
-        running = versions.freeze(db, round_data, match.board_size)
+        stored = db.get(MatchBoard, match_id)
+        board = saved_board(match, stored)
+        layout = stored.config.get("layout") if stored else None
+        running = versions.freeze(
+            db, round_data, board, decode_state(layout) if layout is not None else None
+        )
         match.status = "running" if running else "finished"
         round_data.next_at = now
         if not running:

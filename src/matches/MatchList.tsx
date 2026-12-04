@@ -108,7 +108,7 @@ export default function MatchList({
                         {match.participant_count} / {match.capacity}
                       </td>
                       <td>
-                        {match.board_size} × {match.board_size}
+                        {match.width} × {match.height}
                       </td>
                       <td>
                         {!waiting

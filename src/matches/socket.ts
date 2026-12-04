@@ -1,4 +1,5 @@
-import type { AlgorithmIssue, Arena } from '../training/api'
+import type { AlgorithmIssue, Arena, Draft } from '../training/api'
+import type { MatchBoardConfig } from './settings'
 
 export type OrganizerRole = 'organizer_observer' | 'organizer_player'
 export type MatchRole = OrganizerRole | 'participant'
@@ -9,7 +10,8 @@ type MatchStatus =
 export type MatchSummary = {
   id: number
   capacity: number
-  board_size: number
+  width: number
+  height: number
   participant_count: number
   status: MatchStatus
 }
@@ -45,7 +47,10 @@ export type AlgorithmVersion = {
 }
 
 export type MatchLobbyData = MatchSummary & {
+  board: MatchBoardConfig | null
+  map_name: string | null
   organizer: TeamLabel
+  organizer_role: OrganizerRole
   participants: TeamLabel[]
   my_role: MatchRole
   my_team_id: number
@@ -65,9 +70,8 @@ export type MatchLobbyData = MatchSummary & {
 
 export type CreateMatchInput = {
   capacity: number
-  board_size: number
   organizer_role: OrganizerRole
-}
+} & ({ board: MatchBoardConfig } | { map_id: number } | { map_draft: Draft })
 
 export type MatchView = { view: 'list' } | { view: 'lobby'; match_id: number }
 export type Connection = 'connecting' | 'online' | 'offline'
@@ -111,7 +115,7 @@ type Pending = {
 type Subscription = {
   id?: string
   view: MatchView
-  onSnapshot: (value: MatchSnapshot) => void
+  onSnapshot: (value: MatchSnapshot, subscriptionId: string) => void
   onError: (error: MatchError) => void
 }
 
@@ -188,7 +192,8 @@ export class MatchSocket {
     if (message.type === 'snapshot' || message.type === 'subscription_end') {
       const subscription = this.subscription
       if (subscription?.id !== message.subscription_id) return
-      if (message.type === 'snapshot') subscription.onSnapshot(message.payload)
+      if (message.type === 'snapshot')
+        subscription.onSnapshot(message.payload, message.subscription_id)
       else subscription.onError(new MatchError(message.message, message.code))
       return
     }

@@ -1,7 +1,13 @@
 import pytest
 
 from backend.training.engine import advance
-from backend.training.state import ArenaState, Snake, build_observation
+from backend.training.state import (
+    ArenaState,
+    Snake,
+    build_observation,
+    decode_state,
+    encode_state,
+)
 
 
 def snake(id, body, direction="RIGHT", **kwargs):
@@ -123,3 +129,35 @@ def test_poison_releases_second_tail_only_if_eater_survives():
     assert state.snakes[0].alive and state.snakes[1].length == 2
     state = advance(arena(first, snake(2, body, "UP"), poison={(3, 0)}), {})
     assert state.winners == [] and not any(s.alive for s in state.snakes)
+
+
+@pytest.mark.parametrize("gold_interval", [0, 3])
+def test_food_replenishes_by_kind_at_configured_ticks(gold_interval):
+    first = snake(1, [(2, 2), (1, 2)])
+    second = snake(2, [(2, 6), (1, 6)])
+    state = arena(
+        first,
+        second,
+        food={(3, 2): "normal", (3, 6): "gold"},
+        food_targets={"normal": 1, "gold": 1},
+        food_refill_ticks={"normal": 2, "gold": gold_interval},
+    )
+    state = advance(state, {})
+    assert state.tick == 1 and not state.food
+    state = advance(decode_state(encode_state(state)), {})
+    assert state.tick == 2 and list(state.food.values()) == ["normal"]
+    state = advance(state, {})
+    assert state.tick == 3
+    assert ("gold" in state.food.values()) == (gold_interval == 3)
+
+
+def test_saved_state_without_refill_settings_keeps_immediate_refill():
+    first = snake(1, [(2, 2), (1, 2)])
+    second = snake(2, [(2, 6), (1, 6)])
+    state = arena(first, second, food={(3, 2): "normal"}, food_targets={"normal": 1})
+    data = encode_state(state)
+    del data["food_refill_ticks"]
+
+    next_state = advance(decode_state(data), {})
+    assert next_state.snakes[0].score == 10
+    assert list(next_state.food.values()) == ["normal"]

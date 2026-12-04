@@ -3,6 +3,7 @@ import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
 import MatchArena, { MatchScores } from './MatchArena'
 import MatchControls from './MatchControls'
 import MatchGuide from './MatchGuide'
+import MatchSettingsSummary from './MatchSettingsSummary'
 import PreparationClock from './PreparationClock'
 import { MatchError, MatchSocket } from './socket'
 import useMatchSubscription from './useMatchSubscription'
@@ -21,10 +22,11 @@ export default function MatchLobby({
   matchId: number
   onBack: () => void
 }) {
-  const { data, error, retry } = useMatchSubscription(socket, {
-    view: 'lobby',
-    match_id: matchId,
-  })
+  const { data, error, retry, subscriptionId, receivedAt } =
+    useMatchSubscription(socket, {
+      view: 'lobby',
+      match_id: matchId,
+    })
   const [guide, setGuide] = useState<'rules' | 'docs'>()
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -112,14 +114,27 @@ export default function MatchLobby({
           serverTime={data.server_time}
         />
       ) : data.arena ? (
-        <ArenaBoard arena={data.arena} />
+        <ArenaBoard
+          key={subscriptionId}
+          arena={data.arena}
+          receivedAt={receivedAt}
+          animate={online}
+        />
       ) : (
-        <MatchArena data={data} />
+        <MatchArena
+          key={subscriptionId}
+          data={data}
+          receivedAt={receivedAt}
+          animate={online}
+        />
       )}
 
       {data.status === 'preparing' && data.my_role !== 'organizer_observer' && (
         <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
-          <AlgorithmWorkspace data={data} socket={socket} online={online} />
+          <AlgorithmWorkspace
+            draftKey={`snake-arena-draft-${data.my_team_id}-${data.id}`}
+            match={{ data, socket, online }}
+          />
         </Suspense>
       )}
 
@@ -191,6 +206,7 @@ export default function MatchLobby({
         ) : (
           <p className="match-empty-roster">Пока никто не присоединился.</p>
         )}
+        <MatchSettingsSummary data={data} />
         {waiting && (
           <div className="match-resources">
             <h3>Перед началом</h3>

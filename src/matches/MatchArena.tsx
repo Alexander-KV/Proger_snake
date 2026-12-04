@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
+import SnakeLayer, { type SnakePlayback } from '../arena/SnakeLayer'
 import type { Cell, MatchLobbyData } from './socket'
 
 const teamColors = ['#8ce65d', '#58b9ff', '#ff9f61', '#d8a8ff']
@@ -35,7 +36,10 @@ function Countdown({
   )
 }
 
-export default function MatchArena({ data }: { data: MatchLobbyData }) {
+export default function MatchArena({
+  data,
+  ...playback
+}: { data: MatchLobbyData } & SnakePlayback) {
   const game = data.game
 
   return (
@@ -45,31 +49,33 @@ export default function MatchArena({ data }: { data: MatchLobbyData }) {
           {data.status === 'waiting' ? 'Размер поля' : 'Игровое поле'}
         </h2>
         <span>
-          {data.board_size} × {data.board_size}
+          {data.width} × {data.height}
         </span>
       </div>
       <div className="match-arena">
         <div
           aria-hidden="true"
           className="match-board"
-          style={{ '--board-size': data.board_size } as CSSProperties}
+          style={
+            { '--columns': data.width, '--rows': data.height } as CSSProperties
+          }
         >
           {game?.food && (
             <span className="match-food" style={position(game.food)} />
           )}
-          {game?.snakes.flatMap((snake, index) =>
-            snake.body.map((cell, segment) => (
-              <span
-                className={
-                  segment === 0 ? 'match-snake-head' : 'match-snake-body'
-                }
-                key={`${snake.team_id}-${segment}`}
-                style={{
-                  ...position(cell),
-                  backgroundColor: teamColors[index],
-                }}
-              />
-            )),
+          {game && (
+            <SnakeLayer
+              width={data.width}
+              height={data.height}
+              tick={game.tick}
+              snakes={game.snakes.map(({ team_id, body, alive }) => ({
+                id: team_id,
+                head: alive ? (body[0] ?? null) : null,
+                body,
+              }))}
+              colors={teamColors}
+              {...playback}
+            />
           )}
         </div>
         {data.starts_at !== null && (

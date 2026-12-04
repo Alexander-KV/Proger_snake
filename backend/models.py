@@ -43,6 +43,13 @@ class MatchMembership(SQLModel, table=True):
     role: str
 
 
+class MatchBoard(SQLModel, table=True):
+    __tablename__ = "match_boards"
+
+    match_id: int = Field(primary_key=True, foreign_key="matches.id")
+    config: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
 class MatchRound(SQLModel, table=True):
     __tablename__ = "match_rounds"
 

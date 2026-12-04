@@ -1,21 +1,39 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import AuthDialog from './AuthDialog'
 import MatchScreen from './matches/MatchScreen'
-import {
-  getMatchRoute,
-  openMatchRoute,
-  watchMatchRoute,
-} from './matches/routes'
+import { getRoute, openRoute, watchRoute, type AppRoute } from './routes'
 import './App.css'
 
-const sections = [
+const SoloTraining = lazy(() => import('./training/SoloTraining'))
+
+const sections: {
+  title: string
+  description: string
+  route?: AppRoute
+  detail?: string
+  public?: boolean
+}[] = [
   {
     title: 'Создать матч',
     description: 'Задай условия и собери команды.',
+    route: 'new',
   },
   {
     title: 'Матчи',
     description: 'Найди матч и присоединяйся.',
+    route: 'list',
+  },
+  {
+    title: 'Тренировка',
+    description: 'Проверь алгоритм против ботов.',
+    route: 'training',
   },
   {
     title: 'Команды',
@@ -85,7 +103,7 @@ function App() {
     'login' | 'register' | 'required' | null
   >(null)
   const [sessionLoading, setSessionLoading] = useState(true)
-  const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
+  const route = useSyncExternalStore(watchRoute, getRoute)
   useEffect(() => {
     fetch('/api/auth/me')
       .then(async (response) => {
@@ -100,16 +118,16 @@ function App() {
   const selected = activeSection === null ? null : sections[activeSection]
 
   function openSection(index: number) {
-    if (sessionLoading) return
-    if (!team && !sections[index].public) {
-      setAuthMode('required')
-      return
-    }
-    if (index === 0 || index === 1) {
+    const section = sections[index]
+    if (sessionLoading && !section.public) return
+    const requiresAuth = !team && !section.public
+    if (requiresAuth) setAuthMode('required')
+    if (section.route && (!requiresAuth || section.route === 'training')) {
       setActiveSection(null)
-      openMatchRoute(index === 0 ? 'new' : 'list')
+      openRoute(section.route)
       return
     }
+    if (requiresAuth) return
     setActiveSection(index)
     requestAnimationFrame(() => headingRef.current?.focus())
   }
@@ -130,7 +148,7 @@ function App() {
       }
       logoutDialog.current?.close()
       setTeam(null)
-      openMatchRoute(null)
+      openRoute(null)
       setActiveSection(null)
       requestAnimationFrame(() => loginButton.current?.focus())
     } catch {
@@ -141,9 +159,12 @@ function App() {
   }
 
   function returnToMenu() {
+    const menuRoute = typeof route === 'number' ? 'list' : route
     const previous =
-      matchRoute === 'new' ? 0 : matchRoute !== null ? 1 : activeSection
-    openMatchRoute(null)
+      menuRoute === null
+        ? activeSection
+        : sections.findIndex((section) => section.route === menuRoute)
+    openRoute(null)
     setActiveSection(null)
     requestAnimationFrame(() => {
       if (previous !== null)
@@ -254,22 +275,45 @@ function App() {
         </div>
       </dialog>
 
-      {matchRoute !== null ? (
+      {route !== null ? (
         team ? (
-          <MatchScreen
-            route={matchRoute}
-            onExpired={() => {
-              setTeam(null)
-              setAuthMode('login')
-            }}
-            onMenu={returnToMenu}
-          />
+          route === 'training' ? (
+            <Suspense
+              fallback={
+                <main className="match-screen" id="main">
+                  <p role="status">Загружаем тренировку…</p>
+                </main>
+              }
+            >
+              <SoloTraining
+                key={team.username}
+                username={team.username}
+                onMenu={returnToMenu}
+              />
+            </Suspense>
+          ) : (
+            <MatchScreen
+              route={route}
+              onExpired={() => {
+                setTeam(null)
+                setAuthMode('login')
+              }}
+              onMenu={returnToMenu}
+            />
+          )
         ) : (
           <main className="match-screen" id="main">
+            {route === 'training' && (
+              <button className="match-link match-back" onClick={returnToMenu}>
+                ← Главное меню
+              </button>
+            )}
             <p role="status">
               {sessionLoading
                 ? 'Проверяем сессию…'
-                : 'Войдите, чтобы открыть матчи.'}
+                : route === 'training'
+                  ? 'Войдите, чтобы открыть тренировку.'
+                  : 'Войдите, чтобы открыть матчи.'}
             </p>
             {!sessionLoading && (
               <button
@@ -334,6 +378,7 @@ function App() {
                         buttonRefs.current[index] = element
                       }}
                       className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                      disabled={sessionLoading && !section.public}
                       onClick={() => openSection(index)}
                     >
                       <span className="menu-number">0{index + 1}</span>

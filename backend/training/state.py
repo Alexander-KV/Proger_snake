@@ -1,10 +1,11 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.training.geometry import OPPOSITE, VECTORS, Cell, Direction
 
 FoodKind = Literal["normal", "gold"]
+FoodRefillTicks = Annotated[int, Field(ge=0, le=300)]
 SHIELD_TICKS = 10
 
 
@@ -52,6 +53,7 @@ class ArenaState(BaseModel):
     shields: frozenset[Cell] = frozenset()
     seed: int = 0
     food_targets: dict[FoodKind, int] = Field(default_factory=dict)
+    food_refill_ticks: dict[FoodKind, FoodRefillTicks] = Field(default_factory=dict)
 
     def inside(self, cell: Cell) -> bool:
         return 0 <= cell[0] < self.width and 0 <= cell[1] < self.height

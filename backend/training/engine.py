@@ -63,6 +63,15 @@ def collisions(state: ArenaState, intents: dict[int, Intent]) -> set[int]:
 def replenish(state: ArenaState) -> ArenaState:
     if not state.food_targets or state.finished:
         return state
+    counts = Counter(state.food.values())
+    deficits = []
+    for kind, amount in sorted(state.food_targets.items()):
+        interval = state.food_refill_ticks.get(kind, 1)
+        if interval and state.tick % interval == 0 and amount > counts[kind]:
+            deficits.append((kind, amount - counts[kind]))
+    if not deficits:
+        return state
+
     food = state.food.copy()
     blocked = state.obstacles | state.water | state.poison | state.shields | food.keys()
     for snake in state.snakes:
@@ -76,9 +85,8 @@ def replenish(state: ArenaState) -> ArenaState:
         if (x, y) not in blocked
     ]
     Random(f"{state.seed}:{state.tick}").shuffle(free)
-    counts = Counter(food.values())
-    for kind, amount in sorted(state.food_targets.items()):
-        for _ in range(min(amount - counts[kind], len(free))):
+    for kind, deficit in deficits:
+        for _ in range(min(deficit, len(free))):
             food[free.pop()] = kind
     return state.model_copy(update={"food": food})
 

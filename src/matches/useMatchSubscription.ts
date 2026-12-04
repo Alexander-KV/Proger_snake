@@ -10,7 +10,11 @@ export default function useMatchSubscription(
   socket: MatchSocket,
   view: MatchView,
 ) {
-  const [data, setData] = useState<MatchSnapshot>()
+  const [snapshot, setSnapshot] = useState<{
+    data: MatchSnapshot
+    subscriptionId: string
+    receivedAt: number
+  }>()
   const [error, setError] = useState<MatchError>()
   const [attempt, setAttempt] = useState(0)
   const matchId = view.view === 'lobby' ? view.match_id : undefined
@@ -21,12 +25,12 @@ export default function useMatchSubscription(
         matchId === undefined
           ? { view: 'list' }
           : { view: 'lobby', match_id: matchId },
-        (snapshot) => {
-          setData(snapshot)
+        (data, subscriptionId) => {
+          setSnapshot({ data, subscriptionId, receivedAt: performance.now() })
           setError(undefined)
         },
         (failure) => {
-          setData(undefined)
+          setSnapshot(undefined)
           setError(failure)
         },
       ),
@@ -38,5 +42,5 @@ export default function useMatchSubscription(
     setAttempt((previous) => previous + 1)
   }
 
-  return { data, error, retry }
+  return { ...snapshot, error, retry }
 }

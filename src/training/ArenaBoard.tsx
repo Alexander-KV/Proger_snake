@@ -1,6 +1,9 @@
 import type { CSSProperties } from 'react'
+import SnakeLayer, { type SnakePlayback } from '../arena/SnakeLayer'
 import type { Cell } from '../matches/socket'
-import type { Arena } from './api'
+import type { Arena, PlacedObject } from './api'
+import { arenaObjects } from './mapDraft'
+import MapPaint, { type MapPaintOptions } from './MapPaint'
 
 const colors = ['#377a44', '#265e9d', '#ae510b', '#784594']
 const legend = {
@@ -12,7 +15,16 @@ const legend = {
   shield: 'Щит',
 } as const
 
-export function ArenaBoard({ arena }: { arena: Arena }) {
+export function ArenaBoard({
+  arena,
+  layout,
+  paint,
+  ...playback
+}: {
+  arena: Arena
+  layout?: PlacedObject[] | null
+  paint?: MapPaintOptions
+} & SnakePlayback) {
   function position([x, y]: Cell): CSSProperties {
     return {
       left: `${(x / arena.width) * 100}%`,
@@ -20,13 +32,7 @@ export function ArenaBoard({ arena }: { arena: Arena }) {
     }
   }
 
-  const objects = [
-    ...arena.water.map((cell) => ({ cell, kind: 'water' })),
-    ...arena.obstacles.map((cell) => ({ cell, kind: 'obstacle' })),
-    ...arena.food,
-    ...arena.poison.map((cell) => ({ cell, kind: 'poison' })),
-    ...arena.powerups,
-  ]
+  const objects = layout ?? arenaObjects(arena)
 
   return (
     <section className="algorithm-field" aria-label="Игровое поле">
@@ -37,7 +43,7 @@ export function ArenaBoard({ arena }: { arena: Arena }) {
         </span>
       </div>
       <div
-        aria-hidden="true"
+        aria-hidden={paint ? undefined : true}
         className="algorithm-board"
         style={
           { '--columns': arena.width, '--rows': arena.height } as CSSProperties
@@ -50,28 +56,21 @@ export function ArenaBoard({ arena }: { arena: Arena }) {
             style={position(cell)}
           />
         ))}
-        {arena.snakes.map(
-          (snake, index) =>
-            snake.head && (
-              <div
-                key={snake.id}
-                style={{ '--snake': colors[index] } as CSSProperties}
-              >
-                {snake.body
-                  .slice(snake.movement?.progress ? 0 : 1)
-                  .map((cell) => (
-                    <span
-                      key={cell.join(',')}
-                      className="arena-cell arena-body"
-                      style={position(cell)}
-                    />
-                  ))}
-                <span
-                  className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
-                  style={position(snake.head)}
-                />
-              </div>
-            ),
+        <SnakeLayer
+          width={arena.width}
+          height={arena.height}
+          tick={arena.tick}
+          snakes={arena.snakes}
+          colors={colors}
+          {...playback}
+        />
+        {paint && (
+          <MapPaint
+            key={`${arena.width}:${arena.height}`}
+            width={arena.width}
+            height={arena.height}
+            {...paint}
+          />
         )}
       </div>
       <ul className="arena-legend" aria-label="Обозначения поля">

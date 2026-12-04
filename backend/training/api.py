@@ -1,4 +1,3 @@
-import secrets
 from time import monotonic
 from typing import Annotated
 from uuid import uuid4
@@ -13,10 +12,18 @@ from backend.auth import find_session, session_key
 from backend.models import TrainingMap
 from backend.training.bots import NAMES, BotKind
 from backend.training.executor import AlgorithmError, ExecutorUnavailable
-from backend.training.maps import ArenaConfig, generate_map
+from backend.training.maps import (
+    ArenaConfig,
+    MapDraft,
+    generate_map,
+    materialize_map,
+    reserved_start_cells,
+)
 from backend.training.protocol import SOURCE_LIMIT
 from backend.training.runs import Run
+from backend.training.saved_maps import owned_map
 from backend.training.state import (
+    ArenaState,
     arena_view,
     build_observation,
     decode_state,
@@ -24,12 +31,7 @@ from backend.training.state import (
 )
 
 RUN_TTL = 1800
-
-
-class Draft(BaseModel):
-    config: ArenaConfig = Field(default_factory=ArenaConfig)
-    seed: int = Field(default_factory=lambda: secrets.randbits(53), ge=0, lt=2**53)
-    cleared: bool = False
+DEFAULT_BOTS: tuple[BotKind, ...] = ("hunter", "pathfinding", "survival")
 
 
 class Source(BaseModel):
@@ -50,12 +52,12 @@ class MapInput(BaseModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
     ]
-    draft: Draft
-    bots: Bots
+    draft: MapDraft
+    bots: Bots | None = None
 
 
 class RunInput(Source):
-    draft: Draft | None = None
+    draft: MapDraft | None = None
     map_id: int | None = None
     bots: Bots | None = None
     replace_run: str | None = Field(default=None, max_length=32)
@@ -65,20 +67,21 @@ class Step(BaseModel):
     expected_tick: int = Field(ge=0, le=1000)
 
 
-def materialize(draft: Draft):
+def materialize(draft: MapDraft):
     try:
-        return generate_map(draft.config, draft.seed, empty=draft.cleared)
+        return materialize_map(draft)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
-def map_view(data: dict, *, map_id=None, name=None):
+def map_view(state: ArenaState, draft, *, map_id=None, name=None, bots=None):
     return {
         "id": map_id,
         "name": name,
-        "draft": data["draft"],
-        "bots": data.get("bots"),
-        "arena": arena_view(decode_state(data["state"])),
+        "draft": draft,
+        "bots": bots,
+        "arena": arena_view(state),
+        "reserved": [list(cell) for cell in sorted(reserved_start_cells(state))],
     }
 
 
@@ -96,8 +99,8 @@ def make_router(engine, executor):
     TeamId = Annotated[int, Depends(owner)]
 
     def load_map(db, team_id, map_id):
-        row = db.get(TrainingMap, map_id)
-        if row is None or row.team_id != team_id:
+        row = owned_map(db, team_id, map_id)
+        if row is None:
             raise HTTPException(404, "Карта не найдена.")
         return row
 
@@ -113,14 +116,14 @@ def make_router(engine, executor):
         return run
 
     @router.post("/maps/generate")
-    def generate(draft: Draft, _team: TeamId):
-        draft = draft.model_copy(update={"cleared": False})
-        return {"draft": draft, "arena": arena_view(materialize(draft))}
+    def generate(draft: MapDraft, _team: TeamId):
+        draft = draft.model_copy(update={"cleared": False, "objects": None})
+        return map_view(materialize(draft), draft)
 
     @router.post("/maps/clear")
-    def clear(draft: Draft, _team: TeamId):
-        draft = draft.model_copy(update={"cleared": True})
-        return {"draft": draft, "arena": arena_view(materialize(draft))}
+    def clear(draft: MapDraft, _team: TeamId):
+        draft = draft.model_copy(update={"cleared": True, "objects": None})
+        return map_view(materialize(draft), draft)
 
     @router.get("/maps")
     def maps(team_id: TeamId):
@@ -138,18 +141,29 @@ def make_router(engine, executor):
     def get_map(map_id: int, team_id: TeamId):
         with Session(engine) as db:
             row = load_map(db, team_id, map_id)
-            return map_view(row.data, map_id=row.id, name=row.name)
+            return map_view(
+                decode_state(row.data["state"]),
+                MapDraft.model_validate(row.data["draft"]),
+                map_id=row.id,
+                name=row.name,
+                bots=row.data.get("bots"),
+            )
 
     @router.post("/maps", status_code=201)
     @router.put("/maps/{map_id}")
     def save_map(data: MapInput, team_id: TeamId, map_id: int | None = None):
         state = materialize(data.draft)
-        if len(data.bots) != len(state.snakes) - 1:
+        bots = (
+            data.bots
+            if data.bots is not None
+            else list(DEFAULT_BOTS[: len(state.snakes) - 1])
+        )
+        if len(bots) != len(state.snakes) - 1:
             raise HTTPException(422, "Выберите бота для каждого соперника.")
         payload = {
             "format": 1,
-            "draft": data.draft.model_dump(),
-            "bots": data.bots,
+            "draft": data.draft.model_dump(mode="json"),
+            "bots": bots,
             "state": encode_state(state),
         }
         with Session(engine) as db:
@@ -160,7 +174,9 @@ def make_router(engine, executor):
                 row = load_map(db, team_id, map_id)
                 row.name, row.data = data.name, payload
             db.flush()
-            result = map_view(payload, map_id=row.id, name=row.name)
+            result = map_view(
+                state, payload["draft"], map_id=row.id, name=row.name, bots=bots
+            )
             db.commit()
             return result
 

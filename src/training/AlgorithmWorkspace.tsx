@@ -101,23 +101,24 @@ function VersionRow({
 }
 
 export default function AlgorithmWorkspace({
-  data,
-  socket,
-  online,
+  draftKey,
+  match,
 }: {
-  data: MatchLobbyData
-  socket: MatchSocket
-  online: boolean
+  draftKey: string
+  match?: {
+    data: MatchLobbyData
+    socket: MatchSocket
+    online: boolean
+  }
 }) {
-  const key = `snake-arena-draft-${data.my_team_id}-${data.id}`
   const [source, setSource] = useState(() => {
     try {
-      return localStorage.getItem(key) ?? template
+      return localStorage.getItem(draftKey) ?? template
     } catch {
       return template
     }
   })
-  const [training, setTraining] = useState(false)
+  const [training, setTraining] = useState(!match)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -129,19 +130,23 @@ export default function AlgorithmWorkspace({
   const editor = useRef<EditorView>(null)
   const submission = useRef<{ id: string; source: string }>(undefined)
   const size = new TextEncoder().encode(source).length
-  const canSubmit = !!source.trim() && size <= 8000
+  const validSource = !!source.trim() && size <= 8000
   const validation = checked?.source === source ? checked.result : undefined
-  const explicitSelection = data.versions.some((item) => item.selected)
+  const versions = match?.data.versions
+  const explicitSelection = versions?.some((item) => item.selected)
+  const matchActionsDisabled = busy || !match?.online
 
   useEffect(() => {
     try {
-      localStorage.setItem(key, source)
+      localStorage.setItem(draftKey, source)
     } catch {
       // Черновик остаётся доступен в редакторе.
     }
-  }, [key, source])
+  }, [draftKey, source])
 
   async function act(action: string, payload: object, id?: string) {
+    if (!match) return false
+    const { data, socket } = match
     setBusy(true)
     setNotice('')
     setActionError('')
@@ -215,25 +220,29 @@ export default function AlgorithmWorkspace({
         <div className="match-actions">
           <button
             className="match-button"
-            disabled={checking || !canSubmit}
+            disabled={checking || !validSource}
             onClick={() => void check()}
           >
             {checking ? 'Проверяем…' : 'Проверить код'}
           </button>
-          <button
-            className="match-button is-primary"
-            disabled={busy || !online || !canSubmit}
-            onClick={() => void submit()}
-          >
-            Отправить версию
-          </button>
-          <button
-            className="match-button"
-            aria-expanded={training}
-            onClick={() => setTraining(!training)}
-          >
-            {training ? 'Закрыть тестовое поле' : 'Открыть тестовое поле'}
-          </button>
+          {match && (
+            <>
+              <button
+                className="match-button is-primary"
+                disabled={matchActionsDisabled || !validSource}
+                onClick={() => void submit()}
+              >
+                Отправить версию
+              </button>
+              <button
+                className="match-button"
+                aria-expanded={training}
+                onClick={() => setTraining(!training)}
+              >
+                {training ? 'Закрыть тестовое поле' : 'Открыть тестовое поле'}
+              </button>
+            </>
+          )}
         </div>
         {actionError && (
           <p className="match-error" role="alert">
@@ -262,41 +271,43 @@ export default function AlgorithmWorkspace({
           </div>
         )}
         <AlgorithmHelp />
-        <section
-          aria-labelledby="versions-title"
-          className="algorithm-versions"
-        >
-          <h3 id="versions-title">Отправленные версии</h3>
-          {data.versions.length ? (
-            <ul>
-              {data.versions.map((version, index) => (
-                <VersionRow
-                  key={version.id}
-                  version={version}
-                  disabled={busy || !online}
-                  implicit={
-                    index === data.versions.length - 1 && !explicitSelection
-                  }
-                  onOpen={() => {
-                    setSource(version.source)
-                    setNotice(`Код «${version.name}» открыт в редакторе.`)
-                    editor.current?.focus()
-                  }}
-                  onSelect={() =>
-                    void act('select_version', { version_id: version.id })
-                  }
-                  onRename={(name) =>
-                    act('rename_version', { version_id: version.id, name })
-                  }
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="match-muted">
-              После отправки здесь появится первая версия.
-            </p>
-          )}
-        </section>
+        {versions && (
+          <section
+            aria-labelledby="versions-title"
+            className="algorithm-versions"
+          >
+            <h3 id="versions-title">Отправленные версии</h3>
+            {versions.length ? (
+              <ul>
+                {versions.map((version, index) => (
+                  <VersionRow
+                    key={version.id}
+                    version={version}
+                    disabled={matchActionsDisabled}
+                    implicit={
+                      index === versions.length - 1 && !explicitSelection
+                    }
+                    onOpen={() => {
+                      setSource(version.source)
+                      setNotice(`Код «${version.name}» открыт в редакторе.`)
+                      editor.current?.focus()
+                    }}
+                    onSelect={() =>
+                      void act('select_version', { version_id: version.id })
+                    }
+                    onRename={(name) =>
+                      act('rename_version', { version_id: version.id, name })
+                    }
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="match-muted">
+                После отправки здесь появится первая версия.
+              </p>
+            )}
+          </section>
+        )}
       </section>
       {training && <TrainingScreen source={source} />}
     </div>

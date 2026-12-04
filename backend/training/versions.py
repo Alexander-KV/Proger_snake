@@ -7,7 +7,7 @@ from backend.models import (
     MatchPreparation,
     MatchRound,
 )
-from backend.training.maps import ArenaConfig, generate_map
+from backend.training.maps import ArenaConfig, BoardConfig, generate_map
 from backend.training.state import ArenaState, encode_state
 
 ROUND_FORMAT = 2
@@ -67,7 +67,12 @@ def submit(db, match_id, team_id, source, key, now):
     )
 
 
-def freeze(db: Session, round_data: MatchRound, board_size: int) -> bool:
+def freeze(
+    db: Session,
+    round_data: MatchRound,
+    board: BoardConfig,
+    initial_map: ArenaState | None = None,
+) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
     versions, names = {}, {}
     players, skipped = [], []
@@ -95,15 +100,23 @@ def freeze(db: Session, round_data: MatchRound, board_size: int) -> bool:
             names[str(team_id)] = version.name
 
     enough = len(players) >= 2
-    state = (
-        generate_map(
-            ArenaConfig(width=board_size, height=board_size, snake_count=len(players)),
-            round_data.match_id,
-            players,
+    if not enough:
+        state = ArenaState(width=board.width, height=board.height, snakes=())
+    else:
+        config = ArenaConfig(**board.model_dump(), snake_count=len(players))
+        state = (
+            generate_map(config, round_data.match_id, players)
+            if initial_map is None
+            else initial_map.model_copy(
+                update={
+                    "tick_limit": config.tick_limit,
+                    "snakes": tuple(
+                        snake.model_copy(update={"id": id, "name": name})
+                        for snake, (id, name) in zip(initial_map.snakes, players)
+                    ),
+                }
+            )
         )
-        if enough
-        else ArenaState(width=board_size, height=board_size, snakes=())
-    )
     round_data.game = {
         "format": ROUND_FORMAT,
         "state": encode_state(state),
