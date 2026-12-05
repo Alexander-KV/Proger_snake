@@ -6,6 +6,7 @@
 
 ## Лаунчер Windows
 
+- Готовый `SnakeArena.exe` доступен в корне репозитория.
 - `tools/build-launcher.ps1` собирает локальный `SnakeArena.exe` из `tools/SnakeArenaLauncher.cs` компилятором .NET Framework.
 - Лаунчер запускает Vite и FastAPI на `127.0.0.1` и поднимает контейнер исполнителя Python с локальным портом и токеном на каждый запуск. Журнал записывается в `data/launcher/launch.log`.
 - Для проверки жизненного цикла запустите `SnakeArena.exe --no-browser`, проверьте интерфейс и запрос к API по адресу `http://127.0.0.1:5173/`, затем выполните `SnakeArena.exe --stop` и убедитесь, что оба сервера и контейнер завершились.
