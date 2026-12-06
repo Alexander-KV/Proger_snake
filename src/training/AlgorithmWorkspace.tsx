@@ -37,18 +37,15 @@ function VersionRow({
     if (edit?.trim() && (await onRename(edit))) setEdit(undefined)
   }
   return (
-    <li className="algorithm-version">
-      <div>
+    <li
+      className={`algorithm-version${version.selected ? ' is-selected' : ''}`}
+    >
+      <div className="algorithm-version-info">
         <strong>{version.name}</strong>
         <time dateTime={new Date(version.submitted_at * 1000).toISOString()}>
           {timeFormat.format(version.submitted_at * 1000)}
         </time>
-        {version.selected && (
-          <span className="algorithm-selected">Выбрана для матча</span>
-        )}
-        {implicit && (
-          <span className="match-muted">Используется по умолчанию</span>
-        )}
+        {implicit && <span className="match-muted">По умолчанию</span>}
       </div>
       {edit !== undefined ? (
         <form
@@ -76,24 +73,31 @@ function VersionRow({
           </button>
         </form>
       ) : (
-        <div className="match-actions">
-          <button className="match-link" onClick={onOpen}>
-            Открыть код
-          </button>
+        <div className="algorithm-version-actions">
           <button
-            className="match-link"
-            disabled={disabled}
-            onClick={() => setEdit(version.name)}
+            type="button"
+            className={`match-button algorithm-version-select${version.selected ? '' : ' is-primary'}`}
+            aria-disabled={disabled || version.selected}
+            aria-label={`${version.selected ? 'Выбрана для матча' : 'Выбрать для матча'} — ${version.name}`}
+            onClick={() => {
+              if (!disabled && !version.selected) onSelect()
+            }}
           >
-            Переименовать
+            {version.selected ? '✓ Выбрана для матча' : 'Выбрать для матча'}
           </button>
-          <button
-            className="match-link"
-            disabled={disabled || version.selected}
-            onClick={onSelect}
-          >
-            Выбрать для матча
-          </button>
+          <div className="match-actions">
+            <button type="button" className="match-link" onClick={onOpen}>
+              Открыть код
+            </button>
+            <button
+              type="button"
+              className="match-link"
+              disabled={disabled}
+              onClick={() => setEdit(version.name)}
+            >
+              Переименовать
+            </button>
+          </div>
         </div>
       )}
     </li>
@@ -128,12 +132,14 @@ export default function AlgorithmWorkspace({
     result: Validation
   }>()
   const editor = useRef<EditorView>(null)
+  const versionsHeading = useRef<HTMLHeadingElement>(null)
   const submission = useRef<{ id: string; source: string }>(undefined)
   const size = new TextEncoder().encode(source).length
   const validSource = !!source.trim() && size <= 8000
   const validation = checked?.source === source ? checked.result : undefined
   const versions = match?.data.versions
-  const explicitSelection = versions?.some((item) => item.selected)
+  const explicitSelection = versions?.find((item) => item.selected)
+  const effectiveVersion = explicitSelection ?? versions?.at(-1)
   const matchActionsDisabled = busy || !match?.online
 
   useEffect(() => {
@@ -170,7 +176,11 @@ export default function AlgorithmWorkspace({
       submission.current = { id: requestId(), source }
     if (await act('submit_version', { source }, submission.current.id)) {
       submission.current = undefined
-      setNotice('Версия отправлена.')
+      setNotice(
+        explicitSelection
+          ? 'Версия отправлена. Чтобы сыграть с ней, нажмите «Выбрать для матча» в списке ниже.'
+          : 'Версия отправлена. Последняя отправка используется автоматически.',
+      )
     }
   }
 
@@ -212,6 +222,37 @@ export default function AlgorithmWorkspace({
           <h3 id="algorithm-title">Алгоритм команды</h3>
           <span className="match-muted">Python · {size} / 8000 байт</span>
         </div>
+        {match && (
+          <div className="algorithm-match-code">
+            <div role="status">
+              <strong>Код для матча</strong>
+              <p>
+                {effectiveVersion ? (
+                  <>
+                    В матч пойдёт <b>«{effectiveVersion.name}»</b>
+                    {explicitSelection
+                      ? '.'
+                      : ' — последняя отправленная версия.'}
+                  </>
+                ) : (
+                  'Отправьте версию, чтобы участвовать в матче.'
+                )}
+              </p>
+            </div>
+            {effectiveVersion && (
+              <button
+                type="button"
+                className="match-button"
+                onClick={() => {
+                  versionsHeading.current?.focus({ preventScroll: true })
+                  versionsHeading.current?.scrollIntoView({ block: 'center' })
+                }}
+              >
+                К списку версий
+              </button>
+            )}
+          </div>
+        )}
         <AlgorithmEditor
           editorRef={editor}
           source={source}
@@ -270,13 +311,14 @@ export default function AlgorithmWorkspace({
             )}
           </div>
         )}
-        <AlgorithmHelp />
         {versions && (
           <section
             aria-labelledby="versions-title"
             className="algorithm-versions"
           >
-            <h3 id="versions-title">Отправленные версии</h3>
+            <h3 id="versions-title" ref={versionsHeading} tabIndex={-1}>
+              Отправленные версии
+            </h3>
             {match?.data.championship && (
               <p className="match-muted">
                 Выбор действует и в следующих раундах. Сменить версию можно во
@@ -285,13 +327,13 @@ export default function AlgorithmWorkspace({
             )}
             {versions.length ? (
               <ul>
-                {versions.map((version, index) => (
+                {versions.toReversed().map((version) => (
                   <VersionRow
                     key={version.id}
                     version={version}
                     disabled={matchActionsDisabled}
                     implicit={
-                      index === versions.length - 1 && !explicitSelection
+                      version.id === effectiveVersion?.id && !explicitSelection
                     }
                     onOpen={() => {
                       setSource(version.source)
@@ -314,6 +356,7 @@ export default function AlgorithmWorkspace({
             )}
           </section>
         )}
+        <AlgorithmHelp />
       </section>
       {training && <TrainingScreen source={source} />}
     </div>
