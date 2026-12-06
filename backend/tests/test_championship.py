@@ -198,6 +198,18 @@ def test_three_rounds_keep_versions_results_and_membership_across_restart(tmp_pa
 
     with app() as client, client.websocket_connect("/api/ws", headers=absent) as c:
         assert subscribe(c, "lobby", **target)["championship"] == final
+        with client.websocket_connect("/api/ws/presentation", headers=host) as viewer:
+            public = subscribe(viewer, "presentation", **target)["championship"]
+            assert public["standings"] == final["standings"]
+            assert public["winners"] == final["winners"]
+            assert public["rounds"][0]["results"] == final["rounds"][0]["results"]
+            assert set(public["rounds"][0]) == {
+                "number",
+                "winners",
+                "results",
+                "skipped",
+                "finish_reason",
+            }
     with Session(engine) as db:
         assert all(db.get(MatchMembership, team) is None for team in (1, 2, 3))
     assert [entry[1] for entry in calls if entry[0] == 1 and entry[2] == 0] == [

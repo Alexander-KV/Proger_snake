@@ -49,6 +49,15 @@
   color: white;
 }
 
+.match-presentation-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: 100%;
+}
+
 .match-button.is-primary:hover:not(:disabled) {
   background: #841428;
   color: white;

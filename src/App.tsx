@@ -8,15 +8,22 @@ import {
 } from 'react'
 import AuthDialog from './AuthDialog'
 import MatchScreen from './matches/MatchScreen'
-import { getRoute, openRoute, watchRoute, type AppRoute } from './routes'
+import {
+  getRoute,
+  isPresentationRoute,
+  openRoute,
+  watchRoute,
+  type MatchRoute,
+} from './routes'
 import './App.css'
 
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
+const MatchPresentation = lazy(() => import('./matches/MatchPresentation'))
 
 const sections: {
   title: string
   description: string
-  route?: AppRoute
+  route?: MatchRoute | 'training'
   detail?: string
   public?: boolean
 }[] = [
@@ -96,6 +103,21 @@ function ArenaVisual() {
 }
 
 function App() {
+  const route = useSyncExternalStore(watchRoute, getRoute)
+  if (isPresentationRoute(route)) {
+    const id = Number(route.split('/')[2])
+    return (
+      <Suspense
+        fallback={<main className="match-screen">Открываем трансляцию…</main>}
+      >
+        <MatchPresentation key={id} matchId={id} />
+      </Suspense>
+    )
+  }
+  return <OrganizerApp route={route} />
+}
+
+function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
   const [team, setTeam] = useState<{ username: string; name: string } | null>(
     null,
   )
@@ -103,7 +125,6 @@ function App() {
     'login' | 'register' | 'required' | null
   >(null)
   const [sessionLoading, setSessionLoading] = useState(true)
-  const route = useSyncExternalStore(watchRoute, getRoute)
   useEffect(() => {
     fetch('/api/auth/me')
       .then(async (response) => {

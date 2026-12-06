@@ -30,6 +30,7 @@ export default function SnakeLayer({
   tick,
   snakes,
   colors,
+  presentation = false,
   receivedAt,
   tickInterval,
   animate = true,
@@ -39,6 +40,7 @@ export default function SnakeLayer({
   tick: number
   snakes: readonly (SnakeSnapshot & { effects?: { shield_ticks: number } })[]
   colors: readonly string[]
+  presentation?: boolean
 } & SnakePlayback) {
   const svg = useRef<SVGSVGElement>(null)
   const previous = useRef<ReturnType<typeof updateMotion>>(undefined)
@@ -65,29 +67,43 @@ export default function SnakeLayer({
       ...layer.querySelectorAll<SVGGElement>('[data-snake-id]'),
     ].map((group) => ({
       motion: frame.snakes.get(Number(group.dataset.snakeId)),
-      body: group.querySelector('path'),
+      bodies: group.querySelectorAll('[data-snake-body]'),
       head: group.querySelector('g'),
     }))
 
     let request = 0
     function paint(time: number) {
       const progress = frameProgress(frame, time)
-      for (const { motion, body, head } of nodes) {
+      for (const { motion, bodies, head } of nodes) {
         if (!motion) continue
         const path = pathAt(motion, progress)
         const [x, y] = path[0]
-        body?.setAttribute(
-          'd',
-          'M' + path.map((point) => point.join(' ')).join('L'),
+        const line = 'M' + path.map((point) => point.join(' ')).join('L')
+        for (const body of bodies) body.setAttribute('d', line)
+        const neck = path.find(([nextX, nextY]) => x !== nextX || y !== nextY)
+        const rotation =
+          presentation && neck
+            ? (Math.atan2(y - neck[1], x - neck[0]) * 180) / Math.PI
+            : 0
+        head?.setAttribute(
+          'transform',
+          `translate(${x} ${y}) rotate(${rotation})`,
         )
-        head?.setAttribute('transform', `translate(${x} ${y})`)
       }
       if (progress < 1 && nodes.length) request = requestAnimationFrame(paint)
     }
 
     paint(now)
     return () => cancelAnimationFrame(request)
-  }, [animate, receivedAt, reducedMotion, snakes, tick, tickInterval])
+  }, [
+    animate,
+    presentation,
+    receivedAt,
+    reducedMotion,
+    snakes,
+    tick,
+    tickInterval,
+  ])
 
   return (
     <svg
@@ -101,7 +117,12 @@ export default function SnakeLayer({
         ({ id, head, effects }, index) =>
           head !== null && (
             <g key={id} data-snake-id={id} color={colors[index]}>
+              {presentation && (
+                <path data-snake-body className="broadcast-snake-edge" />
+              )}
               <path
+                data-snake-body
+                className={presentation ? 'broadcast-snake-body' : undefined}
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="0.68"
@@ -109,8 +130,33 @@ export default function SnakeLayer({
                 strokeLinejoin="round"
               />
               <g>
-                <circle r="0.39" fill="currentColor" />
-                <circle r="0.12" fill="white" />
+                {presentation ? (
+                  <>
+                    <rect
+                      x="-.36"
+                      y="-.385"
+                      width=".78"
+                      height=".77"
+                      rx=".29"
+                      fill="currentColor"
+                    />
+                    <path
+                      d="M-.17 -.25 Q.05 -.34 .23 -.24"
+                      fill="none"
+                      stroke="#fff"
+                      strokeOpacity=".35"
+                      strokeWidth=".055"
+                      strokeLinecap="round"
+                    />
+                    <circle cx=".18" cy="-.17" r=".075" fill="#121921" />
+                    <circle cx=".18" cy=".17" r=".075" fill="#121921" />
+                  </>
+                ) : (
+                  <>
+                    <circle r="0.39" fill="currentColor" />
+                    <circle r="0.12" fill="white" />
+                  </>
+                )}
                 {!!effects?.shield_ticks && (
                   <circle
                     r="0.38"

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react'
+import { presentationUrl } from '../routes'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
 import MatchAlgorithmStats from './MatchAlgorithmStats'
 import MatchArena, { MatchScores } from './MatchArena'
@@ -93,7 +94,7 @@ export default function MatchLobby({
         </div>
       </>
     )
-  if (!data || !('participants' in data))
+  if (!data || !('my_role' in data))
     return <p role="status">Загружаем состав…</p>
   if (guide && data.status !== 'waiting') setGuide(undefined)
   if (guide && data.status === 'waiting')
@@ -263,6 +264,16 @@ export default function MatchLobby({
           <p className="match-error" role="alert">
             {actionError}
           </p>
+        )}
+        {isOrganizer && (
+          <a
+            className="match-button match-presentation-link"
+            href={presentationUrl(matchId)}
+            target="_blank"
+            rel="noopener"
+          >
+            Открыть экран трансляции <span aria-hidden="true">↗</span>
+          </a>
         )}
         {isOrganizer && !finished && (
           <MatchControls

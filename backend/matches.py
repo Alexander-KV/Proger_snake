@@ -161,7 +161,7 @@ class RenameVersion(SelectVersion):
 
 
 class Subscription(BaseModel):
-    view: Literal["list", "lobby"]
+    view: Literal["list", "lobby", "presentation"]
     match_id: MatchId | None = None
 
 
@@ -225,7 +225,7 @@ def championship_view(
     rules: MatchRules,
     players: list[dict],
     round_number: int,
-    team_id: int,
+    team_id: int | None,
 ) -> dict | None:
     if rules.round_count == 1:
         return None
@@ -236,18 +236,22 @@ def championship_view(
         .order_by(ChampionshipRound.round_number)
     ):
         result = archived.game
-        rounds.append(
-            {
-                "number": archived.round_number,
-                "winners": result["winners"],
-                "results": result["results"],
-                "skipped": result["skipped"],
-                "finish_reason": result["finish_reason"],
-                "version_names": result["version_names"],
-                "algorithm_stats": result["decision_stats"].get(str(team_id)),
-                "algorithm_error": result["errors"].get(str(team_id)),
-            }
-        )
+        row = {
+            "number": archived.round_number,
+            "winners": result["winners"],
+            "results": result["results"],
+            "skipped": result["skipped"],
+            "finish_reason": result["finish_reason"],
+        }
+        if team_id is not None:
+            row.update(
+                {
+                    "version_names": result["version_names"],
+                    "algorithm_stats": result["decision_stats"].get(str(team_id)),
+                    "algorithm_error": result["errors"].get(str(team_id)),
+                }
+            )
+        rounds.append(row)
     standings, leaders = championship_standings(players, rounds)
     return {
         "round_count": rules.round_count,
@@ -340,33 +344,69 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         excluded.update(SPEED_FIELDS)
     if not rules.has_championship_settings:
         excluded.update(CHAMPIONSHIP_FIELDS)
-    return {
+    public = {
         **summarize(match, len(players), board),
-        "board": board.model_dump() if show_settings else None,
-        "rules": rules.model_dump(exclude=excluded) if show_settings else None,
-        "tempo": tempo,
-        "championship": championship_view(
-            db, match, rules, players, game_data.get("round_number", 1), team_id
-        ),
-        "map_name": stored.config.get("map_name") if stored else None,
-        "organizer": {"id": organizer.id, "name": organizer.name},
-        "organizer_role": match.organizer_role,
         "participants": players,
-        "my_role": role,
-        "my_team_id": team_id,
-        "minimum_players": MINIMUM_PLAYERS,
         "starts_at": round_data.next_at
         if match.status == "countdown" and round_data
         else None,
         "server_time": time(),
         "preparation_ends_at": round_data.next_at if preparing else None,
+        "arena": arena_view(state) if state is not None else None,
+    }
+    round_number = game_data.get("round_number", 1)
+    legacy_game = (
+        game_data if match.status in ("running", "finished") and not modern else None
+    )
+    if view.view == "presentation":
+        return {
+            **public,
+            "mode": rules.mode,
+            "tick_limit": game.MAX_TICKS
+            if legacy_game is not None
+            else rules.tick_limit,
+            "tick_interval_ms": max(
+                tempo["target_interval_ms"],
+                (tempo["actual_interval_ms"] or 0) if tempo["overloaded"] else 0,
+            )
+            if tempo
+            else None,
+            "championship": championship_view(
+                db, match, rules, players, round_number, None
+            ),
+            "game": {
+                "tick": legacy_game["tick"],
+                "food": legacy_game["food"],
+                "winners": legacy_game["winners"],
+                "snakes": [
+                    {
+                        key: snake[key]
+                        for key in ("team_id", "name", "body", "alive", "score")
+                    }
+                    for snake in legacy_game["snakes"]
+                ],
+            }
+            if legacy_game is not None
+            else None,
+        }
+    return {
+        **public,
+        "board": board.model_dump() if show_settings else None,
+        "rules": rules.model_dump(exclude=excluded) if show_settings else None,
+        "tempo": tempo,
+        "championship": championship_view(
+            db, match, rules, players, round_number, team_id
+        ),
+        "map_name": stored.config.get("map_name") if stored else None,
+        "organizer": {"id": organizer.id, "name": organizer.name},
+        "organizer_role": match.organizer_role,
+        "my_role": role,
+        "my_team_id": team_id,
+        "minimum_players": MINIMUM_PLAYERS,
         "versions": versions.personal_versions(db, match.id, team_id)
         if preparing and role != "organizer_observer"
         else [],
-        "game": game_data
-        if match.status in ("running", "finished") and not modern
-        else None,
-        "arena": arena_view(state) if state is not None else None,
+        "game": legacy_game,
         "skipped": game_data.get("skipped", []),
         "finish_reason": game_data.get("finish_reason"),
         "version_names": game_data.get("version_names", {}),

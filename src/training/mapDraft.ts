@@ -3,7 +3,9 @@ import type { Arena, ObjectKind, PlacedObject, PreparedMap } from './api'
 
 export type Brush = ObjectKind | 'erase'
 
-export function arenaObjects(arena: Arena): PlacedObject[] {
+export function arenaObjects(
+  arena: Pick<Arena, 'water' | 'obstacles' | 'food' | 'poison' | 'powerups'>,
+): PlacedObject[] {
   return [
     ...arena.water.map((cell) => ({ cell, kind: 'water' as const })),
     ...arena.obstacles.map((cell) => ({ cell, kind: 'obstacle' as const })),

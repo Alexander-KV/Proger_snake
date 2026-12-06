@@ -51,6 +51,7 @@ class Peer:
     team_id: int
     key: str
     expires: float
+    read_only: bool = False
     view: Subscription | None = None
     subscription_id: str | None = None
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=32))
@@ -79,6 +80,9 @@ class MatchSocket:
         self.executor = executor
         self.router = APIRouter()
         self.router.add_api_websocket_route("/api/ws", self.connect)
+        self.router.add_api_websocket_route(
+            "/api/ws/presentation", self.connect_presentation
+        )
         self.peers: set[Peer] = set()
         self.lock = asyncio.Lock()
         self.rounds: dict[int, asyncio.Task] = {}
@@ -192,7 +196,10 @@ class MatchSocket:
                 if peer.key == key:
                     peer.close(1008)
 
-    async def connect(self, socket: WebSocket):
+    async def connect_presentation(self, socket: WebSocket):
+        await self.connect(socket, read_only=True)
+
+    async def connect(self, socket: WebSocket, *, read_only: bool = False):
         scheme = "https" if socket.url.scheme == "wss" else "http"
         origin = f"{scheme}://{socket.headers.get('host')}"
         token = socket.cookies.get("session")
@@ -211,6 +218,7 @@ class MatchSocket:
                 # Клиенту нужен код закрытия, чтобы открыть форму входа.
                 await socket.close(code=1008)
                 return
+            peer.read_only = read_only
             self.peers.add(peer)
 
         try:
@@ -285,9 +293,15 @@ class MatchSocket:
                 return None
             if message.type == "subscribe":
                 view = Subscription.model_validate(message.payload)
+                if peer.read_only != (view.view == "presentation"):
+                    raise MatchError("forbidden", "Подписка недоступна на этом экране.")
                 return self.view(db, peer.team_id, view), view, None
             if message.type == "unsubscribe":
                 return {}, None, None
+            if peer.read_only:
+                raise MatchError(
+                    "forbidden", "Трансляция доступна только для просмотра."
+                )
             return mutate(
                 db, peer.team_id, message.type, message.payload, message.request_id
             )

@@ -2,6 +2,7 @@ import type { AlgorithmIssue, Arena, Draft, Result } from '../training/api'
 import type {
   ChampionshipRules,
   MatchBoardConfig,
+  MatchMode,
   MatchRules,
   MatchTiming,
 } from './settings'
@@ -128,13 +129,34 @@ export type MatchLobbyData = MatchSummary & {
   game: GameState | null
 }
 
+export type PresentationData = MatchSummary & {
+  mode: MatchMode
+  tick_limit: number
+  tick_interval_ms: number | null
+  participants: TeamLabel[]
+  starts_at: number | null
+  server_time: number
+  preparation_ends_at: number | null
+  arena: Arena | null
+  game: GameState | null
+  championship:
+    | (Pick<
+        ChampionshipData,
+        'round_count' | 'round_number' | 'standings' | 'winners'
+      > & {
+        rounds: Pick<ChampionshipRound, 'number' | 'winners' | 'results'>[]
+      })
+    | null
+}
+
 export type CreateMatchInput = {
   capacity: number
   organizer_role: OrganizerRole
   rules: MatchRules & MatchTiming & ChampionshipRules
 } & ({ board: MatchBoardConfig } | { map_id: number } | { map_draft: Draft })
 
-export type MatchView = { view: 'list' } | { view: 'lobby'; match_id: number }
+export type MatchView =
+  { view: 'list' } | { view: 'lobby' | 'presentation'; match_id: number }
 export type Connection = 'connecting' | 'online' | 'offline'
 
 export class MatchError extends Error {
@@ -148,7 +170,7 @@ export class MatchError extends Error {
   }
 }
 
-export type MatchSnapshot = MatchListData | MatchLobbyData
+export type MatchSnapshot = MatchListData | MatchLobbyData | PresentationData
 
 type ServerMessage =
   | { type: 'result'; request_id: string; payload: { id: number } }
@@ -201,17 +223,23 @@ export class MatchSocket {
   private retryDelay = 500
   private readonly onConnection: (state: Connection) => void
   private readonly onExpired: () => void
+  private readonly readOnly: boolean
 
   constructor(
     onConnection: (state: Connection) => void,
     onExpired: () => void,
+    readOnly = false,
   ) {
     this.onConnection = onConnection
     this.onExpired = onExpired
+    this.readOnly = readOnly
   }
 
   open() {
-    const url = new URL('/api/ws', window.location.href)
+    const url = new URL(
+      this.readOnly ? '/api/ws/presentation' : '/api/ws',
+      window.location.href,
+    )
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(url)
     this.socket = socket
@@ -308,6 +336,14 @@ export class MatchSocket {
     payload: object,
     key = requestId(),
   ): Promise<{ id: number }> {
+    if (this.readOnly && type !== 'subscribe' && type !== 'unsubscribe') {
+      return Promise.reject(
+        new MatchError(
+          'Трансляция доступна только для просмотра.',
+          'forbidden',
+        ),
+      )
+    }
     const socket = this.socket
     if (!socket || socket.readyState !== WebSocket.OPEN)
       return Promise.reject(connectionError())
