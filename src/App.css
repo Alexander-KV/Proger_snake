@@ -410,13 +410,18 @@ h1 > span:first-child {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem;
   margin-bottom: 24px;
 }
 .auth-dialog h2 {
   font-size: 28px;
   font-weight: 700;
 }
+.auth-dialog-header h2 {
+  font-size: 1.625rem;
+}
 .dialog-close {
+  flex-shrink: 0;
   border: 0;
   background: transparent;
   font-size: 30px;
@@ -482,4 +487,8 @@ h1 > span:first-child {
   gap: 10px;
   margin-top: 20px;
   flex-wrap: wrap;
+}
+.auth-role-options {
+  display: grid;
+  gap: 0.75rem;
 }

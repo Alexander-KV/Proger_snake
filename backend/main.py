@@ -11,13 +11,14 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, field_validator
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
-from backend.models import AuthSession, Team
+from backend.models import AccountRole, AuthSession, Team
 from backend.training.api import make_router
 from backend.training.executor import Executor
 
@@ -29,6 +30,7 @@ class Login(BaseModel):
 
 class Registration(Login):
     name: str
+    role: AccountRole = "team"
 
     @field_validator("username")
     @classmethod
@@ -68,7 +70,18 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     @asynccontextmanager
     async def lifespan(_app):
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        SQLModel.metadata.create_all(engine)
+        with engine.begin() as connection:
+            connection.execute(text("BEGIN IMMEDIATE"))
+            SQLModel.metadata.create_all(connection)
+            if not any(
+                column["name"] == "role"
+                for column in inspect(connection).get_columns("teams")
+            ):
+                connection.execute(
+                    text(
+                        "ALTER TABLE teams ADD COLUMN role TEXT NOT NULL DEFAULT 'team'"
+                    )
+                )
         await matches.resume_rounds()
         try:
             yield
@@ -126,6 +139,13 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             path="/",
         )
 
+    def account_view(account: Team):
+        return {
+            "username": account.username,
+            "name": account.name,
+            "role": account.role,
+        }
+
     @app.post("/api/auth/register", status_code=201)
     def register(data: Registration, response: Response):
         with Session(engine) as db:
@@ -133,6 +153,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 username=data.username,
                 name=data.name,
                 password_hash=hasher.hash(data.password),
+                role=data.role,
             )
             db.add(team)
             try:
@@ -142,8 +163,9 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(409, "Username уже занят")
             assert team.id is not None
             set_session(db, team.id, response)
+            account = account_view(team)
             db.commit()
-        return {"username": data.username, "name": data.name}
+        return account
 
     @app.post("/api/auth/login")
     def login(data: Login, response: Response):
@@ -158,7 +180,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             assert team.id is not None
             set_session(db, team.id, response)
             db.commit()
-            return {"username": team.username, "name": team.name}
+            return account_view(team)
 
     @app.get("/api/auth/me")
     def me(request: Request):
@@ -168,7 +190,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if identity is None:
                 raise HTTPException(401, "Требуется вход")
             team, _ = identity
-            return {"username": team.username, "name": team.name}
+            return account_view(team)
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response, background: BackgroundTasks):

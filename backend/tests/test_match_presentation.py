@@ -5,14 +5,14 @@ from backend.tests.test_matches import ORIGIN, create, register, send, server, s
 
 
 def test_presentation_socket_is_read_only_and_uses_match_access(server):
-    host = register(server, "Host")
+    host = register(server, "Host", "organizer")
     guest = register(server, "Guest")
     with (
         server.websocket_connect("/api/ws", headers=host) as organizer,
         server.websocket_connect("/api/ws/presentation", headers=host) as viewer,
         server.websocket_connect("/api/ws/presentation", headers=guest) as outsider,
     ):
-        target = {"match_id": create(organizer, "organizer_player")["payload"]["id"]}
+        target = {"match_id": create(organizer)["payload"]["id"]}
         lobby = subscribe(organizer, "lobby", **target)
         assert (
             send(outsider, "subscribe", {"view": "presentation", **target})["code"]

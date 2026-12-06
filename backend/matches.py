@@ -104,7 +104,9 @@ class MatchRules(BaseModel):
 
 class CreateMatch(BaseModel):
     capacity: Literal[2, 3, 4]
-    organizer_role: Literal["organizer_observer", "organizer_player"]
+    organizer_role: Literal["organizer_observer", "organizer_player"] = (
+        "organizer_observer"
+    )
     rules: MatchRules = Field(default_factory=MatchRules)
     board: BoardConfig | None = None
     board_size: Literal[16, 24, 32] | None = None
@@ -507,6 +509,10 @@ def create_match(
         assert previous.id is not None
         return previous.id, False
 
+    if db.get_one(Team, team_id).role != "organizer":
+        raise MatchError("forbidden", "Создавать матчи может только организатор.")
+    if data.organizer_role != "organizer_observer":
+        raise MatchError("forbidden", "Организатор может только наблюдать за матчем.")
     require_available(db.get(MatchMembership, team_id))
     board, config = initial_board(db, team_id, data)
     match = Match(
@@ -537,6 +543,8 @@ def update_match(db: Session, team_id: int, action: str, data: MatchTarget) -> b
     is_member = membership is not None and membership.match_id == match_id
 
     if action == "join_match":
+        if db.get_one(Team, team_id).role != "team":
+            raise MatchError("forbidden", "Место игрока может занять только команда.")
         if is_member:
             return False
         require_waiting(match)

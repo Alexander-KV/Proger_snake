@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 
-type Team = { username: string; name: string }
+export type AccountRole = 'organizer' | 'team'
+export type Account = { username: string; name: string; role: AccountRole }
+export type AuthMode =
+  'login' | 'register' | 'register-team' | 'register-organizer' | 'required'
+
 type Props = {
-  mode: 'login' | 'register' | 'required'
+  mode: AuthMode
   onClose: () => void
   onMode: (mode: Props['mode']) => void
-  onSuccess: (team: Team) => void
+  onSuccess: (account: Account) => void
 }
 
 export default function AuthDialog({
@@ -21,6 +25,9 @@ export default function AuthDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const isRegistration =
+    mode === 'register-team' || mode === 'register-organizer'
+  const isOrganizer = mode === 'register-organizer'
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
@@ -31,23 +38,24 @@ export default function AuthDialog({
         ? 'До 15 английских букв, цифр или знаков подчёркивания, без пробелов.'
         : '',
     name: !name.trim()
-      ? 'Введите название.'
+      ? isOrganizer
+        ? 'Введите имя организатора.'
+        : 'Введите название команды.'
       : !/^[A-Za-zА-Яа-яЁё0-9_ ]{1,15}$/.test(name.trim())
         ? 'До 15 русских или английских букв, цифр, пробелов и знаков подчёркивания.'
         : '',
     password: !password
       ? 'Введите пароль.'
-      : mode === 'register' && password.length < 4
+      : isRegistration && password.length < 4
         ? 'Не менее 4 символов.'
         : '',
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const fields =
-      mode === 'register'
-        ? (['username', 'name', 'password'] as const)
-        : (['username', 'password'] as const)
+    const fields = isRegistration
+      ? (['username', 'name', 'password'] as const)
+      : (['username', 'password'] as const)
     setTouched(Object.fromEntries(fields.map((field) => [field, true])))
     const first = fields.find((field) => errors[field])
     if (first) {
@@ -57,11 +65,21 @@ export default function AuthDialog({
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(`/api/auth/${mode}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, name: name.trim(), password }),
-      })
+      const response = await fetch(
+        `/api/auth/${isRegistration ? 'register' : 'login'}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            password,
+            ...(isRegistration && {
+              name: name.trim(),
+              role: isOrganizer ? 'organizer' : 'team',
+            }),
+          }),
+        },
+      )
       if (!response.ok) {
         if (response.status === 409) {
           setError('Этот username уже занят.')
@@ -73,7 +91,7 @@ export default function AuthDialog({
         else setError('Не удалось выполнить запрос. Попробуйте ещё раз.')
         return
       }
-      onSuccess((await response.json()) as Team)
+      onSuccess((await response.json()) as Account)
     } catch {
       setError('Не удалось связаться с сервером.')
     } finally {
@@ -90,7 +108,7 @@ export default function AuthDialog({
     type = 'text',
   ) {
     const invalid = Boolean(touched[id] && errors[id])
-    const showMessage = invalid || mode === 'register'
+    const showMessage = invalid || isRegistration
     return (
       <div className="auth-field">
         <label htmlFor={`auth-${id}`}>{label}</label>
@@ -116,7 +134,7 @@ export default function AuthDialog({
           aria-describedby={showMessage ? `hint-${id}` : undefined}
           autoComplete={
             id === 'password'
-              ? mode === 'register'
+              ? isRegistration
                 ? 'new-password'
                 : 'current-password'
               : id === 'username'
@@ -137,6 +155,7 @@ export default function AuthDialog({
     <dialog
       ref={dialog}
       className="auth-dialog"
+      aria-labelledby="auth-title"
       onCancel={(event) => {
         event.preventDefault()
         onClose()
@@ -146,12 +165,16 @@ export default function AuthDialog({
       }}
     >
       <div className="auth-dialog-header">
-        <h2>
+        <h2 id="auth-title">
           {mode === 'required'
-            ? 'Нужна регистрация'
+            ? 'Вход в Snake Arena'
             : mode === 'login'
               ? 'Вход'
-              : 'Регистрация'}
+              : mode === 'register-organizer'
+                ? 'Регистрация организатора'
+                : mode === 'register-team'
+                  ? 'Регистрация команды'
+                  : 'Регистрация'}
         </h2>
         <button
           type="button"
@@ -164,9 +187,7 @@ export default function AuthDialog({
       </div>
       {mode === 'required' ? (
         <>
-          <p>
-            Чтобы открыть этот раздел, зарегистрируйтесь или войдите в команду.
-          </p>
+          <p>Чтобы открыть этот раздел, войдите или зарегистрируйтесь.</p>
           <div className="auth-actions">
             <button className="auth-primary" onClick={() => onMode('register')}>
               Зарегистрироваться
@@ -174,19 +195,37 @@ export default function AuthDialog({
             <button onClick={() => onMode('login')}>Войти</button>
           </div>
         </>
+      ) : mode === 'register' ? (
+        <div className="auth-role-options">
+          <button
+            className="auth-primary"
+            onClick={() => onMode('register-organizer')}
+          >
+            Зарегистрировать организатора
+          </button>
+          <button
+            className="auth-primary"
+            onClick={() => onMode('register-team')}
+          >
+            Зарегистрировать команду
+          </button>
+          <button className="auth-switch" onClick={() => onMode('login')}>
+            Уже есть аккаунт? Войти
+          </button>
+        </div>
       ) : (
         <form onSubmit={submit} noValidate>
           {field(
             'username',
-            'Username команды',
+            'Логин',
             username,
             setUsername,
             'Уникальное имя для входа: до 15 английских букв, цифр и _.',
           )}
-          {mode === 'register' &&
+          {isRegistration &&
             field(
               'name',
-              'Название команды',
+              isOrganizer ? 'Имя организатора' : 'Название команды',
               name,
               setName,
               'Отображается другим: до 15 русских или английских букв, цифр, пробелов и _.',
@@ -214,12 +253,23 @@ export default function AuthDialog({
           <button
             className="auth-switch"
             type="button"
+            disabled={busy}
             onClick={() => onMode(mode === 'login' ? 'register' : 'login')}
           >
             {mode === 'login'
-              ? 'Нет команды? Зарегистрироваться'
-              : 'Уже есть команда? Войти'}
+              ? 'Нет аккаунта? Зарегистрироваться'
+              : 'Уже есть аккаунт? Войти'}
           </button>
+          {isRegistration && (
+            <button
+              type="button"
+              className="auth-switch"
+              disabled={busy}
+              onClick={() => onMode('register')}
+            >
+              ← Выбрать другую роль
+            </button>
+          )}
         </form>
       )}
     </dialog>

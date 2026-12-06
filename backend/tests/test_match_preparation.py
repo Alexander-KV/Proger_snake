@@ -28,13 +28,14 @@ def test_preparation_cutoff_versions_and_results_access(
     monkeypatch.setattr("backend.matches.time", lambda: now)
 
     with Session(engine) as db:
-        for id in range(1, 4):
+        for id in range(1, 5):
             db.add(
                 Team(
                     id=id,
                     username=str(id),
                     name=f"Команда {id}",
                     password_hash="fixture",
+                    role="organizer" if id == 4 else "team",
                 )
             )
         db.commit()
@@ -55,14 +56,12 @@ def test_preparation_cutoff_versions_and_results_access(
         obstacles=1,
         gold_refill_ticks=4,
     )
-    match, _, _ = act(
-        1, "create_match", organizer_role="organizer_player", board=board, capacity=3
-    )
+    match, _, _ = act(4, "create_match", board=board, capacity=3)
     target = {"match_id": match}
-    for id in (2, 3):
+    for id in (1, 2, 3):
         act(id, "join_match", **target)
 
-    _, _, deadline = act(1, "start_preparation", **target, preparation_minutes=2)
+    _, _, deadline = act(4, "start_preparation", **target, preparation_minutes=2)
     assert deadline == now + 120
     key = uuid4().hex
     assert act(1, "submit_version", **target, source="selected", key=key)[1]
@@ -119,13 +118,14 @@ def test_online_round_uses_configured_mode_and_limit(
     monkeypatch.setattr("backend.matches.time", lambda: now)
 
     with Session(engine) as db:
-        for id in (1, 2):
+        for id in (1, 2, 3):
             db.add(
                 Team(
                     id=id,
                     username=str(id),
                     name=f"Команда {id}",
                     password_hash="fixture",
+                    role="organizer" if id == 3 else "team",
                 )
             )
         db.commit()
@@ -143,10 +143,9 @@ def test_online_round_uses_configured_mode_and_limit(
         "acceleration_period_ticks": 30,
     }
     match, _, _ = act(
-        1,
+        3,
         "create_match",
         capacity=2,
-        organizer_role="organizer_player",
         rules=rules,
         map_draft={
             "config": {
@@ -164,8 +163,9 @@ def test_online_round_uses_configured_mode_and_limit(
     )
     target = {"match_id": match}
     view = Subscription(view="lobby", **target)
-    act(2, "join_match", **target)
-    _, _, deadline = act(1, "start_preparation", **target, preparation_minutes=1)
+    for id in (1, 2):
+        act(id, "join_match", **target)
+    _, _, deadline = act(3, "start_preparation", **target, preparation_minutes=1)
     for id in (1, 2):
         act(id, "submit_version", **target, source="fixture")
     now = deadline
@@ -229,17 +229,20 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path):
 
     with TestClient(create_app(path, executor=Runner())) as client:
         host, guest = register(client, "Host"), register(client, "Guest")
+        organizer = register(client, "Organizer", "organizer")
         with (
             client.websocket_connect("/api/ws", headers=host) as first,
             client.websocket_connect("/api/ws", headers=guest) as second,
+            client.websocket_connect("/api/ws", headers=organizer) as control,
         ):
-            id = create(first, "organizer_player")["payload"]["id"]
+            id = create(control)["payload"]["id"]
             target = {"match_id": id}
+            assert send(first, "join_match", target)["type"] == "result"
             assert send(second, "join_match", target)["type"] == "result"
             assert (
-                send(first, "start_preparation", {**target, "preparation_minutes": 1})[
-                    "type"
-                ]
+                send(
+                    control, "start_preparation", {**target, "preparation_minutes": 1}
+                )["type"]
                 == "result"
             )
             assert (

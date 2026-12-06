@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { AccountRole } from '../AuthDialog'
 import { MatchError, MatchSocket } from './socket'
 import useMatchSubscription from './useMatchSubscription'
 
@@ -7,11 +8,13 @@ export default function MatchList({
   online,
   onOpen,
   onCreate,
+  accountRole,
 }: {
   socket: MatchSocket
   online: boolean
   onOpen: (id: number) => void
   onCreate: () => void
+  accountRole: AccountRole
 }) {
   const { data, error, retry } = useMatchSubscription(socket, { view: 'list' })
   const [actionError, setActionError] = useState<MatchError>()
@@ -54,6 +57,7 @@ export default function MatchList({
 
   const currentMatch = data.current_match_id
   const hasCurrentMatch = currentMatch !== null
+  const isOrganizer = accountRole === 'organizer'
   return (
     <>
       {actionError && (
@@ -63,7 +67,7 @@ export default function MatchList({
       )}
       {hasCurrentMatch && (
         <p className="match-current">
-          Ваша команда уже в матче.{' '}
+          {isOrganizer ? 'Вы уже создали матч.' : 'Ваша команда уже в матче.'}{' '}
           <button className="match-link" onClick={() => onOpen(currentMatch)}>
             Открыть текущий матч
           </button>
@@ -72,13 +76,15 @@ export default function MatchList({
       {data.matches.length === 0 ? (
         <div className="match-empty">
           <p>Пока нет матчей.</p>
-          <button className="match-button is-primary" onClick={onCreate}>
-            Создать матч
-          </button>
+          {isOrganizer && !hasCurrentMatch && (
+            <button className="match-button is-primary" onClick={onCreate}>
+              Создать матч
+            </button>
+          )}
         </div>
       ) : (
         <>
-          {!hasCurrentMatch && (
+          {isOrganizer && !hasCurrentMatch && (
             <div className="match-actions mb-4">
               <button className="match-button is-primary" onClick={onCreate}>
                 Создать матч
@@ -129,7 +135,10 @@ export default function MatchList({
                           >
                             {waiting ? 'Открыть лобби' : 'Открыть матч'}
                           </button>
-                        ) : waiting && !full && !hasCurrentMatch ? (
+                        ) : !isOrganizer &&
+                          waiting &&
+                          !full &&
+                          !hasCurrentMatch ? (
                           <button
                             className="match-link"
                             disabled={!online || joining !== undefined}

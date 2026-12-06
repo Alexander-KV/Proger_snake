@@ -92,6 +92,8 @@ def test_saved_map_used_by_training_and_frozen_into_online_match(tmp_path):
 
     with TestClient(create_app(path, executor=Decisions())) as client:
         host, guest = register(client, "Host"), register(client, "Guest")
+        organizer = register(client, "Organizer", "organizer")
+        outsider = register(client, "Outsider", "organizer")
         saved = client.post(MAPS, headers=host, json={"name": "Ручная", "draft": draft})
         assert saved.status_code == 201
         selected = saved.json()
@@ -113,41 +115,50 @@ def test_saved_map_used_by_training_and_frozen_into_online_match(tmp_path):
         assert [snake["body"] for snake in initial["snakes"]] == [
             snake["body"] for snake in reference["snakes"]
         ]
+        match_map = client.post(
+            MAPS, headers=organizer, json={"name": "Ручная", "draft": draft}
+        )
+        assert match_map.status_code == 201
+        match_map_id = match_map.json()["id"]
 
         with (
             client.websocket_connect("/api/ws", headers=host) as first,
             client.websocket_connect("/api/ws", headers=guest) as second,
+            client.websocket_connect("/api/ws", headers=organizer) as control,
+            client.websocket_connect("/api/ws", headers=outsider) as other,
         ):
             request = {
                 "capacity": 2,
-                "organizer_role": "organizer_player",
-                "map_id": map_id,
+                "map_id": match_map_id,
             }
-            assert send(second, "create_match", request)["code"] == "map_not_found"
+            assert send(other, "create_match", request)["code"] == "map_not_found"
             assert (
-                send(first, "create_match", request | {"capacity": 4})["code"]
+                send(control, "create_match", request | {"capacity": 4})["code"]
                 == "invalid_request"
             )
             request_id = uuid4().hex
-            match_id = send(first, "create_match", request, request_id)["payload"]["id"]
+            match_id = send(control, "create_match", request, request_id)["payload"][
+                "id"
+            ]
             target = {"match_id": match_id}
-            lobby = subscribe(first, "lobby", **target)
+            lobby = subscribe(control, "lobby", **target)
             assert lobby["map_name"] == "Ручная"
             assert (lobby["width"], lobby["height"]) == (10, 9)
 
             edited = client.put(
-                f"{MAPS}/{map_id}",
-                headers=host,
+                f"{MAPS}/{match_map_id}",
+                headers=organizer,
                 json={"name": "Новая", "draft": draft | {"seed": 25, "objects": []}},
             )
             assert edited.status_code == 200 and not edited.json()["arena"]["food"]
             assert (
-                send(first, "create_match", request, request_id)["payload"]["id"]
+                send(control, "create_match", request, request_id)["payload"]["id"]
                 == match_id
             )
-            assert send(second, "join_match", target)["type"] == "result"
+            for socket in (first, second):
+                assert send(socket, "join_match", target)["type"] == "result"
             assert (
-                send(first, "start_preparation", target | {"preparation_minutes": 1})[
+                send(control, "start_preparation", target | {"preparation_minutes": 1})[
                     "type"
                 ]
                 == "result"
@@ -182,7 +193,7 @@ def test_saved_map_used_by_training_and_frozen_into_online_match(tmp_path):
 
 def test_online_match_can_use_unsaved_draft(tmp_path):
     with TestClient(create_app(tmp_path / "unsaved.db")) as client:
-        host = register(client, "Host")
+        host = register(client, "Host", "organizer")
         with client.websocket_connect("/api/ws", headers=host) as socket:
             data = {
                 "capacity": 2,

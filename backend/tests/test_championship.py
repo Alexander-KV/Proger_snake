@@ -66,7 +66,7 @@ def test_three_rounds_keep_versions_results_and_membership_across_restart(tmp_pa
         )
 
     settings = {
-        "organizer_role": "organizer_player",
+        "organizer_role": "organizer_observer",
         "capacity": 3,
         "rules": {
             "mode": "survival",
@@ -97,24 +97,27 @@ def test_three_rounds_keep_versions_results_and_membership_across_restart(tmp_pa
         host, guest, absent, outsider = [
             register(client, name) for name in ("Host", "Guest", "Absent", "Outsider")
         ]
+        organizer = register(client, "Organizer", "organizer")
         with (
             client.websocket_connect("/api/ws", headers=host) as a,
             client.websocket_connect("/api/ws", headers=guest) as b,
             client.websocket_connect("/api/ws", headers=absent) as c,
+            client.websocket_connect("/api/ws", headers=organizer) as control,
         ):
-            response = send(a, "create_match", settings)
+            response = send(control, "create_match", settings)
             assert response["type"] == "result", response
             id = response["payload"]["id"]
             target = {"match_id": id}
+            assert send(a, "join_match", target)["type"] == "result"
             assert send(b, "join_match", target)["type"] == "result"
             assert send(c, "join_match", target)["type"] == "result"
-            lobby = subscribe(a, "lobby", **target)
+            lobby = subscribe(control, "lobby", **target)
             assert lobby["championship"]["round_count"] == 3
             assert lobby["championship"]["inter_round_minutes"] == 1
             assert (
-                send(a, "start_preparation", {**target, "preparation_minutes": 2})[
-                    "type"
-                ]
+                send(
+                    control, "start_preparation", {**target, "preparation_minutes": 2}
+                )["type"]
                 == "result"
             )
             submit(a, target, "host-first")
@@ -198,7 +201,9 @@ def test_three_rounds_keep_versions_results_and_membership_across_restart(tmp_pa
 
     with app() as client, client.websocket_connect("/api/ws", headers=absent) as c:
         assert subscribe(c, "lobby", **target)["championship"] == final
-        with client.websocket_connect("/api/ws/presentation", headers=host) as viewer:
+        with client.websocket_connect(
+            "/api/ws/presentation", headers=organizer
+        ) as viewer:
             public = subscribe(viewer, "presentation", **target)["championship"]
             assert public["standings"] == final["standings"]
             assert public["winners"] == final["winners"]
@@ -211,7 +216,7 @@ def test_three_rounds_keep_versions_results_and_membership_across_restart(tmp_pa
                 "finish_reason",
             }
     with Session(engine) as db:
-        assert all(db.get(MatchMembership, team) is None for team in (1, 2, 3))
+        assert all(db.get(MatchMembership, team) is None for team in (1, 2, 3, 5))
     assert [entry[1] for entry in calls if entry[0] == 1 and entry[2] == 0] == [
         "host-first",
         "host-new",
@@ -230,26 +235,29 @@ def test_underfilled_round_keeps_championship_open(tmp_path):
     path = tmp_path / "underfilled.db"
     with TestClient(create_app(path)) as client:
         host, guest = register(client, "Host"), register(client, "Guest")
+        organizer = register(client, "Organizer", "organizer")
         with (
             client.websocket_connect("/api/ws", headers=host) as a,
             client.websocket_connect("/api/ws", headers=guest) as b,
+            client.websocket_connect("/api/ws", headers=organizer) as control,
         ):
             result = send(
-                a,
+                control,
                 "create_match",
                 {
-                    "organizer_role": "organizer_player",
+                    "organizer_role": "organizer_observer",
                     "capacity": 2,
                     "rules": {"round_count": 2, "inter_round_minutes": 1},
                 },
             )
             id = result["payload"]["id"]
             target = {"match_id": id}
+            assert send(a, "join_match", target)["type"] == "result"
             assert send(b, "join_match", target)["type"] == "result"
             assert (
-                send(a, "start_preparation", {**target, "preparation_minutes": 1})[
-                    "type"
-                ]
+                send(
+                    control, "start_preparation", {**target, "preparation_minutes": 1}
+                )["type"]
                 == "result"
             )
             assert (
