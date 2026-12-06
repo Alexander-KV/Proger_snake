@@ -28,10 +28,14 @@ def test_match_board_persists_and_is_restored(
         "gold_refill_ticks": 5,
         **objects,
     }
-    data = {"capacity": capacity, "organizer_role": "organizer_player", "board": board}
+    data = {
+        "capacity": capacity,
+        "organizer_role": "organizer_observer",
+        "board": board,
+    }
     key = uuid4().hex
     with TestClient(create_app(path)) as client:
-        headers = register(client, "Host")
+        headers = register(client, "Host", "organizer")
         with client.websocket_connect("/api/ws", headers=headers) as socket:
             match_id = send(socket, "create_match", data, key)["payload"]["id"]
             summary = subscribe(socket, "list")["matches"][0]
@@ -42,7 +46,7 @@ def test_match_board_persists_and_is_restored(
         client.websocket_connect("/api/ws", headers=headers) as socket,
     ):
         lobby = subscribe(socket, "lobby", match_id=match_id)
-        assert lobby["organizer_role"] == "organizer_player"
+        assert lobby["organizer_role"] == "organizer_observer"
         assert lobby["capacity"] == capacity
         assert all(lobby["board"][key] == value for key, value in board.items())
         assert send(socket, "create_match", data, key)["payload"]["id"] == match_id
@@ -61,10 +65,10 @@ def test_round_rules_persist_and_are_part_of_the_create_request(tmp_path, tick_l
         "min_tick_interval_ms": 500,
         "acceleration_period_ticks": 9,
     }
-    data = {"capacity": 2, "organizer_role": "organizer_player", "rules": rules}
+    data = {"capacity": 2, "organizer_role": "organizer_observer", "rules": rules}
     key = uuid4().hex
     with TestClient(create_app(path)) as client:
-        headers = register(client, "Host")
+        headers = register(client, "Host", "organizer")
         with client.websocket_connect("/api/ws", headers=headers) as socket:
             match_id = send(socket, "create_match", data, key)["payload"]["id"]
 
@@ -90,7 +94,7 @@ def test_round_rules_persist_and_are_part_of_the_create_request(tmp_path, tick_l
 
 def test_invalid_settings_do_not_create_matches(tmp_path):
     with TestClient(create_app(tmp_path / "invalid.db")) as client:
-        headers = register(client, "Host")
+        headers = register(client, "Host", "organizer")
         with client.websocket_connect("/api/ws", headers=headers) as socket:
             data = {"capacity": 4, "organizer_role": "organizer_observer"}
             for board in (

@@ -18,7 +18,6 @@ import {
   defaultMatchRules,
   matchModes,
   maxFoodRefillTicks,
-  organizerRoles,
   preparationMinutes,
   speedProfiles,
   tickIntervals,
@@ -30,7 +29,6 @@ import {
   MatchSocket,
   requestId,
   type CreateMatchInput,
-  type OrganizerRole,
 } from './socket'
 
 function validNumber(value: number, min: number, max: number) {
@@ -54,7 +52,6 @@ export default function CreateMatch({
   const [disabledObjects, setDisabledObjects] = useState<
     Partial<Record<MapObject, boolean>>
   >({})
-  const [role, setRole] = useState<OrganizerRole>('organizer_observer')
   const [customMap, setCustomMap] = useState(false)
   const editor = useMapEditor()
   const [error, setError] = useState<MatchError>()
@@ -179,7 +176,7 @@ export default function CreateMatch({
     try {
       const input: CreateMatchInput = {
         capacity,
-        organizer_role: role,
+        organizer_role: 'organizer_observer',
         rules: {
           ...rules,
           min_tick_interval_ms: accelerating
@@ -262,22 +259,7 @@ export default function CreateMatch({
               ))}
             </select>
           </label>
-          <fieldset className="match-roles">
-            <legend>Роль организатора</legend>
-            {(['organizer_observer', 'organizer_player'] as const).map(
-              (value) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    name="organizer-role"
-                    checked={role === value}
-                    onChange={() => setRole(value)}
-                  />
-                  {organizerRoles[value]}
-                </label>
-              ),
-            )}
-          </fieldset>
+          <p className="match-muted">Организатор наблюдает за игрой.</p>
         </fieldset>
         <fieldset className="match-settings-group match-round-settings">
           <legend>Правила раунда</legend>

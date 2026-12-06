@@ -33,6 +33,7 @@ def prepared_round(tmp_path):
                     username=str(id),
                     name=f"Команда {id}",
                     password_hash="fixture",
+                    role="organizer" if id == 5 else "team",
                 )
             )
         db.commit()

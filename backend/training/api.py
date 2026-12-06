@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
 from backend.auth import find_session, session_key
+from backend.models import Team
 from backend.models import TrainingMap
 from backend.training.bots import NAMES, BotKind
 from backend.training.executor import AlgorithmError, ExecutorUnavailable
@@ -89,14 +90,24 @@ def make_router(engine, executor):
     router = APIRouter(prefix="/api/training")
     runs: dict[str, Run] = {}
 
-    def owner(request: Request) -> int:
+    def account(request: Request) -> Team:
         with Session(engine) as db:
             identity = find_session(db, session_key(request.cookies.get("session", "")))
             if identity is None:
                 raise HTTPException(401, "Требуется вход.")
-            return identity[0].id
+            return identity[0]
 
-    TeamId = Annotated[int, Depends(owner)]
+    def owner(current: Annotated[Team, Depends(account)]) -> int:
+        assert current.id is not None
+        return current.id
+
+    def player(current: Annotated[Team, Depends(account)]) -> int:
+        if current.role != "team":
+            raise HTTPException(403, "Тренировка доступна командам.")
+        return owner(current)
+
+    OwnerId = Annotated[int, Depends(owner)]
+    TeamId = Annotated[int, Depends(player)]
 
     def load_map(db, team_id, map_id):
         row = owned_map(db, team_id, map_id)
@@ -116,17 +127,17 @@ def make_router(engine, executor):
         return run
 
     @router.post("/maps/generate")
-    def generate(draft: MapDraft, _team: TeamId):
+    def generate(draft: MapDraft, _team: OwnerId):
         draft = draft.model_copy(update={"cleared": False, "objects": None})
         return map_view(materialize(draft), draft)
 
     @router.post("/maps/clear")
-    def clear(draft: MapDraft, _team: TeamId):
+    def clear(draft: MapDraft, _team: OwnerId):
         draft = draft.model_copy(update={"cleared": True, "objects": None})
         return map_view(materialize(draft), draft)
 
     @router.get("/maps")
-    def maps(team_id: TeamId):
+    def maps(team_id: OwnerId):
         with Session(engine) as db:
             return [
                 {"id": row.id, "name": row.name}
@@ -138,7 +149,7 @@ def make_router(engine, executor):
             ]
 
     @router.get("/maps/{map_id}")
-    def get_map(map_id: int, team_id: TeamId):
+    def get_map(map_id: int, team_id: OwnerId):
         with Session(engine) as db:
             row = load_map(db, team_id, map_id)
             return map_view(
@@ -151,7 +162,7 @@ def make_router(engine, executor):
 
     @router.post("/maps", status_code=201)
     @router.put("/maps/{map_id}")
-    def save_map(data: MapInput, team_id: TeamId, map_id: int | None = None):
+    def save_map(data: MapInput, team_id: OwnerId, map_id: int | None = None):
         state = materialize(data.draft)
         bots = (
             data.bots

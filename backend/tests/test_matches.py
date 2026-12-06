@@ -16,10 +16,10 @@ from backend.models import Match, MatchRound
 ORIGIN = {"origin": "http://testserver"}
 
 
-def register(client, name):
+def register(client, name, role="team"):
     response = client.post(
         "/api/auth/register",
-        json={"username": name, "name": name, "password": "pass"},
+        json={"username": name, "name": name, "password": "pass", "role": role},
     )
     assert response.status_code == 201
     return {"cookie": f"session={response.cookies['session']}", **ORIGIN}
@@ -71,20 +71,26 @@ def test_socket_requires_session_and_origin(server):
 
 
 def test_snapshots_create_retry_join_leave_and_close(server):
-    host = register(server, "Host")
+    host = register(server, "Host", "organizer")
     player = register(server, "Player")
     with (
         server.websocket_connect("/api/ws", headers=host) as a,
         server.websocket_connect("/api/ws", headers=player) as b,
     ):
         assert subscribe(b, "list")["matches"] == []
+        assert create(b)["code"] == "forbidden"
+        assert create(a, role="organizer_player")["code"] == "forbidden"
         key = uuid4().hex
         match = create(a, key=key)["payload"]["id"]
         assert b.receive_json()["payload"]["matches"][0]["participant_count"] == 0
         assert create(a, key=key)["payload"]["id"] == match
         assert create(a, capacity=3, key=key)["code"] == "request_id_reused"
         assert create(a)["code"] == "active_match"
-        assert subscribe(a, "lobby", match_id=match)["board_size"] == 24
+        lobby = subscribe(a, "lobby", match_id=match)
+        assert lobby["board_size"] == 24
+        assert lobby["my_role"] == "organizer_observer"
+        assert lobby["participants"] == []
+        assert send(a, "join_match", {"match_id": match})["code"] == "forbidden"
 
         assert (
             send(b, "subscribe", {"view": "lobby", "match_id": match})["code"]
@@ -105,14 +111,16 @@ def test_snapshots_create_retry_join_leave_and_close(server):
 
 
 def test_last_slot_and_team_membership_are_atomic(server):
-    headers = [register(server, f"Team{i}") for i in range(4)]
+    headers = [register(server, f"Host{i}", "organizer") for i in range(2)]
+    headers += [register(server, f"Team{i}") for i in range(3)]
     with ExitStack() as stack:
         sockets = [
             stack.enter_context(server.websocket_connect("/api/ws", headers=h))
             for h in headers
         ]
-        first = create(sockets[0], "organizer_player")["payload"]["id"]
-        second = create(sockets[1], "organizer_player")["payload"]["id"]
+        first = create(sockets[0])["payload"]["id"]
+        second = create(sockets[1])["payload"]["id"]
+        assert send(sockets[4], "join_match", {"match_id": first})["type"] == "result"
 
         def race(*entries):
             barrier = Barrier(len(entries))
@@ -145,7 +153,7 @@ def test_last_slot_and_team_membership_are_atomic(server):
 def test_reconnect_after_restart_gets_current_snapshot(tmp_path):
     path = tmp_path / "persistent.db"
     with TestClient(create_app(path)) as client:
-        host = register(client, "Host")
+        host = register(client, "Host", "organizer")
         guest = register(client, "Guest")
         with client.websocket_connect("/api/ws", headers=host) as socket:
             match = create(socket)["payload"]["id"]
@@ -188,7 +196,7 @@ def test_reconnect_after_logout_reports_invalid_session(server):
 
 
 def test_close_and_join_are_atomic(server):
-    host = register(server, "Host")
+    host = register(server, "Host", "organizer")
     guest = register(server, "Guest")
     with (
         server.websocket_connect("/api/ws", headers=host) as organizer,
@@ -214,7 +222,7 @@ def test_close_and_join_are_atomic(server):
 
 
 def test_invalid_command_preserves_subscription(server):
-    host = register(server, "Host")
+    host = register(server, "Host", "organizer")
     with server.websocket_connect("/api/ws", headers=host) as socket:
         assert subscribe(socket, "list")["matches"] == []
         assert create(socket, capacity=5)["code"] == "invalid_request"
@@ -224,19 +232,23 @@ def test_invalid_command_preserves_subscription(server):
 
 
 def test_organizer_starts_with_two_players_and_can_cancel_preparation(server):
-    host, player, other = [
-        register(server, name) for name in ("Host", "Player", "Other")
+    host = register(server, "Host", "organizer")
+    player, second, other = [
+        register(server, name) for name in ("Player", "Second", "Other")
     ]
     with (
         server.websocket_connect("/api/ws", headers=host) as a,
         server.websocket_connect("/api/ws", headers=player) as b,
         server.websocket_connect("/api/ws", headers=other) as c,
+        server.websocket_connect("/api/ws", headers=second) as d,
     ):
-        match = create(a, "organizer_player", capacity=4)["payload"]["id"]
+        match = create(a, capacity=4)["payload"]["id"]
         target = {"match_id": match}
         start = target | {"preparation_minutes": 1}
         assert send(a, "start_preparation", start)["code"] == "not_enough_players"
         assert send(b, "join_match", target)["type"] == "result"
+        assert send(a, "start_preparation", start)["code"] == "not_enough_players"
+        assert send(d, "join_match", target)["type"] == "result"
         assert send(b, "start_preparation", start)["code"] == "forbidden"
         assert subscribe(a, "lobby", **target)["minimum_players"] == 2
         assert subscribe(b, "lobby", **target)["status"] == "waiting"
@@ -281,13 +293,13 @@ def test_legacy_round_resumes_and_finishes_after_restart(tmp_path, monkeypatch, 
     monkeypatch.setattr("backend.game.MAX_TICKS", 3)
     path = tmp_path / "restart.db"
     with TestClient(create_app(path)) as client:
-        host = register(client, "Host")
+        host = register(client, "Host", "organizer")
         guest = register(client, "Guest")
         with (
             client.websocket_connect("/api/ws", headers=host) as a,
             client.websocket_connect("/api/ws", headers=guest) as b,
         ):
-            match = create(a, "organizer_player")["payload"]["id"]
+            match = create(a)["payload"]["id"]
             target = {"match_id": match}
             assert send(b, "join_match", target)["type"] == "result"
 

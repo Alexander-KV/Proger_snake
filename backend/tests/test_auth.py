@@ -134,6 +134,7 @@ def test_existing_database_and_session_remain_usable(tmp_path):
         assert client.get("/api/auth/me").json() == {
             "username": "OldTeam",
             "name": "123",
+            "role": "team",
         }
         assert (
             client.post(
@@ -148,6 +149,25 @@ def test_existing_database_and_session_remain_usable(tmp_path):
             ).status_code
             == 409
         )
+
+
+def test_organizer_role_survives_login_and_cannot_train(tmp_path):
+    with TestClient(create_app(tmp_path / "organizer.db")) as client:
+        credentials = {"username": "Host", "password": "pass"}
+        account = {"username": "Host", "name": "Ведущий", "role": "organizer"}
+        response = client.post("/api/auth/register", json=credentials | account)
+        assert response.status_code == 201
+        assert response.json() == account
+        assert client.get("/api/auth/me").json() == account
+        assert client.get("/api/training/maps").json() == []
+        assert (
+            client.post(
+                "/api/training/validate", json={"source": "fixture"}
+            ).status_code
+            == 403
+        )
+        assert client.post("/api/auth/logout").status_code == 204
+        assert client.post("/api/auth/login", json=credentials).json() == account
 
 
 def test_local_proxy_separates_client_limits(tmp_path):

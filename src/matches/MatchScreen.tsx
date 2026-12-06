@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { AccountRole } from '../AuthDialog'
 import { getRoute, openRoute, type MatchRoute } from '../routes'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
@@ -8,10 +9,12 @@ import './matches.css'
 
 export default function MatchScreen({
   route,
+  accountRole,
   onExpired,
   onMenu,
 }: {
   route: MatchRoute
+  accountRole: AccountRole
   onExpired: () => void
   onMenu: () => void
 }) {
@@ -74,6 +77,7 @@ export default function MatchScreen({
           socket={socket}
           online={online}
           onOpen={navigate}
+          accountRole={accountRole}
           onCreate={() => navigate('new')}
         />
       ) : (
