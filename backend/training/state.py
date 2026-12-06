@@ -6,6 +6,9 @@ from backend.training.geometry import OPPOSITE, VECTORS, Cell, Direction
 
 FoodKind = Literal["normal", "gold"]
 FoodRefillTicks = Annotated[int, Field(ge=0, le=300)]
+ArenaMode = Literal["survival", "score_attack"]
+DEFAULT_TICK_LIMIT = 300
+TickLimit = Annotated[int, Field(ge=1, le=1000)]
 SHIELD_TICKS = 10
 
 
@@ -44,8 +47,9 @@ class ArenaState(BaseModel):
     width: int
     height: int
     snakes: tuple[Snake, ...]
+    mode: ArenaMode = "survival"
     tick: int = 0
-    tick_limit: int = 300
+    tick_limit: int = DEFAULT_TICK_LIMIT
     obstacles: frozenset[Cell] = frozenset()
     water: frozenset[Cell] = frozenset()
     food: dict[Cell, FoodKind] = Field(default_factory=dict)
@@ -60,24 +64,33 @@ class ArenaState(BaseModel):
 
     @property
     def finished(self) -> bool:
-        return self.tick >= self.tick_limit or sum(s.alive for s in self.snakes) <= 1
+        survivors_at_finish = 1 if self.mode == "survival" else 0
+        return (
+            self.tick >= self.tick_limit
+            or sum(snake.alive for snake in self.snakes) <= survivors_at_finish
+        )
 
     @property
     def winners(self) -> list[int]:
-        alive = [s for s in self.snakes if s.alive]
-        if not self.finished or not alive:
+        eligible = [
+            snake for snake in self.snakes if self.mode == "score_attack" or snake.alive
+        ]
+        if not self.finished or not eligible:
             return []
-        score = max(s.score for s in alive)
-        return sorted(s.id for s in alive if s.score == score)
+        score = max(snake.score for snake in eligible)
+        return sorted(snake.id for snake in eligible if snake.score == score)
 
     def result_rows(self) -> list[dict]:
+        def rank(snake: Snake):
+            return self.mode == "survival" and not snake.alive, -snake.score
+
         rows = []
         previous = None
         place = 0
         for index, snake in enumerate(
-            sorted(self.snakes, key=lambda s: (not s.alive, -s.score, s.id)), 1
+            sorted(self.snakes, key=lambda snake: (*rank(snake), snake.id)), 1
         ):
-            key = (snake.alive, snake.score)
+            key = rank(snake)
             if key != previous:
                 place = index
                 previous = key
@@ -173,6 +186,7 @@ def arena_view(state: ArenaState) -> dict:
     return dict(
         width=state.width,
         height=state.height,
+        mode=state.mode,
         tick=state.tick,
         tick_limit=state.tick_limit,
         snakes=[snake_view(state, s) for s in state.snakes],

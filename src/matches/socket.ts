@@ -1,5 +1,10 @@
-import type { AlgorithmIssue, Arena, Draft } from '../training/api'
-import type { MatchBoardConfig } from './settings'
+import type { AlgorithmIssue, Arena, Draft, Result } from '../training/api'
+import type {
+  ChampionshipRules,
+  MatchBoardConfig,
+  MatchRules,
+  MatchTiming,
+} from './settings'
 
 export type OrganizerRole = 'organizer_observer' | 'organizer_player'
 export type MatchRole = OrganizerRole | 'participant'
@@ -21,7 +26,7 @@ export type MatchListData = {
   matches: MatchSummary[]
 }
 
-type TeamLabel = { id: number; name: string }
+export type TeamLabel = { id: number; name: string }
 
 export type Cell = [number, number]
 
@@ -46,8 +51,62 @@ export type AlgorithmVersion = {
   submitted_at: number
 }
 
+export type MatchTempo = {
+  target_interval_ms: number
+  actual_interval_ms: number | null
+  overloaded: boolean
+  last_tick_at: number | null
+  next_tick_at: number | null
+}
+
+export type AlgorithmStats = {
+  decisions: number
+  missed: number
+  timeouts: number
+  errors: number
+  slow: number
+  sampled: number
+  last_ms: number | null
+  avg_ms: number | null
+  max_ms: number | null
+  last_slow_tick: number | null
+  budget_ms: number
+}
+
+type FinishReason = 'not_enough_algorithms' | null
+
+type ChampionshipRound = {
+  number: number
+  winners: number[]
+  results: Result[]
+  skipped: TeamLabel[]
+  version_names: Record<number, string>
+  finish_reason: FinishReason
+  algorithm_stats: AlgorithmStats | null
+  algorithm_error: AlgorithmIssue | null
+}
+
+type ChampionshipStanding = TeamLabel & {
+  place: number | null
+  points: number
+  score: number
+  wins: number
+  eliminations: number
+  skipped: number
+}
+
+export type ChampionshipData = ChampionshipRules & {
+  round_number: number
+  rounds: ChampionshipRound[]
+  standings: ChampionshipStanding[]
+  winners: number[]
+}
+
 export type MatchLobbyData = MatchSummary & {
   board: MatchBoardConfig | null
+  rules: (MatchRules & Partial<MatchTiming & ChampionshipRules>) | null
+  tempo: MatchTempo | null
+  championship: ChampionshipData | null
   map_name: string | null
   organizer: TeamLabel
   organizer_role: OrganizerRole
@@ -58,9 +117,10 @@ export type MatchLobbyData = MatchSummary & {
   versions: AlgorithmVersion[]
   arena: Arena | null
   skipped: TeamLabel[]
-  finish_reason: 'not_enough_algorithms' | null
+  finish_reason: FinishReason
   version_names: Record<number, string>
   algorithm_error: AlgorithmIssue | null
+  algorithm_stats: AlgorithmStats | null
   runner_waiting: boolean
   minimum_players: number
   starts_at: number | null
@@ -71,6 +131,7 @@ export type MatchLobbyData = MatchSummary & {
 export type CreateMatchInput = {
   capacity: number
   organizer_role: OrganizerRole
+  rules: MatchRules & MatchTiming & ChampionshipRules
 } & ({ board: MatchBoardConfig } | { map_id: number } | { map_draft: Draft })
 
 export type MatchView = { view: 'list' } | { view: 'lobby'; match_id: number }

@@ -277,6 +277,12 @@ export default function AlgorithmWorkspace({
             className="algorithm-versions"
           >
             <h3 id="versions-title">Отправленные версии</h3>
+            {match?.data.championship && (
+              <p className="match-muted">
+                Выбор действует и в следующих раундах. Сменить версию можно во
+                время подготовки.
+              </p>
+            )}
             {versions.length ? (
               <ul>
                 {versions.map((version, index) => (

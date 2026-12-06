@@ -175,19 +175,151 @@ test('ускорение сохраняет показанную позицию 
         [1, 2],
       ]),
     ],
-    { tickInterval: 320 },
+    { tickInterval: 360 },
   )
   const body = [
     [3, 2],
     [2, 2],
   ]
-  const next = snapshot(first, 1, 360, [snake(body)], { tickInterval: 320 })
-  const faster = snapshot(next, 1, 450, [snake(body)], { tickInterval: 80 })
+  const next = snapshot(first, 1, 360, [snake(body)], { tickInterval: 360 })
+  const faster = snapshot(next, 1, 450, [snake(body)], { tickInterval: 120 })
 
   assert.deepEqual(path(faster, 450), path(next, 450))
-  assert.deepEqual(path(faster, 520), body)
-  assert.notDeepEqual(path(next, 520), body)
+  assert.deepEqual(path(faster, 540), body)
+  assert.notDeepEqual(path(next, 540), body)
   assert.deepEqual(path(faster, 5000), body)
+})
+
+test('на 4× анимация включает время расчёта шага и продолжается до следующего такта', () => {
+  const interval = 80 + 180
+  const first = snapshot(
+    undefined,
+    0,
+    0,
+    [
+      snake([
+        [2, 2],
+        [1, 2],
+      ]),
+    ],
+    {
+      tickInterval: 80,
+    },
+  )
+  const straight = snapshot(
+    first,
+    1,
+    interval,
+    [
+      snake([
+        [3, 2],
+        [2, 2],
+      ]),
+    ],
+    {
+      tickInterval: interval,
+    },
+  )
+  const turn = snapshot(
+    straight,
+    2,
+    interval * 2 - 20,
+    [
+      snake([
+        [3, 3],
+        [3, 2],
+      ]),
+    ],
+    {
+      tickInterval: interval,
+    },
+  )
+
+  assert.deepEqual(path(straight, interval + 195)[0], [2.75, 2])
+  assert.deepEqual(
+    path(turn, interval * 2 - 20),
+    path(straight, interval * 2 - 20),
+  )
+  assert.equal(turn.duration, interval)
+  const arrived = interval * 3 - 20
+  assert.deepEqual(path(turn, arrived), [
+    [3, 3],
+    [3, 2],
+  ])
+})
+
+test('шаг после паузы использует интервал игры вместо времени простоя', () => {
+  const tempo = { tickInterval: 260 }
+  const first = snapshot(
+    undefined,
+    0,
+    0,
+    [
+      snake([
+        [2, 2],
+        [1, 2],
+      ]),
+    ],
+    tempo,
+  )
+  const next = snapshot(
+    first,
+    1,
+    5000,
+    [
+      snake([
+        [3, 2],
+        [2, 2],
+      ]),
+    ],
+    tempo,
+  )
+
+  assert.deepEqual(path(next, 5130)[0], [2.5, 2])
+  assert.deepEqual(path(next, 5260)[0], [3, 2])
+})
+
+test('онлайн-анимация отрабатывает полный секундный такт и следующий ускоренный', () => {
+  const first = snapshot(undefined, 0, 0, [
+    snake([
+      [2, 2],
+      [1, 2],
+    ]),
+  ])
+  const slow = snapshot(
+    first,
+    1,
+    1000,
+    [
+      snake([
+        [3, 2],
+        [2, 2],
+      ]),
+    ],
+    {
+      tickInterval: 1000,
+    },
+  )
+  assert.deepEqual(path(slow, 1800)[0], [2.8, 2])
+  assert.deepEqual(path(slow, 2000)[0], [3, 2])
+
+  const fast = snapshot(
+    slow,
+    2,
+    2000,
+    [
+      snake([
+        [4, 2],
+        [3, 2],
+      ]),
+    ],
+    {
+      tickInterval: 300,
+    },
+  )
+  assert.deepEqual(path(fast, 2000)[0], [3, 2])
+  assert.deepEqual(path(fast, 2150)[0], [3.5, 2])
+  assert.deepEqual(path(fast, 2300)[0], [4, 2])
 })
 
 test('пропуск тактов и отключение движения сразу показывают снимок', () => {

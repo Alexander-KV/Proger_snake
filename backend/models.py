@@ -58,6 +58,14 @@ class MatchRound(SQLModel, table=True):
     game: dict = Field(sa_column=Column(JSON, nullable=False))
 
 
+class ChampionshipRound(SQLModel, table=True):
+    __tablename__ = "championship_rounds"
+
+    match_id: int = Field(primary_key=True, foreign_key="matches.id")
+    round_number: int = Field(primary_key=True)
+    game: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
 class TrainingMap(SQLModel, table=True):
     __tablename__ = "training_maps"
 

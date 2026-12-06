@@ -1,3 +1,5 @@
+import { matchModes } from '../matches/settings'
+
 export default function AlgorithmHelp() {
   return (
     <details className="algorithm-help">
@@ -55,9 +57,8 @@ export default function AlgorithmHelp() {
         замедление водой и поглощает один яд.
       </p>
       <p>
-        Матч выигрывает единственная выжившая змейка. По лимиту тактов
-        сравниваются очки выживших, при равенстве объявляется ничья. Если
-        погибли все, победителя нет.
+        Тестовый матч проходит в режиме Survival.{' '}
+        {matchModes.survival.description}
       </p>
       <p>
         На решение отводится 100 мс. Доступны <code>collections</code>,{' '}

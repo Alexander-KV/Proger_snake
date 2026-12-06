@@ -24,7 +24,7 @@ type MotionFrame = {
   snakes: Map<number, SnakeMotion>
 }
 
-const MAX_TRANSITION_MS = 750
+const MAX_TRANSITION_MS = 1000
 
 function distance([x, y]: Point, [nextX, nextY]: Point) {
   return Math.abs(nextX - x) + Math.abs(nextY - y)
@@ -121,6 +121,10 @@ export function frameProgress(frame: MotionFrame, now: number) {
     : Math.min(1, Math.max(0, (now - frame.startedAt) / frame.duration))
 }
 
+function animationDuration(interval: number) {
+  return Math.max(0, Math.min(interval, MAX_TRANSITION_MS))
+}
+
 export function updateMotion(
   previous: MotionFrame | undefined,
   {
@@ -145,10 +149,7 @@ export function updateMotion(
       return previous
 
     const progress = frameProgress(previous, now)
-    const duration = Math.min(
-      MAX_TRANSITION_MS,
-      (previous.duration * tickInterval) / oldInterval,
-    )
+    const duration = animationDuration(tickInterval)
     return {
       ...previous,
       tickInterval,
@@ -159,14 +160,7 @@ export function updateMotion(
 
   const duration =
     animate && previous && tick === previous.tick + 1
-      ? Math.max(
-          0,
-          Math.min(
-            receivedAt - previous.receivedAt,
-            MAX_TRANSITION_MS,
-            (tickInterval ?? Infinity) * 2,
-          ),
-        )
+      ? animationDuration(tickInterval ?? receivedAt - previous.receivedAt)
       : 0
   const progress = previous ? frameProgress(previous, now) : 1
   const paths = new Map<number, SnakeMotion>()

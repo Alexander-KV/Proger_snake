@@ -1,8 +1,9 @@
-from time import time
+from time import monotonic, time
 from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     StrictInt,
     StringConstraints,
@@ -13,9 +14,11 @@ from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from backend import game
+from backend.championship import championship_standings
 from backend.models import (
     AlgorithmSelection,
     AlgorithmVersion,
+    ChampionshipRound,
     Match,
     MatchBoard,
     MatchMembership,
@@ -32,17 +35,77 @@ from backend.training.maps import (
     materialize_map,
 )
 from backend.training.protocol import SOURCE_LIMIT
+from backend.training.runs import update_decision_stats
 from backend.training.saved_maps import owned_map
-from backend.training.state import arena_view, decode_state, encode_state
+from backend.training.state import (
+    DEFAULT_TICK_LIMIT,
+    ArenaMode,
+    ArenaState,
+    TickLimit,
+    arena_view,
+    decode_state,
+    encode_state,
+)
 
 MINIMUM_PLAYERS = 2
+TICK_INTERVALS_MS = (1000, 750, 500, 300)
+SPEED_FIELDS = {"tick_interval_ms", "min_tick_interval_ms", "acceleration_period_ticks"}
+CHAMPIONSHIP_FIELDS = {"round_count", "inter_round_minutes"}
 
 MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
+
+
+class MatchRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mode: ArenaMode = "survival"
+    speed_profile: Literal["constant", "accelerating"] = "constant"
+    tick_limit: TickLimit = DEFAULT_TICK_LIMIT
+    tick_interval_ms: int = 500
+    min_tick_interval_ms: int = 300
+    acceleration_period_ticks: Annotated[int, Field(ge=1, le=1000)] = 30
+    round_count: Annotated[int, Field(ge=1, le=5)] = 1
+    inter_round_minutes: Annotated[int, Field(ge=1, le=120)] = 5
+
+    @field_validator("tick_interval_ms", "min_tick_interval_ms")
+    @classmethod
+    def supported_interval(cls, value):
+        if value not in TICK_INTERVALS_MS:
+            raise ValueError("Выберите интервал 1000, 750, 500 или 300 мс.")
+        return value
+
+    @model_validator(mode="after")
+    def acceleration_bounds(self):
+        if (
+            self.speed_profile == "accelerating"
+            and self.min_tick_interval_ms > self.tick_interval_ms
+        ):
+            raise ValueError("Минимальный интервал не может превышать начальный.")
+        return self
+
+    @property
+    def has_speed_settings(self):
+        return "tick_interval_ms" in self.model_fields_set
+
+    @property
+    def has_championship_settings(self):
+        return not self.model_fields_set.isdisjoint(CHAMPIONSHIP_FIELDS)
+
+    def interval_at(self, tick: int) -> int:
+        if not self.has_speed_settings:
+            return round(game.TICK_SECONDS * 1000)
+        if self.speed_profile == "constant":
+            return self.tick_interval_ms
+        initial = TICK_INTERVALS_MS.index(self.tick_interval_ms)
+        minimum = TICK_INTERVALS_MS.index(self.min_tick_interval_ms)
+        return TICK_INTERVALS_MS[
+            min(initial + tick // self.acceleration_period_ticks, minimum)
+        ]
 
 
 class CreateMatch(BaseModel):
     capacity: Literal[2, 3, 4]
     organizer_role: Literal["organizer_observer", "organizer_player"]
+    rules: MatchRules = Field(default_factory=MatchRules)
     board: BoardConfig | None = None
     board_size: Literal[16, 24, 32] | None = None
     map_id: MatchId | None = None
@@ -140,6 +203,10 @@ def saved_board(match: Match, stored: MatchBoard | None) -> BoardConfig:
     return BoardConfig(width=match.board_size, height=match.board_size)
 
 
+def saved_rules(stored: MatchBoard | None) -> MatchRules:
+    return MatchRules.model_validate(stored.config.get("rules", {}) if stored else {})
+
+
 def summarize(match: Match, count: int, board: BoardConfig) -> dict:
     return {
         "id": match.id,
@@ -149,6 +216,46 @@ def summarize(match: Match, count: int, board: BoardConfig) -> dict:
         "height": board.height,
         "participant_count": count,
         "status": match.status,
+    }
+
+
+def championship_view(
+    db: Session,
+    match: Match,
+    rules: MatchRules,
+    players: list[dict],
+    round_number: int,
+    team_id: int,
+) -> dict | None:
+    if rules.round_count == 1:
+        return None
+    rounds = []
+    for archived in db.exec(
+        select(ChampionshipRound)
+        .where(ChampionshipRound.match_id == match.id)
+        .order_by(ChampionshipRound.round_number)
+    ):
+        result = archived.game
+        rounds.append(
+            {
+                "number": archived.round_number,
+                "winners": result["winners"],
+                "results": result["results"],
+                "skipped": result["skipped"],
+                "finish_reason": result["finish_reason"],
+                "version_names": result["version_names"],
+                "algorithm_stats": result["decision_stats"].get(str(team_id)),
+                "algorithm_error": result["errors"].get(str(team_id)),
+            }
+        )
+    standings, leaders = championship_standings(players, rounds)
+    return {
+        "round_count": rules.round_count,
+        "round_number": round_number,
+        "inter_round_minutes": rules.inter_round_minutes,
+        "rounds": rounds,
+        "standings": standings,
+        "winners": leaders if match.status == "finished" else [],
     }
 
 
@@ -214,10 +321,33 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     assert organizer is not None
     stored = db.get(MatchBoard, match.id)
     board = saved_board(match, stored)
+    rules = saved_rules(stored)
+    state = decode_state(game_data["state"]) if modern else None
+    timing = game_data.get("timing", {})
+    tempo = None
+    if state is not None:
+        tempo = {
+            "target_interval_ms": rules.interval_at(state.tick),
+            "actual_interval_ms": timing.get("actual_interval_ms"),
+            "overloaded": timing.get("overloaded", False),
+            "last_tick_at": timing.get("last_tick_at"),
+            "next_tick_at": round_data.next_at if match.status == "running" else None,
+        }
     preparing = match.status == "preparing" and round_data is not None
+    show_settings = modern or not game_data or preparing
+    excluded = set()
+    if not rules.has_speed_settings:
+        excluded.update(SPEED_FIELDS)
+    if not rules.has_championship_settings:
+        excluded.update(CHAMPIONSHIP_FIELDS)
     return {
         **summarize(match, len(players), board),
-        "board": board.model_dump() if modern or not game_data else None,
+        "board": board.model_dump() if show_settings else None,
+        "rules": rules.model_dump(exclude=excluded) if show_settings else None,
+        "tempo": tempo,
+        "championship": championship_view(
+            db, match, rules, players, game_data.get("round_number", 1), team_id
+        ),
         "map_name": stored.config.get("map_name") if stored else None,
         "organizer": {"id": organizer.id, "name": organizer.name},
         "organizer_role": match.organizer_role,
@@ -236,11 +366,12 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "game": game_data
         if match.status in ("running", "finished") and not modern
         else None,
-        "arena": arena_view(decode_state(game_data["state"])) if modern else None,
+        "arena": arena_view(state) if state is not None else None,
         "skipped": game_data.get("skipped", []),
         "finish_reason": game_data.get("finish_reason"),
         "version_names": game_data.get("version_names", {}),
         "algorithm_error": game_data.get("errors", {}).get(str(team_id)),
+        "algorithm_stats": game_data.get("decision_stats", {}).get(str(team_id)),
     }
 
 
@@ -280,7 +411,7 @@ def initial_board(
         else:
             board = data.board_config()
             map_object_counts(board, board.width * board.height - 3 * data.capacity)
-            return board, board.model_dump()
+            return board, {"board": board.model_dump()}
 
         board = board_from_map(state)
         if len(state.snakes) < data.capacity:
@@ -322,10 +453,12 @@ def create_match(
         )
     ).first()
     if previous is not None:
+        stored = db.get(MatchBoard, previous.id)
         if (
             previous.capacity != data.capacity
             or previous.organizer_role != data.organizer_role
-            or not same_board_request(previous, db.get(MatchBoard, previous.id), data)
+            or saved_rules(stored) != data.rules
+            or not same_board_request(previous, stored, data)
         ):
             raise MatchError(
                 "request_id_reused",
@@ -347,7 +480,10 @@ def create_match(
     db.add(match)
     db.flush()
     assert match.id is not None
-    db.add(MatchBoard(match_id=match.id, config=config))
+    rules = data.rules.model_dump(
+        exclude=None if data.rules.has_championship_settings else CHAMPIONSHIP_FIELDS
+    )
+    db.add(MatchBoard(match_id=match.id, config={**config, "rules": rules}))
     db.add(
         MatchMembership(team_id=team_id, match_id=match.id, role=data.organizer_role)
     )
@@ -418,6 +554,11 @@ def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTa
         pending = db.get(MatchRound, match.id)
         if match.status != "preparing" or pending is None or pending.next_at <= time():
             raise MatchError("no_preparation", "Сейчас нет активной подготовки.")
+        if pending.game.get("round_number", 1) > 1:
+            raise MatchError(
+                "championship_break",
+                "Для завершения чемпионата используйте отмену матча.",
+            )
         match.status = "waiting"
         db.delete(pending)
     elif action == "cancel_countdown":
@@ -448,6 +589,45 @@ def active_rounds(db: Session) -> list[tuple[int, float]]:
     )
 
 
+def complete_round(
+    db: Session,
+    match: Match,
+    round_data: MatchRound,
+    rules: MatchRules,
+    now: float,
+    state: ArenaState | None = None,
+) -> float | None:
+    if rules.round_count > 1:
+        game_data = round_data.game
+        number = game_data.get("round_number", 1)
+        if state is None:
+            state = decode_state(game_data["state"])
+        db.add(
+            ChampionshipRound(
+                match_id=round_data.match_id,
+                round_number=number,
+                game={
+                    "winners": state.winners,
+                    "results": state.result_rows(),
+                    "skipped": game_data["skipped"],
+                    "versions": game_data["versions"],
+                    "version_names": game_data["version_names"],
+                    "finish_reason": game_data["finish_reason"],
+                    "decision_stats": game_data.get("decision_stats", {}),
+                    "errors": game_data["errors"],
+                },
+            )
+        )
+        if number < rules.round_count:
+            match.status = "preparing"
+            round_data.game = {"round_number": number + 1}
+            round_data.next_at = now + 60 * rules.inter_round_minutes
+            return round_data.next_at
+    match.status = "finished"
+    clear_memberships(db, round_data.match_id)
+    return None
+
+
 def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]:
     db.execute(text("BEGIN IMMEDIATE"))
     match = db.get_one(Match, match_id)
@@ -460,16 +640,25 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
     if match.status == "preparing":
         stored = db.get(MatchBoard, match_id)
         board = saved_board(match, stored)
+        rules = saved_rules(stored)
         layout = stored.config.get("layout") if stored else None
         running = versions.freeze(
-            db, round_data, board, decode_state(layout) if layout is not None else None
+            db,
+            round_data,
+            board,
+            decode_state(layout) if layout is not None else None,
+            mode=rules.mode,
+            tick_limit=rules.tick_limit,
+            championship=rules.round_count > 1,
         )
-        match.status = "running" if running else "finished"
         round_data.next_at = now
-        if not running:
-            clear_memberships(db, match_id)
+        if running:
+            match.status = "running"
+            next_at = now
+        else:
+            next_at = complete_round(db, match, round_data, rules, now)
         db.commit()
-        return (now if running else None), True, True
+        return next_at, True, True
     if round_data.game.get("format") == versions.ROUND_FORMAT:
         return now + game.TICK_SECONDS, False, False
     status_changed = match.status == "countdown"
@@ -534,7 +723,7 @@ def change_version(
     return True
 
 
-def load_online_turn(db: Session, match_id: int):
+def load_online_turn(db: Session, match_id: int, *, include_round_number: bool = False):
     match = db.get_one(Match, match_id)
     rd = db.get(MatchRound, match_id)
     if (
@@ -550,10 +739,21 @@ def load_online_turn(db: Session, match_id: int):
         for s in state.snakes
         if s.alive
     }
-    return state, sources, rd.game["memories"]
+    job = (state, sources, rd.game["memories"])
+    return (*job, rd.game.get("round_number", 1)) if include_round_number else job
 
 
-def save_online_turn(db: Session, match_id: int, previous_tick: int, turn):
+def save_online_turn(
+    db: Session,
+    match_id: int,
+    previous_tick: int,
+    turn,
+    *,
+    started_at: float | None = None,
+    previous_completed_at: float | None = None,
+    durations: dict[str, float] | None = None,
+    round_number: int | None = None,
+):
     db.execute(text("BEGIN IMMEDIATE"))
     match = db.get_one(Match, match_id)
     rd = db.get(MatchRound, match_id)
@@ -563,21 +763,59 @@ def save_online_turn(db: Session, match_id: int, previous_tick: int, turn):
         or rd.game.get("format") != versions.ROUND_FORMAT
     ):
         return None, False, False
-    if rd.game["state"]["tick"] != previous_tick:
+    if rd.game["state"]["tick"] != previous_tick or (
+        round_number is not None and rd.game.get("round_number", 1) != round_number
+    ):
         return rd.next_at, False, False
     state, memories, errors = turn
+    rules = saved_rules(db.get(MatchBoard, match_id))
+    next_interval = rules.interval_at(state.tick)
+    previous_interval = rules.interval_at(previous_tick)
+    decision_stats = update_decision_stats(
+        rd.game.get("decision_stats", {}),
+        memories,
+        errors,
+        durations or {},
+        previous_tick,
+    )
+    encoded_state = encode_state(state)
+    now = time()
+    completed_at = monotonic()
+    elapsed = 0 if started_at is None else completed_at - started_at
+    actual_ms = (
+        None
+        if previous_completed_at is None
+        else round((completed_at - previous_completed_at) * 1000, 1)
+    )
+    # Замер относится к прежней цели. Смена скорости сама по себе не означает отставание.
+    overloaded = elapsed * 1000 > next_interval or (
+        actual_ms is not None and actual_ms > previous_interval * 1.1
+    )
+    delay = (
+        max(0, next_interval / 1000 - elapsed)
+        if rules.has_speed_settings
+        else game.TICK_SECONDS
+    )
     rd.game = {
         **rd.game,
-        "state": encode_state(state),
+        "state": encoded_state,
         "memories": memories,
         "errors": {**rd.game["errors"], **errors},
+        "decision_stats": decision_stats,
+        "timing": {
+            "actual_interval_ms": actual_ms,
+            "overloaded": overloaded,
+            "last_tick_at": now,
+        },
     }
-    if state.finished:
-        match.status = "finished"
-        clear_memberships(db, match_id)
-    rd.next_at = time() + game.TICK_SECONDS
+    rd.next_at = now + delay
+    next_at = (
+        complete_round(db, match, rd, rules, now, state)
+        if state.finished
+        else rd.next_at
+    )
     db.commit()
-    return (None if state.finished else rd.next_at), True, state.finished
+    return next_at, True, state.finished
 
 
 def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):

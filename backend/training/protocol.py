@@ -5,6 +5,7 @@ SOURCE_LIMIT = 8_000
 MEMORY_LIMIT = 16 * 1024
 REQUEST_LIMIT = 256 * 1024
 RESPONSE_LIMIT = 24 * 1024
+DECISION_BUDGET_MS = 100
 
 
 def error(code: str, message: str, line: int | None = None) -> dict:

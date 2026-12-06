@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { preparationMinutes } from './settings'
 import type { MatchLobbyData } from './socket'
 
 export default function MatchControls({
@@ -18,8 +19,11 @@ export default function MatchControls({
 }) {
   const [minutes, setMinutes] = useState('10')
   const enoughPlayers = data.participant_count >= data.minimum_players
+  const betweenRounds = (data.championship?.round_number ?? 1) > 1
   const validDuration =
-    /^\d+$/.test(minutes) && Number(minutes) >= 1 && Number(minutes) <= 120
+    /^\d+$/.test(minutes) &&
+    Number(minutes) >= preparationMinutes.min &&
+    Number(minutes) <= preparationMinutes.max
 
   return (
     <section className="match-controls" aria-labelledby="match-controls-title">
@@ -38,8 +42,7 @@ export default function MatchControls({
           <input
             id="match-preparation-minutes"
             type="number"
-            min={1}
-            max={120}
+            {...preparationMinutes}
             step={1}
             required
             value={minutes}
@@ -48,7 +51,9 @@ export default function MatchControls({
           />
           <p id="match-start-hint" className="match-muted">
             {enoughPlayers
-              ? 'После подготовки матч начнётся автоматически.'
+              ? data.championship
+                ? 'После подготовки автоматически начнётся первый раунд.'
+                : 'После подготовки матч начнётся автоматически.'
               : `Для старта нужны минимум ${data.minimum_players} команды.`}
           </p>
           <button
@@ -59,7 +64,7 @@ export default function MatchControls({
           </button>
         </form>
       )}
-      {data.status === 'preparing' && (
+      {data.status === 'preparing' && !betweenRounds && (
         <button
           className="match-button"
           disabled={disabled}

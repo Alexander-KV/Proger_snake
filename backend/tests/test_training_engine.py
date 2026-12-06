@@ -113,6 +113,112 @@ def test_scoring_finish_and_ranking():
     assert dead_high_score.winners == [2]
 
 
+@pytest.mark.parametrize(
+    ("mode", "finished_at", "winner", "survivor_score"),
+    [("survival", 1, 2, 0), ("score_attack", 3, 1, 10)],
+)
+def test_round_with_one_survivor(mode, finished_at, winner, survivor_score):
+    first = snake(1, [(2, 2), (1, 2)], score=30)
+    second = snake(2, [(2, 6), (1, 6)])
+    state = arena(
+        first,
+        second,
+        mode=mode,
+        tick_limit=3,
+        obstacles={(3, 2)},
+        food={(4, 6): "normal"},
+    )
+
+    state = advance(state, {})
+    assert not state.snakes[0].alive and state.snakes[1].alive
+    assert state.finished == (finished_at == 1)
+    assert state.winners == ([winner] if state.finished else [])
+    for _ in range(2):
+        state = advance(decode_state(encode_state(state)), {})
+
+    assert state.finished and state.tick == finished_at
+    assert [snake.score for snake in state.snakes] == [30, survivor_score]
+    assert state.winners == [winner]
+    assert state.result_rows()[0]["id"] == winner
+    assert advance(state, {}) == state
+
+
+@pytest.mark.parametrize(
+    ("mode", "second_score", "winners"),
+    [("survival", 10, []), ("score_attack", 10, [1]), ("score_attack", 30, [1, 2])],
+)
+def test_round_finishes_on_simultaneous_death(mode, second_score, winners):
+    first = snake(1, [(2, 2), (1, 2)], score=30)
+    second = snake(2, [(4, 2), (5, 2)], "LEFT", score=second_score)
+
+    state = advance(arena(first, second, mode=mode), {})
+
+    assert state.finished and state.tick == 1
+    assert all(not snake.alive for snake in state.snakes)
+    assert [snake.score for snake in state.snakes] == [30, second_score]
+    assert state.winners == winners
+
+
+@pytest.mark.parametrize("mode", ["survival", "score_attack"])
+@pytest.mark.parametrize(("initial_score", "winners"), [(10, [2]), (20, [1, 2])])
+def test_tick_limit_resolves_scores_with_multiple_survivors(
+    mode, initial_score, winners
+):
+    first = snake(1, [(2, 2), (1, 2)], score=initial_score)
+    second = snake(2, [(2, 6), (1, 6)])
+    start = arena(
+        first,
+        second,
+        mode=mode,
+        tick_limit=2,
+        food={(4, 2): "normal", (4, 6): "gold"},
+    )
+
+    pending = advance(start, {})
+    assert not pending.finished and pending.winners == []
+    state = advance(pending, {})
+
+    assert state.finished and state.tick == 2
+    assert [snake.score for snake in state.snakes] == [initial_score + 10, 30]
+    assert all(snake.alive for snake in state.snakes)
+    assert state.winners == winners
+    assert [row["id"] for row in state.result_rows() if row["place"] == 1] == winners
+
+
+def test_score_attack_awards_shared_place_to_dead_and_alive_leaders():
+    first = snake(1, [(2, 2), (1, 2)], score=10)
+    second = snake(2, [(2, 6), (1, 6)])
+    state = advance(
+        arena(
+            first,
+            second,
+            mode="score_attack",
+            tick_limit=1,
+            obstacles={(3, 2)},
+            food={(3, 6): "normal"},
+        ),
+        {},
+    )
+
+    assert state.finished and state.winners == [1, 2]
+    assert [(row["id"], row["place"], row["alive"]) for row in state.result_rows()] == [
+        (1, 1, False),
+        (2, 1, True),
+    ]
+
+
+def test_saved_round_without_mode_keeps_survival_rules():
+    first = snake(1, [(2, 2), (1, 2)], score=30)
+    second = snake(2, [(4, 2), (5, 2)], "LEFT")
+    data = encode_state(arena(first, second))
+    del data["mode"]
+
+    state = advance(decode_state(data), {})
+
+    assert state.mode == "survival"
+    assert state.finished and not state.winners
+
+
 def test_own_tail_is_available_and_other_body_segments_are_occupied():
     body = [(2, 2), (2, 3), (1, 3), (1, 2)]
     other = snake(2, [(6, 6), (6, 7)], "UP")

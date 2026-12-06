@@ -1,9 +1,12 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
+import MatchAlgorithmStats from './MatchAlgorithmStats'
 import MatchArena, { MatchScores } from './MatchArena'
+import MatchChampionship, { SkippedTeams } from './MatchChampionship'
 import MatchControls from './MatchControls'
 import MatchGuide from './MatchGuide'
 import MatchSettingsSummary from './MatchSettingsSummary'
+import { matchModes } from './settings'
 import PreparationClock from './PreparationClock'
 import { MatchError, MatchSocket } from './socket'
 import useMatchSubscription from './useMatchSubscription'
@@ -96,13 +99,23 @@ export default function MatchLobby({
   if (guide && data.status === 'waiting')
     return (
       <div ref={guideHeading} tabIndex={-1}>
-        <MatchGuide section={guide} onBack={closeGuide} />
+        <MatchGuide
+          section={guide}
+          mode={data.rules?.mode ?? 'survival'}
+          championship={!!data.championship}
+          onBack={closeGuide}
+        />
       </div>
     )
 
   const isOrganizer = data.my_role !== 'participant'
   const finished = data.status === 'finished'
   const waiting = data.status === 'waiting'
+  const { tempo, championship } = data
+  const roundNumber = championship?.round_number
+  const tickInterval = tempo?.overloaded
+    ? Math.max(tempo.target_interval_ms, tempo.actual_interval_ms ?? 0)
+    : tempo?.target_interval_ms
   return (
     <div
       className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}`}
@@ -112,12 +125,14 @@ export default function MatchLobby({
           key={data.preparation_ends_at}
           endsAt={data.preparation_ends_at}
           serverTime={data.server_time}
+          roundNumber={roundNumber}
         />
       ) : data.arena ? (
         <ArenaBoard
-          key={subscriptionId}
+          key={`${subscriptionId}-${roundNumber ?? 1}`}
           arena={data.arena}
           receivedAt={receivedAt}
+          tickInterval={tickInterval}
           animate={online}
         />
       ) : (
@@ -125,6 +140,7 @@ export default function MatchLobby({
           key={subscriptionId}
           data={data}
           receivedAt={receivedAt}
+          tickInterval={tickInterval}
           animate={online}
         />
       )}
@@ -146,11 +162,37 @@ export default function MatchLobby({
           </span>
         </div>
         <p className="match-muted">Организатор · {data.organizer.name}</p>
+        {data.rules && (
+          <p className="match-muted">
+            Режим · {matchModes[data.rules.mode].label}
+          </p>
+        )}
+        {championship && (
+          <p className="match-muted">
+            Раунд {championship.round_number} из {championship.round_count}
+          </p>
+        )}
+        {tempo && (
+          <p className="match-muted match-tempo">
+            Целевой интервал · {tempo.target_interval_ms} мс/такт
+            {tempo.actual_interval_ms !== null && (
+              <> · Фактически {Math.round(tempo.actual_interval_ms)} мс/такт</>
+            )}
+          </p>
+        )}
+        {tempo?.overloaded && !finished && !data.runner_waiting && (
+          <p className="match-error" role="status">
+            Сервер выполняет такты медленнее заданного темпа.
+          </p>
+        )}
         {data.arena ? (
           <>
             <ArenaResults
               arena={data.arena}
               versionNames={data.version_names}
+              label={
+                roundNumber ? `Результаты раунда ${roundNumber}` : undefined
+              }
             />
             {data.runner_waiting && (
               <p className="match-error" role="status">
@@ -163,28 +205,11 @@ export default function MatchLobby({
                 Для матча нужны алгоритмы хотя бы двух команд.
               </p>
             )}
-            {data.skipped.length > 0 && (
-              <ul
-                className="match-team-list"
-                aria-label="Команды без алгоритма"
-              >
-                {data.skipped.map((team) => (
-                  <li key={team.id}>
-                    <span>{team.name}</span>
-                    <span>Алгоритм не отправлен</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {data.algorithm_error && (
-              <p className="match-error" role="alert">
-                Такт {data.algorithm_error.tick}
-                {data.algorithm_error.line
-                  ? ` · строка ${data.algorithm_error.line}`
-                  : ''}{' '}
-                · {data.algorithm_error.message}
-              </p>
-            )}
+            <SkippedTeams teams={data.skipped} />
+            <MatchAlgorithmStats
+              stats={data.algorithm_stats}
+              error={data.algorithm_error}
+            />
           </>
         ) : data.game ? (
           <MatchScores
@@ -271,6 +296,14 @@ export default function MatchLobby({
           </button>
         )}
       </section>
+      {championship && (
+        <MatchChampionship
+          championship={championship}
+          mode={data.rules?.mode ?? 'survival'}
+          finished={finished}
+          preparing={data.status === 'preparing'}
+        />
+      )}
       {isOrganizer && !finished && (
         <dialog
           ref={dialog}
@@ -280,8 +313,13 @@ export default function MatchLobby({
             if (busy) event.preventDefault()
           }}
         >
-          <h2 id="cancel-match-title">Отменить матч?</h2>
-          <p>Все команды смогут присоединиться к другому матчу.</p>
+          <h2 id="cancel-match-title">
+            {championship ? 'Отменить чемпионат?' : 'Отменить матч?'}
+          </h2>
+          <p>
+            {championship && 'Текущий и оставшиеся раунды будут отменены. '}
+            Все команды смогут присоединиться к другому матчу.
+          </p>
           {actionError && (
             <p className="match-error" role="alert">
               {actionError}

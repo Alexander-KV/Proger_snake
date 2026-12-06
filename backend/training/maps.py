@@ -7,7 +7,13 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from backend.training.geometry import OPPOSITE, Cell, Direction, move
-from backend.training.state import ArenaState, FoodRefillTicks, Snake
+from backend.training.state import (
+    DEFAULT_TICK_LIMIT,
+    ArenaState,
+    FoodRefillTicks,
+    Snake,
+    TickLimit,
+)
 
 Dimension = Annotated[int, Field(ge=8, le=32)]
 Count = Annotated[int, Field(ge=0, le=1024)]
@@ -41,7 +47,7 @@ class ArenaConfig(BoardConfig):
     width: Dimension = 16
     height: Dimension = 12
     snake_count: int = Field(default=2, ge=2, le=4)
-    tick_limit: int = Field(default=300, ge=1, le=1000)
+    tick_limit: TickLimit = DEFAULT_TICK_LIMIT
 
 
 class PlacedObject(BaseModel):

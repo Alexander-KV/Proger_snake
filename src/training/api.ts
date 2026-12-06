@@ -1,5 +1,9 @@
-import type { mapObjects } from '../arena/mapSettings'
-import { defaultMatchBoard, type MatchBoardConfig } from '../matches/settings'
+import { defaultTickLimit, type mapObjects } from '../arena/mapSettings'
+import {
+  defaultMatchBoard,
+  type MatchBoardConfig,
+  type MatchMode,
+} from '../matches/settings'
 import type { Cell } from '../matches/socket'
 
 export type Bot = 'random' | 'hunter' | 'pathfinding' | 'survival'
@@ -20,7 +24,7 @@ export const defaultConfig: Config = {
   width: 16,
   height: 12,
   snake_count: 2,
-  tick_limit: 300,
+  tick_limit: defaultTickLimit,
 }
 
 export type Result = {
@@ -35,6 +39,7 @@ export type Result = {
 export type Arena = {
   width: number
   height: number
+  mode: MatchMode
   tick: number
   tick_limit: number
   snakes: (Omit<Result, 'place'> & {

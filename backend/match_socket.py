@@ -1,7 +1,7 @@
 import asyncio
 import json
 from dataclasses import dataclass, field
-from time import time
+from time import monotonic, time
 from typing import Literal
 
 from anyio import CancelScope, create_task_group
@@ -109,23 +109,34 @@ class MatchSocket:
                 self.run_round(match_id, next_at)
             )
 
-    def in_db(self, operation, *args):
+    def in_db(self, operation, *args, **kwargs):
         with Session(self.engine) as db:
-            return operation(db, *args)
+            return operation(db, *args, **kwargs)
 
     async def run_round(self, match_id: int, next_at: float):
+        previous_completed_at = None
         try:
             while next_at is not None:
                 await asyncio.sleep(max(0, next_at - time()))
                 try:
+                    started_at = monotonic()
                     job = await run_in_threadpool(
-                        self.in_db, load_online_turn, match_id
+                        self.in_db,
+                        load_online_turn,
+                        match_id,
+                        include_round_number=True,
                     )
                     turn = None
+                    durations: dict[str, float] = {}
                     if job is not None:
-                        state, sources, memories = job
+                        state, sources, memories, round_number = job
                         turn = await make_turn(
-                            self.executor, state, sources, memories, online=True
+                            self.executor,
+                            state,
+                            sources,
+                            memories,
+                            online=True,
+                            durations=durations,
                         )
                     async with self.lock:
                         if turn is None:
@@ -134,10 +145,23 @@ class MatchSocket:
                             )
                         else:
                             outcome = await run_in_threadpool(
-                                self.in_db, save_online_turn, match_id, state.tick, turn
+                                self.in_db,
+                                save_online_turn,
+                                match_id,
+                                state.tick,
+                                turn,
+                                started_at=started_at,
+                                previous_completed_at=previous_completed_at,
+                                durations=durations,
+                                round_number=round_number,
                             )
                         next_at, changed, status_changed = outcome
                         if changed:
+                            previous_completed_at = (
+                                monotonic()
+                                if turn is not None and not status_changed
+                                else None
+                            )
                             self.runner_waiting.discard(match_id)
                             await self.publish(match_id, include_list=status_changed)
                 except ExecutorUnavailable:

@@ -1,10 +1,16 @@
+import { championshipScoring, matchModes, type MatchMode } from './settings'
+
 type Guide = 'rules' | 'docs'
 
 export default function MatchGuide({
   section,
+  mode,
+  championship,
   onBack,
 }: {
   section: Guide
+  mode: MatchMode
+  championship: boolean
   onBack: () => void
 }) {
   return (
@@ -28,15 +34,15 @@ export default function MatchGuide({
             замедления и поглощает один яд.
           </p>
           <p>
-            Единственная выжившая змейка побеждает сразу. По лимиту тактов
-            выигрывает выжившая команда с наибольшим счётом. При равенстве
-            возможна ничья. Если погибли все, победителя нет.
+            <strong>{matchModes[mode].label}.</strong>{' '}
+            {matchModes[mode].description}
           </p>
+          {championship && <p>{championshipScoring}</p>}
         </>
       ) : (
         <>
           <p>
-            Организатор выбирает размер поля, вместимость и свою роль. Найдите
+            Организатор выбирает поле, режим, вместимость и свою роль. Найдите
             матч в списке и подключитесь, пока есть свободное место.
           </p>
           <p>
@@ -51,6 +57,12 @@ export default function MatchGuide({
             используется самая свежая отправка. Команда без отправки пропускает
             матч.
           </p>
+          {championship && (
+            <p>
+              Между раундами можно отправить новую версию или выбрать любую
+              прежнюю. В начале каждого раунда сервер фиксирует выбор заново.
+            </p>
+          )}
         </>
       )}
       <button className="match-button" onClick={onBack}>

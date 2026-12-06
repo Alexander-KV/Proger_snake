@@ -8,7 +8,7 @@ from backend.models import (
     MatchRound,
 )
 from backend.training.maps import ArenaConfig, BoardConfig, generate_map
-from backend.training.state import ArenaState, encode_state
+from backend.training.state import ArenaMode, ArenaState, encode_state
 
 ROUND_FORMAT = 2
 
@@ -72,8 +72,13 @@ def freeze(
     round_data: MatchRound,
     board: BoardConfig,
     initial_map: ArenaState | None = None,
+    *,
+    mode: ArenaMode,
+    tick_limit: int,
+    championship: bool = False,
 ) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
+    round_number = round_data.game.get("round_number", 1)
     versions, names = {}, {}
     players, skipped = [], []
     for player in preparation.participants:
@@ -103,20 +108,24 @@ def freeze(
     if not enough:
         state = ArenaState(width=board.width, height=board.height, snakes=())
     else:
-        config = ArenaConfig(**board.model_dump(), snake_count=len(players))
-        state = (
-            generate_map(config, round_data.match_id, players)
-            if initial_map is None
-            else initial_map.model_copy(
-                update={
-                    "tick_limit": config.tick_limit,
-                    "snakes": tuple(
-                        snake.model_copy(update={"id": id, "name": name})
-                        for snake, (id, name) in zip(initial_map.snakes, players)
-                    ),
-                }
-            )
+        slots = (
+            [(player["id"], player["name"]) for player in preparation.participants]
+            if championship
+            else players
         )
+        if initial_map is None:
+            config = ArenaConfig(**board.model_dump(), snake_count=len(slots))
+            initial_map = generate_map(config, round_data.match_id, slots)
+        state = initial_map.model_copy(
+            update={
+                "snakes": tuple(
+                    snake.model_copy(update={"id": id, "name": name})
+                    for snake, (id, name) in zip(initial_map.snakes, slots)
+                    if str(id) in versions
+                ),
+            }
+        )
+    state = state.model_copy(update={"mode": mode, "tick_limit": tick_limit})
     round_data.game = {
         "format": ROUND_FORMAT,
         "state": encode_state(state),
@@ -127,4 +136,6 @@ def freeze(
         "skipped": skipped,
         "finish_reason": None if enough else "not_enough_algorithms",
     }
+    if championship:
+        round_data.game = {**round_data.game, "round_number": round_number}
     return enough

@@ -21,6 +21,10 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
             },
             {"direction": "LEFT", "memory": None},
             {"direction": "UP", "memory": {"path": [[3, 2]]}},
+            {"direction": "UP", "memory": None, "duration_ms": 84.5},
+            {"direction": "UP", "memory": None},
+            {"direction": "UP", "memory": None, "duration_ms": True},
+            {"direction": "LEFT", "memory": None, "duration_ms": 81},
         ]
     )
     inputs = []
@@ -60,6 +64,22 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
             {"path": [[3, 2]]},
         )
         assert inputs[-1]["memory"] == [1] and inputs[-1]["online"] is True
+        assert "measure_duration" not in inputs[-1]
+        assert await executor.decide_timed("code", state, None, online=True) == (
+            "UP",
+            None,
+            84.5,
+        )
+        assert inputs[-1]["measure_duration"] is True
+        for sample in ("Старый исполнитель", "Некорректный замер"):
+            assert await executor.decide_timed(sample, state, None) == (
+                "UP",
+                None,
+                None,
+            )
+        with pytest.raises(AlgorithmError) as error:
+            await executor.decide_timed("code", state, None)
+        assert (error.value.code, error.value.duration_ms) == ("direction", 81)
         with pytest.raises(ExecutorUnavailable):
             await executor.decide("code", state, None)
 
@@ -92,6 +112,15 @@ def decide(state, memory):
     path.append([4, 5])
     return {"direction": "UP", "memory": list(path)}
 """
+        slower = """def decide(state, memory):
+    total = sum(range(1_200_000))
+    return {"direction": "UP", "memory": total}
+"""
+        fast = await executor.decide_timed(correct, observation, None, online=True)
+        slow = await executor.decide_timed(slower, observation, None, online=True)
+        assert fast[:2] == ("UP", [[4, 5]])
+        assert slow[:2] == ("UP", 719999400000)
+        assert 0 < fast[2] < slow[2] < 100
         for source, category, line in (
             ("def decide(", "syntax", 1),
             ("pass", "missing_decide", None),
@@ -123,15 +152,23 @@ def decide(state, memory):
                 await executor.decide(source, observation, None)
             assert (exc.value.code, exc.value.line) == (category, line)
         results = await asyncio.gather(
-            executor.decide(
-                "def decide(state, memory):\n    while True: pass", observation, None
+            executor.decide_timed(
+                "def decide(state, memory):\n    while True: pass",
+                observation,
+                None,
+                online=True,
             ),
             executor.decide(correct, observation, None, online=True),
+            executor.decide_timed(slower, observation, None, online=True),
+            executor.decide_timed(correct, observation, None, online=True),
             return_exceptions=True,
         )
         assert isinstance(results[0], AlgorithmError)
         assert results[0].code == "timeout"
+        assert results[0].duration_ms >= 90
         assert results[1] == ("UP", [[4, 5]])
+        assert results[2][:2] == slow[:2] and results[2][2] > 0
+        assert results[3][:2] == fast[:2] and results[3][2] > 0
         assert await executor.decide(correct, observation, results[1][1]) == (
             "UP",
             [[4, 5], [4, 5]],
@@ -156,6 +193,12 @@ def test_only_parent_can_signal_service_unavailability():
         "direction": "UP",
         "memory": ["a"],
     }
+    assert (
+        parse_worker_response(
+            b'{"direction":"UP","memory":null,"duration_ms":1}', ["UP"]
+        )["error"]["code"]
+        == "result"
+    )
 
 
 def test_executor_reads_local_settings_and_prefers_environment(tmp_path, monkeypatch):

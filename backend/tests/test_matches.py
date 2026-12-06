@@ -302,6 +302,7 @@ def test_legacy_round_resumes_and_finishes_after_restart(tmp_path, monkeypatch, 
         while current["status"] != "finished":
             current = b.receive_json()["payload"]
         assert 0 < current["game"]["tick"] <= 3
+        assert current["rules"] is None and current["arena"] is None
         assert [snake["name"] for snake in current["game"]["snakes"]] == [
             "Host",
             "Guest",

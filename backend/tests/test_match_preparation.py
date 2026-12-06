@@ -4,8 +4,17 @@ from uuid import uuid4
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.matches import MatchError, Subscription, advance_round, mutate, snapshot
+from backend.matches import (
+    MatchError,
+    Subscription,
+    advance_round,
+    load_online_turn,
+    mutate,
+    save_online_turn,
+    snapshot,
+)
 from backend.models import MatchRound, Team
+from backend.training.engine import advance
 from backend.training.state import decode_state
 
 
@@ -98,7 +107,102 @@ def test_preparation_cutoff_versions_and_results_access(
             assert result["finish_reason"] == "not_enough_algorithms"
 
 
-def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("mode", "finished_at", "winner"), [("survival", 3, 2), ("score_attack", 5, 1)]
+)
+def test_online_round_uses_configured_mode_and_limit(
+    tmp_path, monkeypatch, mode, finished_at, winner
+):
+    engine = create_engine(f"sqlite:///{tmp_path / 'round.db'}")
+    SQLModel.metadata.create_all(engine)
+    now = time()
+    monkeypatch.setattr("backend.matches.time", lambda: now)
+
+    with Session(engine) as db:
+        for id in (1, 2):
+            db.add(
+                Team(
+                    id=id,
+                    username=str(id),
+                    name=f"Команда {id}",
+                    password_hash="fixture",
+                )
+            )
+        db.commit()
+
+    def act(id, action, **data):
+        with Session(engine) as db:
+            return mutate(db, id, action, data, uuid4().hex)
+
+    rules = {
+        "mode": mode,
+        "speed_profile": "accelerating",
+        "tick_limit": 5,
+        "tick_interval_ms": 500,
+        "min_tick_interval_ms": 300,
+        "acceleration_period_ticks": 30,
+    }
+    match, _, _ = act(
+        1,
+        "create_match",
+        capacity=2,
+        organizer_role="organizer_player",
+        rules=rules,
+        map_draft={
+            "config": {
+                "width": 8,
+                "height": 8,
+                "tick_limit": 19,
+                "normal_refill_ticks": 0,
+            },
+            "seed": 32,
+            "objects": [
+                {"cell": [4, 2], "kind": "normal"},
+                {"cell": [5, 2], "kind": "obstacle"},
+            ],
+        },
+    )
+    target = {"match_id": match}
+    view = Subscription(view="lobby", **target)
+    act(2, "join_match", **target)
+    _, _, deadline = act(1, "start_preparation", **target, preparation_minutes=1)
+    for id in (1, 2):
+        act(id, "submit_version", **target, source="fixture")
+    now = deadline
+
+    with Session(engine) as db:
+        assert advance_round(db, match)[1:3] == (True, True)
+        data = snapshot(db, 2, view)
+        assert data["rules"] == rules
+        assert data["arena"]["mode"] == mode
+        assert data["arena"]["tick_limit"] == 5
+
+    for tick in range(finished_at):
+        with Session(engine) as db:
+            state, _, memories = load_online_turn(db, match)
+        assert state.tick == tick
+        next_state = advance(state, {})
+        with Session(engine) as db:
+            next_at, changed, finished = save_online_turn(
+                db, match, state.tick, (next_state, memories, {})
+            )
+        assert changed and finished == (tick + 1 == finished_at)
+        if next_at is not None:
+            assert next_at == now + rules["tick_interval_ms"] / 1000
+            now = next_at
+
+    with Session(engine) as db:
+        data = snapshot(db, 2, view)
+        assert data["rules"] == rules
+        assert data["status"] == "finished"
+        assert data["arena"]["tick"] == finished_at
+        assert data["arena"]["winners"] == [winner]
+        assert data["arena"]["snakes"][0]["score"] == 10
+        assert data["arena"]["results"][0]["id"] == winner
+        assert data["arena"]["results"][0]["alive"] == (winner == 2)
+
+
+def test_resumes_preparation_and_recovers_online_with_memory(tmp_path):
     from threading import Event
     from time import monotonic, sleep
 
@@ -123,7 +227,6 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
                 "source": source,
             }
 
-    monkeypatch.setattr("backend.game.TICK_SECONDS", 0.03)
     with TestClient(create_app(path, executor=Runner())) as client:
         host, guest = register(client, "Host"), register(client, "Guest")
         with (

@@ -4,9 +4,11 @@ import json
 import os
 import signal
 import sys
+from time import monotonic
 
 from backend.training.bots import NAMES
 from backend.training.protocol import (
+    DECISION_BUDGET_MS,
     REQUEST_LIMIT,
     RESPONSE_LIMIT,
     SOURCE_LIMIT,
@@ -15,7 +17,7 @@ from backend.training.protocol import (
     validate_result,
 )
 
-TIMEOUT = 0.100
+TIMEOUT = DECISION_BUDGET_MS / 1000
 UNAVAILABLE = error("unavailable", "Исполнитель Python занят или недоступен.")
 WORKER = "import sys; sys.path.insert(0, '/app'); from backend.training.worker import main; main()"
 
@@ -69,6 +71,7 @@ async def execute(job: dict):
         limit=RESPONSE_LIMIT,
         env={"PYTHONUTF8": "1"},
     )
+    duration_ms = None
     try:
         async with asyncio.timeout(1):
             process.stdin.write(data + b"\n")
@@ -76,26 +79,32 @@ async def execute(job: dict):
             process.stdin.close()
             if await process.stdout.readline() != b"ready\n":
                 return UNAVAILABLE
+        started_at = monotonic()
         try:
             async with asyncio.timeout(TIMEOUT):
                 response = await process.stdout.readline()
                 status = await process.wait()
-        except TimeoutError:
-            return error("timeout", "Алгоритм не уложился в 100 мс.")
+        finally:
+            duration_ms = (monotonic() - started_at) * 1000
         if status == -signal.SIGSYS:
-            return error(
+            result = error(
                 "restricted", "Алгоритм запросил недоступную системную операцию."
             )
-        if status != 0 or not response:
-            return error("runtime", "Выполнение алгоритма прервано.")
-        return parse_worker_response(
-            response, job["state"]["self"]["allowed_directions"]
-        )
+        elif status != 0 or not response:
+            result = error("runtime", "Выполнение алгоритма прервано.")
+        else:
+            result = parse_worker_response(
+                response, job["state"]["self"]["allowed_directions"]
+            )
     except (ValueError, RecursionError, BrokenPipeError):
-        return error(
+        result = error(
             "resource", "Алгоритм вернул слишком большой или некорректный результат."
         )
-    except (TimeoutError, OSError):
+    except TimeoutError:
+        if duration_ms is None:
+            return UNAVAILABLE
+        result = error("timeout", f"Алгоритм не уложился в {DECISION_BUDGET_MS} мс.")
+    except OSError:
         return UNAVAILABLE
     finally:
         if process.returncode is None:
@@ -106,6 +115,9 @@ async def execute(job: dict):
         # Ограничиваем чтение после остановки, даже при переполненном stdout.
         await process.stdout.read()
         await process.wait()
+    if job.get("measure_duration") is True and duration_ms is not None:
+        result["duration_ms"] = duration_ms
+    return result
 
 
 class Runner:

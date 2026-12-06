@@ -1,18 +1,29 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
   boardDimensions,
+  defaultTickLimit,
   mapObjects,
   maxObjectCount,
+  tickLimits,
   type MapObject,
 } from '../arena/mapSettings'
 import MapEditor from '../training/MapEditor'
 import type { PreparedMap } from '../training/api'
 import useMapEditor from '../training/useMapEditor'
 import {
+  accelerationPeriod,
+  championshipRounds,
+  championshipScoring,
   defaultMatchBoard,
+  defaultMatchRules,
+  matchModes,
   maxFoodRefillTicks,
   organizerRoles,
+  preparationMinutes,
+  speedProfiles,
+  tickIntervals,
   type MatchBoardConfig,
+  type MatchRules,
 } from './settings'
 import {
   MatchError,
@@ -39,6 +50,7 @@ export default function CreateMatch({
 }) {
   const [capacity, setCapacity] = useState(2)
   const [board, setBoard] = useState(defaultMatchBoard)
+  const [rules, setRules] = useState(defaultMatchRules)
   const [disabledObjects, setDisabledObjects] = useState<
     Partial<Record<MapObject, boolean>>
   >({})
@@ -83,7 +95,40 @@ export default function CreateMatch({
           return false
         return config[key] !== selectedMap.draft.config[key]
       }))
-  const valid = configValid && (selectedMap ? !changed : fits)
+  const tickLimitValid = validNumber(
+    rules.tick_limit,
+    tickLimits.min,
+    tickLimits.max,
+  )
+  const accelerating = rules.speed_profile === 'accelerating'
+  const speedValid =
+    !accelerating ||
+    (rules.min_tick_interval_ms <= rules.tick_interval_ms &&
+      validNumber(
+        rules.acceleration_period_ticks,
+        accelerationPeriod.min,
+        accelerationPeriod.max,
+      ))
+  const championship = rules.round_count > 1
+  const roundCountValid = validNumber(
+    rules.round_count,
+    championshipRounds.min,
+    championshipRounds.max,
+  )
+  const preparationValid =
+    !championship ||
+    validNumber(
+      rules.inter_round_minutes,
+      preparationMinutes.min,
+      preparationMinutes.max,
+    )
+  const valid =
+    tickLimitValid &&
+    speedValid &&
+    roundCountValid &&
+    preparationValid &&
+    configValid &&
+    (selectedMap ? !changed : fits)
   const preparingMap = customMap && editor.busy
 
   function loadSettings(saved: PreparedMap) {
@@ -135,6 +180,18 @@ export default function CreateMatch({
       const input: CreateMatchInput = {
         capacity,
         organizer_role: role,
+        rules: {
+          ...rules,
+          min_tick_interval_ms: accelerating
+            ? rules.min_tick_interval_ms
+            : defaultMatchRules.min_tick_interval_ms,
+          acceleration_period_ticks: accelerating
+            ? rules.acceleration_period_ticks
+            : defaultMatchRules.acceleration_period_ticks,
+          inter_round_minutes: championship
+            ? rules.inter_round_minutes
+            : defaultMatchRules.inter_round_minutes,
+        },
         ...(selectedMap
           ? selectedMap.id === null
             ? { map_draft: selectedMap.draft }
@@ -221,6 +278,228 @@ export default function CreateMatch({
               ),
             )}
           </fieldset>
+        </fieldset>
+        <fieldset className="match-settings-group match-round-settings">
+          <legend>Правила раунда</legend>
+          <div className="match-rule-fields">
+            <label>
+              <span>Режим</span>
+              <select
+                value={rules.mode}
+                aria-describedby="match-mode-rules"
+                onChange={(event) =>
+                  setRules({
+                    ...rules,
+                    mode: event.target.value as MatchRules['mode'],
+                  })
+                }
+              >
+                {Object.entries(matchModes).map(([value, { label }]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Лимит тактов</span>
+              <input
+                type="number"
+                min={tickLimits.min}
+                max={tickLimits.max}
+                step={1}
+                required
+                value={Number.isNaN(rules.tick_limit) ? '' : rules.tick_limit}
+                aria-invalid={!tickLimitValid}
+                onChange={(event) =>
+                  setRules({ ...rules, tick_limit: event.target.valueAsNumber })
+                }
+              />
+            </label>
+            <label>
+              <span>Профиль скорости</span>
+              <select
+                value={rules.speed_profile}
+                onChange={(event) =>
+                  setRules({
+                    ...rules,
+                    speed_profile: event.target
+                      .value as MatchRules['speed_profile'],
+                  })
+                }
+              >
+                {Object.entries(speedProfiles).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p id="match-mode-rules" className="match-muted" aria-live="polite">
+            {matchModes[rules.mode].description}
+          </p>
+          {!tickLimitValid && (
+            <p className="match-error" role="status">
+              Лимит должен быть целым числом от {tickLimits.min} до{' '}
+              {tickLimits.max}.
+            </p>
+          )}
+          <div className="match-rule-fields match-speed-fields">
+            <label>
+              <span>
+                {accelerating ? 'Начальный интервал' : 'Интервал такта'}
+              </span>
+              <select
+                name="tick_interval_ms"
+                value={rules.tick_interval_ms}
+                onChange={(event) => {
+                  const interval = Number(event.target.value)
+                  setRules({
+                    ...rules,
+                    tick_interval_ms: interval,
+                    min_tick_interval_ms: Math.min(
+                      rules.min_tick_interval_ms,
+                      interval,
+                    ),
+                  })
+                }}
+              >
+                {tickIntervals.map((interval) => (
+                  <option key={interval} value={interval}>
+                    {interval} мс
+                  </option>
+                ))}
+              </select>
+            </label>
+            {accelerating && (
+              <>
+                <label>
+                  <span>Минимальный интервал</span>
+                  <select
+                    name="min_tick_interval_ms"
+                    value={rules.min_tick_interval_ms}
+                    onChange={(event) =>
+                      setRules({
+                        ...rules,
+                        min_tick_interval_ms: Number(event.target.value),
+                      })
+                    }
+                  >
+                    {tickIntervals
+                      .filter((interval) => interval <= rules.tick_interval_ms)
+                      .map((interval) => (
+                        <option key={interval} value={interval}>
+                          {interval} мс
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Период ускорения, тактов</span>
+                  <input
+                    name="acceleration_period_ticks"
+                    type="number"
+                    {...accelerationPeriod}
+                    step={1}
+                    required
+                    aria-invalid={!speedValid}
+                    value={
+                      Number.isNaN(rules.acceleration_period_ticks)
+                        ? ''
+                        : rules.acceleration_period_ticks
+                    }
+                    onChange={(event) =>
+                      setRules({
+                        ...rules,
+                        acceleration_period_ticks: event.target.valueAsNumber,
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
+          </div>
+          {accelerating && (
+            <p className="match-muted">
+              После каждого периода интервал сокращается на одну ступень до
+              выбранного минимума.
+            </p>
+          )}
+          {!speedValid && (
+            <p className="match-error" role="status">
+              Укажите период от {accelerationPeriod.min} до{' '}
+              {accelerationPeriod.max} тактов.
+            </p>
+          )}
+        </fieldset>
+        <fieldset className="match-settings-group match-round-settings">
+          <legend>Раунды</legend>
+          <div className="match-rule-fields">
+            <label>
+              <span>Количество раундов</span>
+              <input
+                name="round_count"
+                type="number"
+                {...championshipRounds}
+                step={1}
+                required
+                aria-describedby="match-round-count-hint"
+                aria-invalid={!roundCountValid}
+                value={Number.isNaN(rules.round_count) ? '' : rules.round_count}
+                onChange={(event) =>
+                  setRules({
+                    ...rules,
+                    round_count: event.target.valueAsNumber,
+                  })
+                }
+              />
+            </label>
+            {championship && (
+              <label>
+                <span>Подготовка между раундами, мин.</span>
+                <input
+                  name="inter_round_minutes"
+                  type="number"
+                  {...preparationMinutes}
+                  step={1}
+                  required
+                  aria-describedby="match-round-preparation-hint"
+                  aria-invalid={!preparationValid}
+                  value={
+                    Number.isNaN(rules.inter_round_minutes)
+                      ? ''
+                      : rules.inter_round_minutes
+                  }
+                  onChange={(event) =>
+                    setRules({
+                      ...rules,
+                      inter_round_minutes: event.target.valueAsNumber,
+                    })
+                  }
+                />
+              </label>
+            )}
+          </div>
+          <p
+            id="match-round-count-hint"
+            className={roundCountValid ? 'match-muted' : 'match-error'}
+          >
+            Выберите от {championshipRounds.min} до {championshipRounds.max}{' '}
+            раундов. При одном раунде проводится обычный матч.
+          </p>
+          {championship && (
+            <>
+              <p
+                id="match-round-preparation-hint"
+                className={preparationValid ? 'match-muted' : 'match-error'}
+              >
+                От {preparationMinutes.min} до {preparationMinutes.max} минут на
+                обновление алгоритма перед следующим раундом.
+              </p>
+              <p className="match-muted">{championshipScoring}</p>
+            </>
+          )}
         </fieldset>
         <fieldset
           className="match-settings-group match-object-settings"
@@ -337,7 +616,11 @@ export default function CreateMatch({
           {customMap && (
             <MapEditor
               editor={editor}
-              config={{ ...config, snake_count: capacity, tick_limit: 300 }}
+              config={{
+                ...config,
+                snake_count: capacity,
+                tick_limit: defaultTickLimit,
+              }}
               configValid={configValid}
               changed={changed}
               disabled={busy}

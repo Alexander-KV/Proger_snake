@@ -3,6 +3,7 @@ import {
   boardDimensions,
   mapObjects,
   maxObjectCount,
+  tickLimits,
 } from '../arena/mapSettings'
 import { ArenaBoard, ArenaResults } from './ArenaBoard'
 import MapEditor from './MapEditor'
@@ -26,7 +27,7 @@ const settings: {
   { key: 'width', label: 'Ширина', ...boardDimensions },
   { key: 'height', label: 'Высота', ...boardDimensions },
   { key: 'snake_count', label: 'Змейки', min: 2, max: 4 },
-  { key: 'tick_limit', label: 'Лимит тактов', min: 1, max: 1000 },
+  { key: 'tick_limit', label: 'Лимит тактов', ...tickLimits },
   ...mapObjects.map(({ key, label }) => ({
     key,
     label,
@@ -36,6 +37,8 @@ const settings: {
 ]
 
 const initialBots: Bot[] = ['hunter', 'pathfinding', 'survival']
+
+type TrainingRun = Run & { stepDuration?: number }
 
 function deleteRun(id: string) {
   return trainingRequest<void>(`/runs/${id}`, { method: 'DELETE' })
@@ -52,7 +55,7 @@ export default function TrainingScreen({ source }: { source: string }) {
   const { map } = editor
   const [config, setConfig] = useState(defaultConfig)
   const [bots, setBots] = useState(initialBots)
-  const [run, setRun] = useState<Run>()
+  const [run, setRun] = useState<TrainingRun>()
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [busy, setBusy] = useState(false)
@@ -88,9 +91,10 @@ export default function TrainingScreen({ source }: { source: string }) {
   }, [])
 
   const step = useCallback(
-    (snapshot: Run) =>
+    (snapshot: TrainingRun) =>
       perform(async () => {
         const path = `/runs/${snapshot.id}`
+        const requestedAt = performance.now()
         let next: Run
         try {
           next = await trainingRequest<Run>(path + '/step', {
@@ -103,24 +107,26 @@ export default function TrainingScreen({ source }: { source: string }) {
           const recovered = await trainingRequest<Run>(path).catch(
             () => undefined,
           )
-          if (current.current === snapshot.id && recovered) setRun(recovered)
+          if (current.current === snapshot.id && recovered) {
+            setRun({ ...recovered, stepDuration: snapshot.stepDuration })
+          }
           throw failure
         }
         if (current.current === snapshot.id) {
-          setRun(next)
+          setRun({ ...next, stepDuration: performance.now() - requestedAt })
           if (next.arena.finished) setPlaying(false)
         }
       }),
     [perform],
   )
 
-  const tickInterval = 320 / speed
+  const stepDelay = 320 / speed
 
   useEffect(() => {
     if (!playing || !run || run.arena.finished || busy) return
-    const timer = window.setTimeout(() => void step(run), tickInterval)
+    const timer = window.setTimeout(() => void step(run), stepDelay)
     return () => window.clearTimeout(timer)
-  }, [playing, run, busy, tickInterval, step])
+  }, [playing, run, busy, stepDelay, step])
 
   const changed =
     !!map && settings.some(({ key }) => map.draft.config[key] !== config[key])
@@ -257,7 +263,7 @@ export default function TrainingScreen({ source }: { source: string }) {
         <ArenaBoard
           key={run.id}
           arena={run.arena}
-          tickInterval={tickInterval}
+          tickInterval={stepDelay + (run.stepDuration ?? 0)}
         />
       ) : (
         <MapEditor

@@ -1,4 +1,6 @@
 export const boardDimensions = { min: 8, max: 32 }
+export const tickLimits = { min: 1, max: 1000 }
+export const defaultTickLimit = 300
 export const maxObjectCount = 1024
 
 export const mapObjects = [

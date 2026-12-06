@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react'
 import SnakeLayer, { type SnakePlayback } from '../arena/SnakeLayer'
+import type { MatchMode } from '../matches/settings'
 import type { Cell } from '../matches/socket'
-import type { Arena, PlacedObject } from './api'
+import type { Arena, PlacedObject, Result } from './api'
 import { arenaObjects } from './mapDraft'
 import MapPaint, { type MapPaintOptions } from './MapPaint'
 
@@ -88,9 +89,11 @@ export function ArenaBoard({
 export function ArenaResults({
   arena,
   versionNames = {},
+  label,
 }: {
   arena: Arena
   versionNames?: Record<number, string>
+  label?: string
 }) {
   if (!arena.finished) {
     return (
@@ -119,18 +122,44 @@ export function ArenaResults({
       </ul>
     )
   }
-  const winnerNames = arena.snakes
-    .filter((snake) => arena.winners.includes(snake.id))
-    .map((snake) => snake.name)
+  return (
+    <RoundResults
+      mode={arena.mode}
+      winners={arena.winners}
+      results={arena.results}
+      versionNames={versionNames}
+      label={label}
+    />
+  )
+}
+
+export function RoundResults({
+  mode,
+  winners,
+  results,
+  versionNames,
+  label = 'Результаты матча',
+}: {
+  mode: MatchMode
+  winners: number[]
+  results: Result[]
+  versionNames: Record<number, string>
+  label?: string
+}) {
+  const winnerNames = results
+    .filter((row) => winners.includes(row.id))
+    .map((row) => row.name)
+  const outcome = winnerNames.length > 1 ? 'Ничья' : 'Победитель'
+  const criterion = mode === 'score_attack' ? ' по очкам' : ''
   return (
     <div className="match-table-wrap">
       <p className="match-result" role="status">
         {winnerNames.length === 0
           ? 'Победителя нет'
-          : `${winnerNames.length > 1 ? 'Ничья' : 'Победитель'} · ${winnerNames.join(', ')}`}
+          : `${outcome}${criterion} · ${winnerNames.join(', ')}`}
       </p>
-      {arena.results.length > 0 && (
-        <table className="match-table" aria-label="Результаты матча">
+      {results.length > 0 && (
+        <table className="match-table match-results-table" aria-label={label}>
           <thead>
             <tr>
               <th scope="col">Место</th>
@@ -141,7 +170,7 @@ export function ArenaResults({
             </tr>
           </thead>
           <tbody>
-            {arena.results.map((row) => (
+            {results.map((row) => (
               <tr key={row.id}>
                 <td>{row.place}</td>
                 <th scope="row">
