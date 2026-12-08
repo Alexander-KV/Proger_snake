@@ -176,15 +176,17 @@
   border-radius: 25%;
 }
 
+.algorithm-board .arena-head,
+.algorithm-board .arena-body {
+  inset: 0 auto auto 0;
+}
+
 .arena-body {
   opacity: 0.72;
 }
 
 .arena-head {
   z-index: 1;
-  transition:
-    top 90ms linear,
-    left 90ms linear;
 }
 
 .arena-head::after {
@@ -197,6 +199,12 @@
 
 .arena-head.is-shielded {
   box-shadow: inset 0 0 0 2px #f7e78e;
+}
+
+[data-highlighted] > :is(.arena-head, .arena-body) {
+  opacity: 1;
+  outline: 2px solid var(--snake);
+  filter: drop-shadow(0 0 5px var(--snake));
 }
 
 .arena-normal,
@@ -293,12 +301,6 @@
 @media (max-width: 820px) {
   .algorithm-workspace.has-training {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .arena-head {
-    transition: none;
   }
 }
 

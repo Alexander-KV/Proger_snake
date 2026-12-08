@@ -179,6 +179,8 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         if match.status == "countdown" and round_data
         else None,
         "server_time": time(),
+        "round_started_at": game_data.get("started_at"),
+        "tick_duration_ms": game.TICK_SECONDS * 1000,
         "preparation_ends_at": round_data.next_at if preparing else None,
         "versions": versions.personal_versions(db, match.id, team_id)
         if preparing and role != "organizer_observer"
@@ -368,13 +370,19 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
         return round_data.next_at, False, False
     if match.status == "preparing":
         running = versions.freeze(db, round_data, match.board_size)
-        match.status = "running" if running else "finished"
-        round_data.next_at = now
+        match.status = "countdown" if running else "finished"
+        round_data.next_at = now + 3 if running else now
         if not running:
             clear_memberships(db, match_id)
         db.commit()
-        return (now if running else None), True, True
+        return (round_data.next_at if running else None), True, True
     if round_data.game.get("format") == versions.ROUND_FORMAT:
+        if match.status == "countdown":
+            match.status = "running"
+            round_data.game = {**round_data.game, "started_at": now}
+            round_data.next_at = now
+            db.commit()
+            return now, True, True
         return now + game.TICK_SECONDS, False, False
     status_changed = match.status == "countdown"
     if status_changed:
@@ -457,7 +465,9 @@ def load_online_turn(db: Session, match_id: int):
     return state, sources, rd.game["memories"]
 
 
-def save_online_turn(db: Session, match_id: int, previous_tick: int, turn):
+def save_online_turn(
+    db: Session, match_id: int, previous_tick: int, turn, deadline: float
+):
     db.execute(text("BEGIN IMMEDIATE"))
     match = db.get_one(Match, match_id)
     rd = db.get(MatchRound, match_id)
@@ -479,7 +489,8 @@ def save_online_turn(db: Session, match_id: int, previous_tick: int, turn):
     if state.finished:
         match.status = "finished"
         clear_memberships(db, match_id)
-    rd.next_at = time() + game.TICK_SECONDS
+    now = time()
+    rd.next_at = deadline if now - deadline < game.TICK_SECONDS else now
     db.commit()
     return (None if state.finished else rd.next_at), True, state.finished
 

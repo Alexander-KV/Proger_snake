@@ -308,3 +308,14 @@ def test_legacy_round_resumes_and_finishes_after_restart(tmp_path, monkeypatch, 
         ]
         assert subscribe(b, "list")["current_match_id"] is None
         assert subscribe(b, "lobby", **target)["status"] == "finished"
+
+
+def test_ping_returns_matching_response(server):
+    headers = register(server, "TeamPing")
+    key = uuid4().hex
+    with server.websocket_connect("/api/ws", headers=headers) as socket:
+        assert send(socket, "ping", {}, key) == {
+            "type": "result",
+            "request_id": key,
+            "payload": {},
+        }

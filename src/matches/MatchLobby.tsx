@@ -1,8 +1,10 @@
 import { lazy, Suspense, useRef, useState } from 'react'
-import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
+import { ArenaResults } from '../training/ArenaBoard'
 import MatchArena, { MatchScores } from './MatchArena'
+import MatchRoundArena from './MatchRoundArena'
 import MatchControls from './MatchControls'
 import MatchGuide from './MatchGuide'
+import MatchLatency from './MatchLatency'
 import PreparationClock from './PreparationClock'
 import SnakeSkinMenu from './SnakeSkinMenu'
 import { MatchError, MatchSocket } from './socket'
@@ -105,6 +107,16 @@ export default function MatchLobby({
   const finished = data.status === 'finished'
   const waiting = data.status === 'waiting'
   const myColor = data.snake_colors[data.my_team_id]
+  const tick = data.arena?.tick ?? data.game?.tick
+  const latency = data.status === 'running' && tick !== undefined && (
+    <MatchLatency
+      socket={socket}
+      online={online}
+      tick={tick}
+      tickDuration={data.tick_duration_ms}
+      runnerWaiting={data.runner_waiting}
+    />
+  )
   return (
     <div
       className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}`}
@@ -116,13 +128,9 @@ export default function MatchLobby({
           serverTime={data.server_time}
         />
       ) : data.arena ? (
-        <ArenaBoard
-          arena={data.arena}
-          snakeColors={data.snake_colors}
-          snakeSkins={data.snake_skins}
-        />
+        <MatchRoundArena data={data} arena={data.arena} status={latency} />
       ) : (
-        <MatchArena data={data} />
+        <MatchArena data={data} status={latency} />
       )}
 
       {data.status === 'preparing' && myColor && (

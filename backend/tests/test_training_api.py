@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.main import create_app
 from backend.tests.test_matches import register
@@ -80,3 +82,44 @@ def test_private_saved_map_and_step_conflict(tmp_path):
         assert client.get(restarted_path, headers=owner).status_code == 200
         assert client.delete(restarted_path, headers=owner).status_code == 204
         assert client.delete(restarted_path, headers=owner).status_code == 204
+
+
+def test_training_stream_pushes_ticks_and_releases_run_for_manual_step(tmp_path):
+    with TestClient(create_app(tmp_path / "stream.db", executor=Decisions())) as client:
+        owner = register(client, "Owner") | {"origin": "http://testserver"}
+        visitor = register(client, "Visitor") | {"origin": "http://testserver"}
+        start = client.post(
+            "/api/training/runs",
+            headers=owner,
+            json={
+                "draft": {"seed": 4, "cleared": True, "config": {"tick_limit": 8}},
+                "bots": ["hunter"],
+                "source": "fixture",
+            },
+        )
+        assert start.status_code == 201
+        path = "/api/training/runs/" + start.json()["id"]
+
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(path + "/play?duration_ms=80", headers=visitor),
+        ):
+            pass
+        with client.websocket_connect(
+            path + "/play?duration_ms=80", headers=owner
+        ) as ws:
+            assert ws.receive_json()["arena"]["tick"] == 0
+            assert ws.receive_json()["arena"]["tick"] == 1
+            assert ws.receive_json()["arena"]["tick"] == 2
+            ws.send_json({"type": "pause"})
+            message = ws.receive_json()
+            if "arena" in message:
+                assert message["arena"]["tick"] == 3
+                message = ws.receive_json()
+            assert message == {"type": "paused"}
+        tick = client.get(path, headers=owner).json()["arena"]["tick"]
+        response = client.post(
+            path + "/step", headers=owner, json={"expected_tick": tick}
+        )
+        assert response.status_code == 200
+        assert response.json()["arena"]["tick"] == tick + 1

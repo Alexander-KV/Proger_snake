@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
+from backend import game
 from backend.auth import find_session, session_key
 from backend.matches import (
     MatchError,
@@ -24,13 +25,14 @@ from backend.matches import (
     snapshot,
 )
 from backend.training.executor import ExecutorUnavailable
-from backend.training.runs import make_turn
+from backend.training.runs import OnlineDecisions
 
 
 class Message(BaseModel):
     type: Literal[
         "subscribe",
         "unsubscribe",
+        "ping",
         "create_match",
         "join_match",
         "leave_match",
@@ -116,30 +118,40 @@ class MatchSocket:
             return operation(db, *args)
 
     async def run_round(self, match_id: int, next_at: float):
+        decisions = OnlineDecisions(self.executor)
         try:
             while next_at is not None:
                 await asyncio.sleep(max(0, next_at - time()))
+                now = time()
+                interval = game.TICK_SECONDS
+                deadline = (next_at if now - next_at < interval else now) + interval
                 try:
                     job = await run_in_threadpool(
                         self.in_db, load_online_turn, match_id
                     )
-                    turn = None
                     if job is not None:
                         state, sources, memories = job
-                        turn = await make_turn(
-                            self.executor, state, sources, memories, online=True
-                        )
+                        decisions.start(state, sources, memories)
+                        await asyncio.sleep(max(0, deadline - time()))
+                        turn, consumed = decisions.resolve(state, memories)
                     async with self.lock:
-                        if turn is None:
+                        if job is None:
                             outcome = await run_in_threadpool(
                                 self.in_db, advance_round, match_id
                             )
                         else:
                             outcome = await run_in_threadpool(
-                                self.in_db, save_online_turn, match_id, state.tick, turn
+                                self.in_db,
+                                save_online_turn,
+                                match_id,
+                                state.tick,
+                                turn,
+                                deadline,
                             )
                         next_at, changed, status_changed = outcome
                         if changed:
+                            if job is not None:
+                                await decisions.commit(turn[0], consumed)
                             self.runner_waiting.discard(match_id)
                             await self.publish(match_id, include_list=status_changed)
                 except ExecutorUnavailable:
@@ -151,6 +163,7 @@ class MatchSocket:
                 except OperationalError:
                     next_at = time() + 1
         finally:
+            await decisions.close()
             if self.rounds.get(match_id) is asyncio.current_task():
                 del self.rounds[match_id]
                 self.runner_waiting.discard(match_id)
@@ -243,6 +256,12 @@ class MatchSocket:
                         "code": "invalid_request",
                         "message": "Некорректная команда.",
                     }
+                )
+                continue
+
+            if message.type == "ping":
+                peer.send(
+                    {"type": "result", "request_id": message.request_id, "payload": {}}
                 )
                 continue
 

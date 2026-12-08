@@ -1,13 +1,15 @@
+import asyncio
 import secrets
-from time import monotonic
-from typing import Annotated
+from time import monotonic, time
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
+from starlette.websockets import WebSocketDisconnect
 
 from backend.auth import find_session, session_key
 from backend.models import TrainingMap
@@ -65,6 +67,14 @@ class Step(BaseModel):
     expected_tick: int = Field(ge=0, le=1000)
 
 
+TickDuration = Annotated[int, Field(ge=80, le=640)]
+
+
+class PlayCommand(BaseModel):
+    type: Literal["pause", "speed"]
+    duration_ms: TickDuration | None = None
+
+
 def materialize(draft: Draft):
     try:
         return generate_map(draft.config, draft.seed, empty=draft.cleared)
@@ -85,13 +95,21 @@ def map_view(data: dict, *, map_id=None, name=None):
 def make_router(engine, executor):
     router = APIRouter(prefix="/api/training")
     runs: dict[str, Run] = {}
+    playing: set[str] = set()
+
+    def identify(token: str):
+        with Session(engine) as db:
+            identity = find_session(db, session_key(token))
+            if identity is not None:
+                team, session = identity
+                return team.id, session.expires
+        return None
 
     def owner(request: Request) -> int:
-        with Session(engine) as db:
-            identity = find_session(db, session_key(request.cookies.get("session", "")))
-            if identity is None:
-                raise HTTPException(401, "Требуется вход.")
-            return identity[0].id
+        identity = identify(request.cookies.get("session", ""))
+        if identity is None:
+            raise HTTPException(401, "Требуется вход.")
+        return identity[0]
 
     TeamId = Annotated[int, Depends(owner)]
 
@@ -195,15 +213,15 @@ def make_router(engine, executor):
             raise HTTPException(503, str(exc)) from exc
         old = runs.get(data.replace_run) if data.replace_run else None
         if old is not None and old.owner == team_id:
-            async with old.lock:
-                runs.pop(old.id, None)
+            runs.pop(old.id, None)
+            await old.close()
         expired = [
-            id
-            for id, run in runs.items()
+            runs.pop(run.id)
+            for run in tuple(runs.values())
             if not run.lock.locked() and monotonic() - run.touched_at >= RUN_TTL
         ]
-        for id in expired:
-            del runs[id]
+        for expired_run in expired:
+            await expired_run.close()
         if len(runs) >= 128 or sum(run.owner == team_id for run in runs.values()) >= 4:
             raise HTTPException(
                 429, "Слишком много активных прогонов. Завершите предыдущий."
@@ -227,15 +245,105 @@ def make_router(engine, executor):
     async def read_run(run_id: str, team_id: TeamId):
         return load_run(team_id, run_id).view()
 
+    @router.websocket("/runs/{run_id}/play")
+    async def play(
+        socket: WebSocket,
+        run_id: str,
+        duration_ms: Annotated[int, Query(ge=80, le=640)],
+    ):
+        scheme = "https" if socket.url.scheme == "wss" else "http"
+        if socket.headers.get("origin") != f"{scheme}://{socket.headers.get('host')}":
+            await socket.close(code=1008)
+            return
+        identity = await run_in_threadpool(identify, socket.cookies.get("session", ""))
+        try:
+            if identity is None:
+                raise HTTPException(401)
+            team_id, expires = identity
+            run = load_run(team_id, run_id)
+            if run_id in playing or run.lock.locked():
+                raise HTTPException(409)
+        except HTTPException:
+            await socket.close(code=1008)
+            return
+
+        playing.add(run_id)
+        halted = asyncio.Event()
+        paused = False
+
+        async def receive_commands():
+            nonlocal duration_ms, paused
+            try:
+                while True:
+                    event = await socket.receive()
+                    raw = event.get("text")
+                    if raw is None or len(raw) > 1024:
+                        return
+                    command = PlayCommand.model_validate_json(raw)
+                    if command.type == "pause":
+                        paused = True
+                        return
+                    if command.duration_ms is None:
+                        return
+                    duration_ms = command.duration_ms
+            except ValueError:
+                return
+            finally:
+                halted.set()
+
+        receiver = None
+        failure = None
+        try:
+            await socket.accept()
+            receiver = asyncio.create_task(receive_commands())
+            await socket.send_json(run.view())
+            if not run.state.finished and not run.closed:
+                run.begin(executor)
+            while not (halted.is_set() or run.state.finished or run.closed):
+                if time() >= expires:
+                    await socket.close(code=1008)
+                    return
+                async with run.lock:
+                    result = await run.step(executor, duration_ms, halted)
+                    run.touched_at = monotonic()
+                if result is None:
+                    break
+                await socket.send_json(result)
+        except ExecutorUnavailable as exc:
+            failure = str(exc)
+        except WebSocketDisconnect:
+            return
+        finally:
+            playing.discard(run_id)
+            if receiver is not None:
+                receiver.cancel()
+                await asyncio.gather(receiver, return_exceptions=True)
+
+        try:
+            if failure is not None:
+                await socket.send_json({"type": "error", "message": failure})
+            elif paused:
+                await socket.send_json({"type": "paused"})
+            await socket.close()
+        except WebSocketDisconnect:
+            pass
+
     @router.post("/runs/{run_id}/step")
     async def step(run_id: str, data: Step, team_id: TeamId):
         run = load_run(team_id, run_id)
         async with run.lock:
             load_run(team_id, run_id)
-            if run.state.finished or run.state.tick != data.expected_tick:
+            if (
+                run_id in playing
+                or run.state.finished
+                or run.state.tick != data.expected_tick
+            ):
                 return JSONResponse(status_code=409, content=run.view())
             try:
-                return await run.step(executor)
+                result = await run.step(executor, None)
+                if result is None:
+                    raise HTTPException(404, "Прогон завершён.")
+                return result
             except ExecutorUnavailable as exc:
                 raise HTTPException(503, str(exc)) from exc
 
@@ -243,7 +351,7 @@ def make_router(engine, executor):
     async def stop(run_id: str, team_id: TeamId):
         run = runs.get(run_id)
         if run is not None and run.owner == team_id:
-            async with run.lock:
-                runs.pop(run_id, None)
+            runs.pop(run_id, None)
+            await run.close()
 
     return router

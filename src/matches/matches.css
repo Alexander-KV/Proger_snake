@@ -205,6 +205,7 @@
 }
 
 .match-board {
+  position: relative;
   display: grid;
   grid-template: repeat(var(--board-size), minmax(0, 1fr)) / repeat(
       var(--board-size),
@@ -291,6 +292,30 @@
   opacity: 0.67;
 }
 
+.match-snake-head,
+.match-snake-body {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: calc(100% / var(--board-size));
+  height: calc(100% / var(--board-size));
+  margin: 0;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+.match-latency {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  margin: 0.25rem 0 0.5rem;
+  color: #625b60;
+  font-size: 0.85rem;
+}
+
+.match-latency [role='status'] {
+  color: var(--color-accent);
+}
+
 .match-food {
   background: #ff627a;
   border-radius: 50%;
@@ -299,12 +324,47 @@
 .match-countdown {
   position: absolute;
   inset: 0;
+  z-index: 3;
   display: grid;
   place-items: center;
-  background: rgb(12 16 15 / 76%);
-  color: #f2f7ef;
-  font-size: clamp(1.25rem, 4vw, 2.25rem);
+  padding: 1rem;
+  background: rgb(30 21 24 / 52%);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+
+.match-countdown-card {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.9rem 1.6rem 1.1rem;
+  border-top: 2px solid var(--color-accent);
+  background: #281e22;
+  box-shadow: 0 6px 24px rgb(22 11 15 / 25%);
+  font-size: clamp(1rem, 3vw, 1.4rem);
   font-weight: 700;
+}
+
+.match-countdown-card strong {
+  font-size: clamp(3rem, 10vw, 6rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-start-banner {
+  position: absolute;
+  inset: 0.6rem 0.6rem auto;
+  z-index: 3;
+  justify-self: center;
+  padding: 0.45rem 0.75rem;
+  border-left: 2px solid var(--color-accent);
+  background: #fff;
+  box-shadow: 0 2px 12px rgb(22 11 15 / 15%);
+  font-size: clamp(0.9rem, 2.2vw, 1.15rem);
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
 }
 
 .match-result {

@@ -61,7 +61,9 @@ export type MatchLobbyData = MatchSummary & {
   runner_waiting: boolean
   minimum_players: number
   starts_at: number | null
+  round_started_at: number | null
   server_time: number
+  tick_duration_ms: number
   game: GameState | null
 }
 

@@ -87,9 +87,19 @@ def test_preparation_cutoff_versions_and_results_access(
         game = db.get_one(MatchRound, match).game
         assert game["versions"]["1"] == selected
         state = decode_state(game["state"])
-        assert result["status"] == ("running" if with_second_submission else "finished")
+        assert result["status"] == (
+            "countdown" if with_second_submission else "finished"
+        )
         assert len(state.snakes) in (0, 2)
         if with_second_submission:
+            assert result["starts_at"] == now + 3
+            assert result["arena"]["tick"] == 0
+            now += 3
+            assert advance_round(db, match)[1:] == (True, True)
+            started = snapshot(db, 3, view)
+            assert started["status"] == "running"
+            assert started["round_started_at"] == now
+            assert started["arena"]["tick"] == 0
             colors = result["snake_colors"]
             assert set(colors) == {"1", "2"}
             assert colors == {key: mine["snake_colors"][key] for key in colors}
@@ -165,7 +175,7 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
         TestClient(create_app(path, executor=Runner())) as client,
         client.websocket_connect("/api/ws", headers=guest) as second,
     ):
-        assert attempted.wait(3)
+        assert attempted.wait(5)
         lobby = subscribe(second, "lobby", **target)
         assert lobby["status"] == "running"
         assert lobby["arena"]["tick"] == 0
@@ -177,3 +187,60 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
         assert read()["state"]["tick"] >= 2
         assert read()["memories"]["1"]["source"] == "host"
         assert read()["memories"]["1"]["calls"] >= 2
+
+
+def test_online_decision_time_is_part_of_tick(monkeypatch):
+    import asyncio
+
+    from backend import match_socket
+
+    clock = 0.0
+    published = []
+
+    from backend.training.state import ArenaState, Snake
+
+    original_sleep = asyncio.sleep
+
+    async def sleep(seconds):
+        nonlocal clock
+        await original_sleep(0)
+        clock += seconds
+
+    class Executor:
+        async def decide(self, source, state, memory, *, online):
+            return state["self"]["direction"], memory
+
+    state = ArenaState(
+        width=12,
+        height=12,
+        snakes=(
+            Snake(id=1, name="А", body=((2, 2),), direction="RIGHT"),
+            Snake(id=2, name="Б", body=((2, 8),), direction="RIGHT"),
+        ),
+    )
+
+    async def run_in_threadpool(operation, *args):
+        return operation(*args)
+
+    class Socket(match_socket.MatchSocket):
+        def in_db(self, operation, *args):
+            nonlocal state
+            if operation is match_socket.load_online_turn:
+                return state, {1: "A", 2: "B"}, {}
+            assert operation is match_socket.save_online_turn
+            state = args[-2][0]
+            return (None if published else args[-1]), True, False
+
+        async def publish(self, *args, **kwargs):
+            published.append(clock)
+
+    monkeypatch.setattr(match_socket, "time", lambda: clock)
+    monkeypatch.setattr(match_socket.asyncio, "sleep", sleep)
+    monkeypatch.setattr(match_socket, "run_in_threadpool", run_in_threadpool)
+    monkeypatch.setattr("backend.game.TICK_SECONDS", 0.25)
+
+    async def play():
+        await Socket(None, Executor()).run_round(1, 0)
+
+    asyncio.run(play())
+    assert published == [0.25, 0.5]

@@ -1,4 +1,6 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import { SnakeSegment } from '../training/SnakeSegment'
+import MatchCountdown from './MatchCountdown'
 import type { Cell, MatchLobbyData } from './socket'
 
 const teamColors = ['#8ce65d', '#58b9ff', '#ff9f61', '#d8a8ff']
@@ -7,35 +9,13 @@ function position([x, y]: Cell): CSSProperties {
   return { gridColumn: x + 1, gridRow: y + 1 }
 }
 
-function Countdown({
-  startsAt,
-  serverTime,
+export default function MatchArena({
+  data,
+  status,
 }: {
-  startsAt: number
-  serverTime: number
+  data: MatchLobbyData
+  status?: ReactNode
 }) {
-  const [deadline] = useState(
-    () => performance.now() + (startsAt - serverTime) * 1000,
-  )
-  const [seconds, setSeconds] = useState(() =>
-    Math.max(0, Math.ceil(startsAt - serverTime)),
-  )
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSeconds(Math.max(0, Math.ceil((deadline - performance.now()) / 1000)))
-    }, 100)
-    return () => window.clearInterval(timer)
-  }, [deadline])
-
-  return (
-    <div className="match-countdown" role="status">
-      {seconds > 0 ? `Старт через ${seconds} с` : 'Ожидаем старта…'}
-    </div>
-  )
-}
-
-export default function MatchArena({ data }: { data: MatchLobbyData }) {
   const game = data.game
 
   return (
@@ -46,34 +26,40 @@ export default function MatchArena({ data }: { data: MatchLobbyData }) {
         </h2>
         <span>
           {data.board_size} × {data.board_size}
+          {game && ` · Такт ${game.tick}`}
         </span>
       </div>
+      {status}
       <div className="match-arena">
         <div
           aria-hidden="true"
           className="match-board"
-          style={{ '--board-size': data.board_size } as CSSProperties}
+          style={
+            {
+              '--board-size': data.board_size,
+            } as CSSProperties
+          }
         >
           {game?.food && (
             <span className="match-food" style={position(game.food)} />
           )}
           {game?.snakes.flatMap((snake, index) =>
             snake.body.map((cell, segment) => (
-              <span
+              <SnakeSegment
                 className={
                   segment === 0 ? 'match-snake-head' : 'match-snake-body'
                 }
                 key={`${snake.team_id}-${segment}`}
-                style={{
-                  ...position(cell),
-                  backgroundColor: teamColors[index],
-                }}
+                cell={cell}
+                tick={game.tick}
+                duration={data.tick_duration_ms}
+                color={teamColors[index]}
               />
             )),
           )}
         </div>
         {data.starts_at !== null && (
-          <Countdown
+          <MatchCountdown
             key={data.starts_at}
             startsAt={data.starts_at}
             serverTime={data.server_time}

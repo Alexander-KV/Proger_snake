@@ -1,8 +1,9 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Cell } from '../matches/socket'
 import type { Arena } from './api'
 
 import { arenaColors } from './arenaColors'
+import { SnakeSegment } from './SnakeSegment'
 const legend = {
   normal: 'Обычная еда',
   gold: 'Золотая еда',
@@ -16,10 +17,18 @@ export function ArenaBoard({
   arena,
   snakeColors,
   snakeSkins,
+  motionDuration,
+  status,
+  overlay,
+  highlightedSnakeId,
 }: {
   arena: Arena
   snakeColors?: Record<number, string>
   snakeSkins?: Record<number, number>
+  motionDuration: number
+  status?: ReactNode
+  overlay?: ReactNode
+  highlightedSnakeId?: number
 }) {
   function position([x, y]: Cell): CSSProperties {
     return {
@@ -44,48 +53,62 @@ export function ArenaBoard({
           {arena.width} × {arena.height} · Такт {arena.tick}/{arena.tick_limit}
         </span>
       </div>
-      <div
-        aria-hidden="true"
-        className="algorithm-board"
-        style={
-          { '--columns': arena.width, '--rows': arena.height } as CSSProperties
-        }
-      >
-        {objects.map(({ cell, kind }) => (
-          <span
-            key={cell.join(',')}
-            className={`arena-cell arena-${kind}`}
-            style={position(cell)}
-          />
-        ))}
-        {arena.snakes.map(
-          (snake, index) =>
-            snake.head && (
-              <div
-                key={snake.id}
-                data-skin={snakeSkins?.[snake.id]}
-                style={
-                  {
-                    '--snake': snakeColors?.[snake.id] ?? arenaColors[index],
-                  } as CSSProperties
-                }
-              >
-                {snake.body
-                  .slice(snake.movement?.progress ? 0 : 1)
-                  .map((cell) => (
-                    <span
-                      key={cell.join(',')}
-                      className="arena-cell arena-body"
-                      style={position(cell)}
-                    />
-                  ))}
-                <span
-                  className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
-                  style={position(snake.head)}
-                />
-              </div>
-            ),
-        )}
+      {status}
+      <div className="match-arena">
+        <div
+          aria-hidden="true"
+          className="algorithm-board"
+          style={
+            {
+              '--columns': arena.width,
+              '--rows': arena.height,
+            } as CSSProperties
+          }
+        >
+          {objects.map(({ cell, kind }) => (
+            <span
+              key={cell.join(',')}
+              className={`arena-cell arena-${kind}`}
+              style={position(cell)}
+            />
+          ))}
+          {arena.snakes.map(
+            (snake, index) =>
+              snake.head && (
+                <div
+                  key={snake.id}
+                  data-highlighted={
+                    snake.id === highlightedSnakeId || undefined
+                  }
+                  data-skin={snakeSkins?.[snake.id]}
+                  style={
+                    {
+                      '--snake': snakeColors?.[snake.id] ?? arenaColors[index],
+                    } as CSSProperties
+                  }
+                >
+                  {snake.body.map((cell, segment) =>
+                    segment > 0 || snake.movement?.progress ? (
+                      <SnakeSegment
+                        key={segment}
+                        className="arena-cell arena-body"
+                        cell={cell}
+                        tick={arena.tick}
+                        duration={motionDuration}
+                      />
+                    ) : null,
+                  )}
+                  <SnakeSegment
+                    className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
+                    cell={snake.head}
+                    tick={arena.tick}
+                    duration={motionDuration}
+                  />
+                </div>
+              ),
+          )}
+        </div>
+        {overlay}
       </div>
       <ul className="arena-legend" aria-label="Обозначения поля">
         {Object.entries(legend).map(([kind, name]) => (

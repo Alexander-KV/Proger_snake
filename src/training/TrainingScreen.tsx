@@ -59,7 +59,11 @@ export default function TrainingScreen({
   const [name, setName] = useState('')
   const [run, setRun] = useState<Run>()
   const [playing, setPlaying] = useState(false)
+  const [pausing, setPausing] = useState(false)
+  const stream = useRef<WebSocket>(null)
   const [speed, setSpeed] = useState(1)
+  const stepDuration = 320 / speed
+  const streamDuration = useRef(stepDuration)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -123,6 +127,7 @@ export default function TrainingScreen({
             acceptConflict: true,
           })
         } catch (failure) {
+          if (current.current !== snapshot.id) return
           setPlaying(false)
           const recovered = await trainingRequest<Run>(path).catch(
             () => undefined,
@@ -138,11 +143,77 @@ export default function TrainingScreen({
     [perform],
   )
 
+  const runId = run?.id
   useEffect(() => {
-    if (!playing || !run || run.arena.finished || busy) return
-    const timer = window.setTimeout(() => void step(run), 320 / speed)
-    return () => window.clearTimeout(timer)
-  }, [playing, run, busy, speed, step])
+    if (!playing || !runId) return
+    const path = `/runs/${runId}`
+    const url = new URL(`/api/training${path}/play`, window.location.href)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    url.searchParams.set('duration_ms', String(streamDuration.current))
+    const socket = new WebSocket(url)
+    stream.current = socket
+    let disposed = false
+    let completed = false
+
+    socket.onmessage = ({ data }) => {
+      if (disposed || current.current !== runId) return
+      const message = JSON.parse(data) as
+        Run | { type: 'paused' } | { type: 'error'; message: string }
+      if ('arena' in message) {
+        setRun(message)
+        completed = message.arena.finished
+        if (!completed) return
+      } else {
+        completed = true
+        if (message.type === 'error') setError(message.message)
+      }
+      setPlaying(false)
+      setPausing(false)
+    }
+
+    socket.onclose = () => {
+      if (disposed || completed || current.current !== runId) return
+      setPlaying(false)
+      setPausing(false)
+      // Сверяемся с сервером перед следующим ручным шагом.
+      void perform(async () => {
+        const recovered = await trainingRequest<Run>(path)
+        if (current.current === runId) {
+          setRun(recovered)
+          setError('Связь с тренировкой прервалась.')
+        }
+      })
+    }
+
+    return () => {
+      disposed = true
+      stream.current = null
+      socket.close()
+    }
+  }, [playing, runId, perform])
+
+  function controlStream(
+    command: { type: 'pause' } | { type: 'speed'; duration_ms: number },
+  ) {
+    const socket = stream.current
+    if (!socket) return
+    const send = () => socket.send(JSON.stringify(command))
+    if (socket.readyState === WebSocket.OPEN) send()
+    if (socket.readyState === WebSocket.CONNECTING) {
+      socket.addEventListener('open', send, { once: true })
+    }
+  }
+
+  function pause() {
+    setPausing(true)
+    controlStream({ type: 'pause' })
+  }
+
+  function changeSpeed(next: number) {
+    setSpeed(next)
+    streamDuration.current = 320 / next
+    controlStream({ type: 'speed', duration_ms: streamDuration.current })
+  }
 
   const changed =
     !!map && settings.some(({ key }) => map.draft.config[key] !== config[key])
@@ -203,6 +274,7 @@ export default function TrainingScreen({
   function start() {
     if (!map) return
     setPlaying(false)
+    setPausing(false)
     void perform(async () => {
       const next = await trainingRequest<Run>('/runs', {
         method: 'POST',
@@ -226,11 +298,12 @@ export default function TrainingScreen({
   function stop() {
     const id = current.current
     setPlaying(false)
+    setPausing(false)
     if (!id) return
-    void perform(async () => {
-      await deleteRun(id)
-      current.current = undefined
-      setRun(undefined)
+    current.current = undefined
+    setRun(undefined)
+    void deleteRun(id).catch((failure) => {
+      if (active.current) setError(describe(failure))
     })
   }
 
@@ -247,7 +320,9 @@ export default function TrainingScreen({
   const status = run?.arena.finished
     ? 'Матч завершён'
     : playing
-      ? 'Идёт тестовый матч'
+      ? pausing
+        ? 'Ставится на паузу…'
+        : 'Идёт тестовый матч'
       : run
         ? busy
           ? 'Завершается такт…'
@@ -262,7 +337,9 @@ export default function TrainingScreen({
       </div>
       {arena && (
         <ArenaBoard
+          key={run?.id ?? 'preview'}
           arena={arena}
+          motionDuration={run ? stepDuration : 0}
           snakeColors={trainingColors}
           snakeSkins={trainingSkins}
         />
@@ -293,7 +370,8 @@ export default function TrainingScreen({
                 {playing ? (
                   <button
                     className="match-button"
-                    onClick={() => setPlaying(false)}
+                    disabled={pausing}
+                    onClick={pause}
                   >
                     Пауза
                   </button>
@@ -321,7 +399,7 @@ export default function TrainingScreen({
             <button className="match-button" disabled={busy} onClick={start}>
               Перезапустить на этой карте
             </button>
-            <button className="match-link" disabled={busy} onClick={stop}>
+            <button className="match-link" onClick={stop}>
               {run.arena.finished ? 'К настройкам' : 'Завершить тест'}
             </button>
           </>
@@ -338,7 +416,7 @@ export default function TrainingScreen({
           Скорость
           <select
             value={speed}
-            onChange={(event) => setSpeed(Number(event.target.value))}
+            onChange={(event) => changeSpeed(Number(event.target.value))}
           >
             {[0.5, 1, 2, 4].map((item) => (
               <option value={item} key={item}>
