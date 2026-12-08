@@ -97,6 +97,16 @@ function App() {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
   const selected = activeSection === null ? null : sections[activeSection]
 
+  const visibleSections = sections
+    .map((section, index) => ({ section, index }))
+    .filter(
+      ({ index }) =>
+        !(
+          (team?.role === 'participant' && index === 0) ||
+          (team?.role === 'organizer' && index === 2)
+        ),
+    )
+
   function openSection(index: number) {
     if (sessionLoading) return
     if (!team && !sections[index].public) {
@@ -336,30 +346,27 @@ function App() {
               <>
                 <h2 className="panel-heading">Главное меню</h2>
                 <nav aria-label="Главное меню">
-                  {sections.map((section, index) =>
-                    (team?.role === 'participant' && index === 0) ||
-                    (team?.role === 'organizer' && index === 2) ? null : (
-                      <button
-                        key={section.title}
-                        ref={(element) => {
-                          buttonRefs.current[index] = element
-                        }}
-                        className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
-                        onClick={() => openSection(index)}
-                      >
-                        <span className="menu-number">0{index + 1}</span>
-                        <span className="menu-copy">
-                          <span className="menu-title">{section.title}</span>
-                          <span className="menu-description">
-                            {section.description}
-                          </span>
+                  {visibleSections.map(({ section, index }, position) => (
+                    <button
+                      key={section.title}
+                      ref={(element) => {
+                        buttonRefs.current[index] = element
+                      }}
+                      className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                      onClick={() => openSection(index)}
+                    >
+                      <span className="menu-number">0{position + 1}</span>
+                      <span className="menu-copy">
+                        <span className="menu-title">{section.title}</span>
+                        <span className="menu-description">
+                          {section.description}
                         </span>
-                        <span className="menu-arrow" aria-hidden="true">
-                          ↗
-                        </span>
-                      </button>
-                    ),
-                  )}
+                      </span>
+                      <span className="menu-arrow" aria-hidden="true">
+                        ↗
+                      </span>
+                    </button>
+                  ))}
                 </nav>
               </>
             )}
