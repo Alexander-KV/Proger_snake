@@ -110,7 +110,7 @@ def make_router(engine, executor):
         if identity is None:
             raise HTTPException(401, "Требуется вход.")
         if identity[2] != "participant":
-            raise HTTPException(403, "Тренировка доступна только участникам.")
+            raise HTTPException(403, "Тренировка доступна только командам.")
         return identity[0]
 
     TeamId = Annotated[int, Depends(owner)]

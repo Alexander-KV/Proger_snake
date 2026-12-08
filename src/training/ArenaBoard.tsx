@@ -125,15 +125,20 @@ export function ArenaBoard({
 export function ArenaResults({
   arena,
   versionNames = {},
+  training = false,
   snakeColors,
 }: {
   arena: Arena
   versionNames?: Record<number, string>
+  training?: boolean
   snakeColors?: Record<number, string>
 }) {
   if (!arena.finished) {
     return (
-      <ul className="match-team-list" aria-label="Очки участников">
+      <ul
+        className="match-team-list"
+        aria-label={training ? 'Очки змеек' : 'Очки команд'}
+      >
         {arena.snakes.map((snake, index) => (
           <li key={snake.id}>
             <span>
@@ -176,7 +181,7 @@ export function ArenaResults({
           <thead>
             <tr>
               <th scope="col">Место</th>
-              <th scope="col">Участник</th>
+              <th scope="col">{training ? 'Змейка' : 'Команда'}</th>
               <th scope="col">Очки</th>
               <th scope="col">Длина</th>
               <th scope="col">Статус</th>

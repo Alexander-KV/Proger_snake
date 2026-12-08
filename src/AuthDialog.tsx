@@ -4,7 +4,7 @@ export type AccountRole = 'participant' | 'organizer'
 export type Team = { username: string; name: string; role: AccountRole }
 
 const roles = [
-  { value: 'participant', label: 'Участник' },
+  { value: 'participant', label: 'Команда' },
   { value: 'organizer', label: 'Организатор' },
 ] as const
 type Props = {

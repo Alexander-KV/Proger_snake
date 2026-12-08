@@ -344,7 +344,9 @@ export default function TrainingScreen({
           snakeSkins={trainingSkins}
         />
       )}
-      {run && <ArenaResults arena={run.arena} snakeColors={trainingColors} />}
+      {run && (
+        <ArenaResults arena={run.arena} snakeColors={trainingColors} training />
+      )}
       {run?.error && (
         <p className="match-error" role="alert">
           Решение на такте {run.error.tick}

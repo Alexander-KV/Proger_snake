@@ -442,7 +442,7 @@ def change_version(
         or membership.match_id != data.match_id
         or membership.role == "organizer_observer"
     ):
-        raise MatchError("forbidden", "Действие доступно только команде-участнице.")
+        raise MatchError("forbidden", "Действие доступно только командам этого матча.")
     pending = db.get(MatchRound, data.match_id)
     now = time()
     if match.status != "preparing" or pending is None or pending.next_at <= now:
@@ -534,7 +534,7 @@ def select_skin(db: Session, team_id: int, data: SelectSkin) -> bool:
         or membership.match_id != match.id
         or membership.role == "organizer_observer"
     ):
-        raise MatchError("forbidden", "Действие доступно только команде-участнице.")
+        raise MatchError("forbidden", "Действие доступно только командам этого матча.")
     team = str(team_id)
     skins = dict(round_data.game.get("snake_skins", {}))
     if skins.get(team) == data.skin:
