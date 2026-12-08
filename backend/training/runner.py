@@ -17,6 +17,7 @@ from backend.training.protocol import (
 
 TIMEOUT = 0.100
 UNAVAILABLE = error("unavailable", "Исполнитель Python занят или недоступен.")
+ONLINE_BUSY = error("busy", "Очередь исполнителя Python заполнена.")
 WORKER = "import sys; sys.path.insert(0, '/app'); from backend.training.worker import main; main()"
 
 
@@ -77,7 +78,8 @@ async def execute(job: dict):
             if await process.stdout.readline() != b"ready\n":
                 return UNAVAILABLE
         try:
-            async with asyncio.timeout(TIMEOUT):
+            timeout = None if job.get("online") is True else TIMEOUT
+            async with asyncio.timeout(timeout):
                 response = await process.stdout.readline()
                 status = await process.wait()
         except TimeoutError:
@@ -103,8 +105,9 @@ async def execute(job: dict):
                 process.kill()
             except ProcessLookupError:
                 pass
-        # Ограничиваем чтение после остановки, даже при переполненном stdout.
-        await process.stdout.read()
+        # Освобождаем буфер после остановки, не накапливая весь вывод.
+        while await process.stdout.read(RESPONSE_LIMIT):
+            pass
         await process.wait()
 
 
@@ -117,22 +120,40 @@ class Runner:
         self.pending_training = 0
 
     async def decide(self, job: dict, online: bool):
-        if self.pending >= 32 or (not online and self.pending_training >= 8):
-            return UNAVAILABLE
+        priority = online and job.get("training") is not True
+        if self.pending >= 32 or (not priority and self.pending_training >= 8):
+            return ONLINE_BUSY if online else UNAVAILABLE
         self.pending += 1
-        self.pending_training += not online
+        self.pending_training += not priority
         try:
-            async with asyncio.timeout(2):
-                if online:
-                    async with self.total:
-                        return await execute(job)
+            if priority:
+                async with self.total:
+                    return await execute(job)
+            if online:
                 async with self.training, self.total:
                     return await execute(job)
+            async with asyncio.timeout(2), self.training, self.total:
+                return await execute(job)
         except (TimeoutError, OSError):
             return UNAVAILABLE
         finally:
             self.pending -= 1
-            self.pending_training -= not online
+            self.pending_training -= not priority
+
+    async def online_decision(self, job, reader, writer):
+        writer.write(b'{"accepted":true}\n')
+        await writer.drain()
+        decision = asyncio.create_task(self.decide(job, online=True))
+        disconnect = asyncio.create_task(reader.read(1))
+        try:
+            done, _ = await asyncio.wait(
+                (decision, disconnect), return_when=asyncio.FIRST_COMPLETED
+            )
+            return decision.result() if decision in done else None
+        finally:
+            decision.cancel()
+            disconnect.cancel()
+            await asyncio.gather(decision, disconnect, return_exceptions=True)
 
     async def handle(self, reader, writer):
         try:
@@ -151,7 +172,12 @@ class Runner:
                 or type(source) is str
                 and len(source.encode()) <= SOURCE_LIMIT
             ):
-                reply = await self.decide(data, data.get("online") is True)
+                if data.get("online") is True:
+                    reply = await self.online_decision(data, reader, writer)
+                    if reply is None:
+                        return
+                else:
+                    reply = await self.decide(data, online=False)
             else:
                 reply = error("source", "Исходный код должен занимать до 8000 байт.")
             writer.write(encode(reply) + b"\n")

@@ -180,3 +180,91 @@ def test_executor_reads_local_settings_and_prefers_environment(tmp_path, monkeyp
     executor = Executor(8768, "fixture-explicit")
     assert executor.token == "fixture-explicit"
     assert executor.port == 8768
+
+
+def test_online_executor_cancels_worker_when_match_releases_call(monkeypatch):
+    from backend.training.runner import Runner
+
+    async def scenario():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        requests = asyncio.StreamReader()
+        responses = asyncio.StreamReader()
+
+        async def execute(_job):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+
+        class Writer:
+            def __init__(self, sink):
+                self.sink = sink
+
+            def write(self, data):
+                self.sink.feed_data(data)
+
+            async def drain(self):
+                pass
+
+            def close(self):
+                self.sink.feed_eof()
+
+        runner = Runner(b"test-token")
+        receipt = None
+
+        async def connect(*_args, **_kwargs):
+            nonlocal receipt
+            receipt = asyncio.create_task(runner.handle(requests, Writer(responses)))
+            return responses, Writer(requests)
+
+        monkeypatch.setattr("backend.training.runner.execute", execute)
+        monkeypatch.setattr(
+            "backend.training.executor.asyncio.open_connection", connect
+        )
+        executor = Executor(8765, "test-token")
+        observation = {"self": {"allowed_directions": ["UP"]}}
+        decision = asyncio.create_task(
+            executor.decide("code", observation, None, online=True)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 1)
+            decision.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await decision
+            await asyncio.wait_for(stopped.wait(), 0.25)
+            assert receipt is not None
+            await asyncio.wait_for(receipt, 0.25)
+            assert runner.pending == 0
+        finally:
+            if receipt is not None:
+                receipt.cancel()
+                await asyncio.gather(receipt, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("online", [False, True])
+def test_online_worker_can_return_after_training_deadline(online, monkeypatch):
+    from backend.training.runner import execute
+
+    worker = """import sys, time
+sys.stdin.buffer.readline()
+print('ready', flush=True)
+time.sleep(0.2)
+print('{"direction":"UP","memory":null}', flush=True)
+"""
+    monkeypatch.setattr("backend.training.runner.WORKER", worker)
+    reply = asyncio.run(
+        execute(
+            {
+                "state": {"self": {"allowed_directions": ["UP"]}},
+                "online": online,
+            }
+        )
+    )
+    if online:
+        assert reply == {"direction": "UP", "memory": None}
+    else:
+        assert reply["error"]["code"] == "timeout"

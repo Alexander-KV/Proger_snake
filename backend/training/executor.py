@@ -73,6 +73,8 @@ class Executor:
                 writer.write(data + b"\n")
                 await writer.drain()
                 response = json.loads(await reader.readline())
+            if payload.get("online") is True and response == {"accepted": True}:
+                response = json.loads(await reader.readline())
             if type(response) is not dict:
                 raise ValueError
             return response
@@ -86,8 +88,12 @@ class Executor:
         if await self.request({"ping": True}) != {"ready": True}:
             raise ExecutorUnavailable
 
-    async def decide(self, source: str, state: dict, memory, *, online=False):
-        return await self.run(state, source=source, memory=memory, online=online)
+    async def decide(
+        self, source: str, state: dict, memory, *, online=False, training=False
+    ):
+        return await self.run(
+            state, source=source, memory=memory, online=online, training=training
+        )
 
     async def bot(self, bot: BotKind, state: dict, seed: int):
         direction, _ = await self.run(state, bot=bot, seed=seed)

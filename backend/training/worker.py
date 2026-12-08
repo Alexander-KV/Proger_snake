@@ -23,10 +23,11 @@ MODULES = {
 }
 
 
-def restrict():
+def restrict(*, online=False):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_AS, (96 * 1024**2, 96 * 1024**2))
-    resource.setrlimit(resource.RLIMIT_CPU, (1, 1))
+    if not online:
+        resource.setrlimit(resource.RLIMIT_CPU, (1, 1))
     lib = ctypes.CDLL("libseccomp.so.2")
     lib.seccomp_init.argtypes = (ctypes.c_uint32,)
     lib.seccomp_init.restype = ctypes.c_void_p
@@ -123,7 +124,7 @@ def main():
     job = json.loads(sys.stdin.buffer.readline(REQUEST_LIMIT))
     # CPython загружает хеширование при первом строковом seed.
     random.Random("snake-arena")
-    restrict()
+    restrict(online=job.get("online") is True)
     output = sys.stdout.buffer
     output.write(b"ready\n")
     output.flush()
