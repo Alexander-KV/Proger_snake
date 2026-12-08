@@ -88,13 +88,21 @@ export function MatchScores({
     <>
       {finished && (
         <p className="match-result" role="status">
-          {game.winners.length === 1 ? 'Победитель' : 'Победители'} ·{' '}
-          {winnerNames}
+          {game.winners.length === 1 ? 'Победитель' : 'Ничья'} · {winnerNames}
         </p>
       )}
       <ul className="match-team-list" aria-label="Очки команд">
         {game.snakes.map((snake, index) => (
-          <li key={snake.team_id}>
+          <li
+            key={snake.team_id}
+            data-outcome={
+              finished && game.winners.length === 1
+                ? game.winners.includes(snake.team_id)
+                  ? 'winner'
+                  : 'loser'
+                : undefined
+            }
+          >
             <span>
               <span
                 className="match-team-color"

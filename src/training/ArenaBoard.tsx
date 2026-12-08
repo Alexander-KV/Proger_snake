@@ -19,6 +19,7 @@ export function ArenaBoard({
   snakeSkins,
   motionDuration,
   status,
+  controls,
   overlay,
   highlightedSnakeId,
 }: {
@@ -27,6 +28,7 @@ export function ArenaBoard({
   snakeSkins?: Record<number, number>
   motionDuration: number
   status?: ReactNode
+  controls?: ReactNode
   overlay?: ReactNode
   highlightedSnakeId?: number
 }) {
@@ -118,18 +120,17 @@ export function ArenaBoard({
           </li>
         ))}
       </ul>
+      {controls}
     </section>
   )
 }
 
 export function ArenaResults({
   arena,
-  versionNames = {},
   training = false,
   snakeColors,
 }: {
   arena: Arena
-  versionNames?: Record<number, string>
   training?: boolean
   snakeColors?: Record<number, string>
 }) {
@@ -166,6 +167,13 @@ export function ArenaResults({
       </ul>
     )
   }
+  const colors = new Map(
+    arena.snakes.map((snake, index) => [
+      snake.id,
+      snakeColors?.[snake.id] ?? arenaColors[index],
+    ]),
+  )
+  const winnerId = arena.winners.length === 1 ? arena.winners[0] : undefined
   const winnerNames = arena.snakes
     .filter((snake) => arena.winners.includes(snake.id))
     .map((snake) => snake.name)
@@ -177,7 +185,12 @@ export function ArenaResults({
           : `${winnerNames.length > 1 ? 'Ничья' : 'Победитель'} · ${winnerNames.join(', ')}`}
       </p>
       {arena.results.length > 0 && (
-        <table className="match-table" aria-label="Результаты матча">
+        <table
+          className={
+            training ? 'match-table' : 'match-table match-results-table'
+          }
+          aria-label="Результаты матча"
+        >
           <thead>
             <tr>
               <th scope="col">Место</th>
@@ -189,14 +202,29 @@ export function ArenaResults({
           </thead>
           <tbody>
             {arena.results.map((row) => (
-              <tr key={row.id}>
+              <tr
+                key={row.id}
+                data-outcome={
+                  winnerId === undefined
+                    ? undefined
+                    : row.id === winnerId
+                      ? 'winner'
+                      : 'loser'
+                }
+              >
                 <td>{row.place}</td>
                 <th scope="row">
-                  {row.name}
-                  {versionNames[row.id] && (
-                    <small className="arena-version">
-                      {versionNames[row.id]}
-                    </small>
+                  {training ? (
+                    row.name
+                  ) : (
+                    <span className="match-result-team">
+                      <span
+                        aria-hidden="true"
+                        className="match-team-color"
+                        style={{ backgroundColor: colors.get(row.id) }}
+                      />
+                      {row.name}
+                    </span>
                   )}
                 </th>
                 <td>{row.score}</td>

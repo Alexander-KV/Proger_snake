@@ -37,12 +37,14 @@ def test_preparation_cutoff_versions_and_results_access(
         with Session(engine) as db:
             return mutate(db, id, action, data, key)
 
-    match, _, _ = act(1, "create_match", board_size=16, capacity=3)
+    match, _, _ = act(
+        1, "create_match", board_size=16, capacity=3, preparation_minutes=2
+    )
     target = {"match_id": match}
     for id in (2, 3, 4):
         act(id, "join_match", **target)
 
-    _, _, deadline = act(1, "start_preparation", **target, preparation_minutes=2)
+    _, _, deadline = act(1, "start_preparation", **target)
     assert deadline == now + 120
     key = uuid4().hex
     assert act(2, "submit_version", **target, source="selected", key=key)[1]
@@ -58,6 +60,13 @@ def test_preparation_cutoff_versions_and_results_access(
         assert not any(v["source"] == "selected" for v in other["versions"])
         selected = mine["versions"][0]["id"]
     act(2, "select_version", **target, version_id=selected)
+    now += 20
+    act(1, "pause_preparation", **target)
+    now += 500
+    with Session(engine) as db:
+        assert advance_round(db, match) == (None, False, False)
+    _, _, deadline = act(1, "resume_preparation", **target)
+    assert deadline == now + 100
     act(2, "rename_version", **target, version_id=selected, name="Финал")
     assert len(set(mine["snake_colors"].values())) == 3
     act(2, "select_skin", **target, skin=1)
@@ -141,6 +150,7 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
     with TestClient(create_app(path, executor=Runner())) as client:
         host = register(client, "Host", "organizer")
         guest, other = register(client, "Guest"), register(client, "Other")
+        spectator = register(client, "Spectator", "organizer")
         with (
             client.websocket_connect("/api/ws", headers=host) as first,
             client.websocket_connect("/api/ws", headers=guest) as second,
@@ -150,12 +160,7 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
             target = {"match_id": id}
             assert send(second, "join_match", target)["type"] == "result"
             assert send(third, "join_match", target)["type"] == "result"
-            assert (
-                send(first, "start_preparation", {**target, "preparation_minutes": 1})[
-                    "type"
-                ]
-                == "result"
-            )
+            assert send(first, "start_preparation", target)["type"] == "result"
             assert (
                 send(third, "submit_version", {**target, "source": "other"})["type"]
                 == "result"
@@ -182,6 +187,10 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
         lobby = subscribe(second, "lobby", **target)
         assert lobby["status"] == "running"
         assert lobby["arena"]["tick"] == 0
+        assert lobby["first_replay_tick"] == 0
+        replay = f"/api/matches/{id}/replay"
+        assert client.get(replay, headers={"cookie": ""}).status_code == 401
+        assert client.get(replay, headers=spectator).json() == [lobby["arena"]]
         assert read()["memories"] == {}
         available.set()
         end = monotonic() + 4
@@ -190,6 +199,21 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
         assert read()["state"]["tick"] >= 2
         assert read()["memories"]["3"]["source"] == "other"
         assert read()["memories"]["3"]["calls"] >= 2
+        frames = client.get(replay + "?start=1&limit=2", headers=spectator).json()
+        assert [frame["tick"] for frame in frames] == [1, 2]
+        assert not {"versions", "memories", "errors"} & frames[0].keys()
+        end = monotonic() + 4
+        while not decode_state(read()["state"]).finished and monotonic() < end:
+            sleep(0.02)
+        assert decode_state(read()["state"]).finished
+
+    with TestClient(create_app(path, executor=Runner())) as client:
+        final_tick = read()["state"]["tick"]
+        response = client.get(replay + f"?start={final_tick}", headers=spectator)
+        assert response.status_code == 200
+        assert response.json()[0]["finished"]
+        assert response.json()[0]["tick"] == final_tick
+    engine.dispose()
 
 
 def test_online_decision_time_is_part_of_tick(monkeypatch):

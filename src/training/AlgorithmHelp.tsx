@@ -1,7 +1,6 @@
 export default function AlgorithmHelp() {
   return (
-    <details className="algorithm-help">
-      <summary>Справка по Python и правилам</summary>
+    <div className="algorithm-documentation">
       <p>
         <code>decide(state, memory)</code> получает снимок перед ходом. Верните
         словарь с <code>direction</code> из{' '}
@@ -66,6 +65,6 @@ export default function AlgorithmHelp() {
         ошибке змейка продолжает движение в текущем направлении с прежней
         памятью.
       </p>
-    </details>
+    </div>
   )
 }

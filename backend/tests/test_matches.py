@@ -228,7 +228,7 @@ def test_invalid_command_preserves_subscription(server):
         assert updated["matches"][0]["id"] == match_id
 
 
-def test_organizer_starts_with_two_players_and_can_cancel_preparation(server):
+def test_organizer_starts_with_two_players_and_can_pause_and_resume_preparation(server):
     host = register(server, "Host", "organizer")
     player, other, viewer = [
         register(server, name) for name in ("Player", "Other", "Viewer")
@@ -241,7 +241,7 @@ def test_organizer_starts_with_two_players_and_can_cancel_preparation(server):
     ):
         match = create(a, capacity=4)["payload"]["id"]
         target = {"match_id": match}
-        start = target | {"preparation_minutes": 1}
+        start = target
         assert send(a, "start_preparation", start)["code"] == "not_enough_players"
         assert send(b, "join_match", target)["type"] == "result"
         assert send(b, "start_preparation", start)["code"] == "forbidden"
@@ -257,14 +257,32 @@ def test_organizer_starts_with_two_players_and_can_cancel_preparation(server):
         assert subscribe(d, "lobby", **target)["my_role"] == "spectator"
         assert send(d, "join_match", target)["code"] == "match_not_waiting"
         assert send(b, "leave_match", target)["code"] == "match_not_waiting"
-        assert send(b, "cancel_preparation", target)["code"] == "forbidden"
+        assert send(b, "pause_preparation", target)["code"] == "forbidden"
 
-        assert send(a, "cancel_preparation", target)["type"] == "result"
-        reopened = b.receive_json()["payload"]
-        assert reopened["status"] == "waiting"
-        assert reopened["preparation_ends_at"] is None
-        assert send(d, "join_match", target)["type"] == "result"
-        assert send(a, "start_preparation", start)["type"] == "result"
+        assert send(a, "pause_preparation", target)["type"] == "result"
+        paused = b.receive_json()["payload"]
+        assert paused["status"] == "preparation_paused"
+        assert paused["preparation_ends_at"] is None
+        assert paused["versions"] == []
+        assert 590 < paused["preparation_remaining_seconds"] <= 600
+        assert send(d, "join_match", target)["code"] == "match_not_waiting"
+        assert send(b, "leave_match", target)["code"] == "match_not_waiting"
+        assert (
+            send(b, "submit_version", target | {"source": "code"})["code"]
+            == "preparation_ended"
+        )
+        assert send(b, "resume_preparation", target)["code"] == "forbidden"
+        assert send(a, "resume_preparation", target)["type"] == "result"
+        resumed = b.receive_json()["payload"]
+        assert resumed["status"] == "preparing"
+        assert (
+            abs(
+                resumed["preparation_ends_at"]
+                - resumed["server_time"]
+                - paused["preparation_remaining_seconds"]
+            )
+            < 1
+        )
         assert send(a, "close_match", target)["type"] == "result"
         assert subscribe(b, "list") == {"matches": [], "current_match_id": None}
 

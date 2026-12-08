@@ -32,7 +32,7 @@ export function SnakeSegment({
 
     const distance = Math.abs(x - from.x) + Math.abs(y - from.y)
     if (
-      from.tick + 1 !== tick ||
+      Math.abs(tick - from.tick) !== 1 ||
       (x !== from.x && y !== from.y) ||
       distance === 0 ||
       distance > 1 ||
@@ -42,7 +42,7 @@ export function SnakeSegment({
       return
     }
 
-    // Следующий шаг начинается из подтверждённой клетки даже при раннем такте.
+    // Соседний шаг начинается из подтверждённой клетки даже при раннем такте.
     animation.current =
       element.current?.animate(
         [

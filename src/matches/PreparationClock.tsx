@@ -30,8 +30,8 @@ export default function PreparationClock({
     <div className="preparation-clock">
       <strong>
         {seconds
-          ? 'Подготовка алгоритмов'
-          : 'Подготовка завершена. Ожидаем матч…'}
+          ? 'Написание алгоритмов'
+          : 'Написание завершено. Ожидаем матч…'}
       </strong>
       {seconds > 0 && (
         <span role="timer" aria-label={`До матча ${time}`}>

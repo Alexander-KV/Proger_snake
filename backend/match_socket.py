@@ -39,7 +39,8 @@ class Message(BaseModel):
         "close_match",
         "start_preparation",
         "start_match_early",
-        "cancel_preparation",
+        "pause_preparation",
+        "resume_preparation",
         "submit_version",
         "rename_version",
         "select_version",
@@ -349,7 +350,8 @@ class MatchSocket:
             if message.type in (
                 "start_preparation",
                 "start_match_early",
-                "cancel_preparation",
+                "pause_preparation",
+                "resume_preparation",
                 "cancel_countdown",
                 "close_match",
             ):

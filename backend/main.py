@@ -9,7 +9,17 @@ from urllib.parse import urlparse
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
+from fastapi import (
+    BackgroundTasks,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
+from fastapi import (
+    Path as PathParam,
+)
 from pydantic import BaseModel, field_validator
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import URL
@@ -18,7 +28,8 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
-from backend.models import AccountRole, AuthSession, Team
+from backend.matches import replay_frames
+from backend.models import AccountRole, AuthSession, Match, Team
 from backend.training.api import make_router
 from backend.training.executor import Executor
 
@@ -80,6 +91,15 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 connection.execute(
                     text(
                         "ALTER TABLE teams ADD COLUMN role VARCHAR NOT NULL DEFAULT 'participant'"
+                    )
+                )
+            if not any(
+                column["name"] == "preparation_minutes"
+                for column in inspect(connection).get_columns("matches")
+            ):
+                connection.execute(
+                    text(
+                        "ALTER TABLE matches ADD COLUMN preparation_minutes INTEGER NOT NULL DEFAULT 10"
                     )
                 )
         await matches.resume_rounds()
@@ -194,6 +214,24 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 db.commit()
         background.add_task(matches.revoke, key)
         response.delete_cookie("session", path="/")
+
+    @app.get("/api/matches/{match_id}/replay")
+    def replay(
+        request: Request,
+        response: Response,
+        match_id: int = PathParam(gt=0, le=2**63 - 1),
+        start: int = Query(default=0, ge=0, le=2**63 - 1),
+        limit: int = Query(default=48, ge=1, le=48),
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        token = request.cookies.get("session", "")
+        with Session(engine) as db:
+            if find_session(db, session_key(token)) is None:
+                raise HTTPException(401, "Требуется вход")
+            match = db.get(Match, match_id)
+            if match is None or match.status == "closed":
+                raise HTTPException(404, "Матч не найден")
+            return replay_frames(db, match_id, start, limit)
 
     return app
 

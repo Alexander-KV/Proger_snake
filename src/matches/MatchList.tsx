@@ -1,6 +1,6 @@
 import type { AccountRole } from '../AuthDialog'
 import { useState } from 'react'
-import { MatchError, MatchSocket } from './socket'
+import { MatchError, MatchSocket, type MatchSummary } from './socket'
 import useMatchSubscription from './useMatchSubscription'
 
 export default function MatchList({
@@ -57,6 +57,88 @@ export default function MatchList({
 
   const currentMatch = data.current_match_id
   const hasCurrentMatch = currentMatch !== null
+  const active = data.matches.filter((match) => match.status !== 'finished')
+  const finished = data.matches.filter((match) => match.status === 'finished')
+
+  function renderTable(matches: MatchSummary[], label: string) {
+    return (
+      <div className="match-table-wrap">
+        <table className="match-table" aria-label={label}>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Команды</th>
+              <th scope="col">Поле</th>
+              <th scope="col">Статус</th>
+              <th scope="col">Действие</th>
+            </tr>
+          </thead>
+          <tbody>
+            {matches.map((match) => {
+              const isCurrent = currentMatch === match.id
+              const full = match.participant_count >= match.capacity
+              const waiting = match.status === 'waiting'
+              return (
+                <tr key={match.id}>
+                  <th scope="row">#{match.id}</th>
+                  <td>
+                    {match.participant_count} / {match.capacity}
+                  </td>
+                  <td>
+                    {match.board_size} × {match.board_size}
+                  </td>
+                  <td>
+                    {match.status === 'finished'
+                      ? 'Завершён'
+                      : match.status === 'countdown'
+                        ? 'Отсчёт до старта'
+                        : match.status === 'preparing'
+                          ? 'Написание алгоритмов'
+                          : match.status === 'preparation_paused'
+                            ? 'Подготовка на паузе'
+                            : match.status === 'running'
+                              ? 'Идёт игра'
+                              : full
+                                ? 'Заполнен'
+                                : 'Ожидает команды'}
+                  </td>
+                  <td>
+                    <div className="match-actions">
+                      <button
+                        className="match-link"
+                        onClick={() => onOpen(match.id)}
+                      >
+                        {match.status === 'finished'
+                          ? 'Смотреть итог'
+                          : isCurrent || role === 'organizer'
+                            ? 'Открыть матч'
+                            : 'Наблюдать'}
+                      </button>
+                      {role === 'participant' &&
+                        waiting &&
+                        !full &&
+                        !hasCurrentMatch && (
+                          <button
+                            className="match-link"
+                            disabled={!online || joining !== undefined}
+                            onClick={() => void join(match.id)}
+                          >
+                            {joining === match.id
+                              ? 'Подключаемся…'
+                              : 'Присоединиться'}
+                          </button>
+                        )}
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
   return (
     <>
       {actionError && (
@@ -90,78 +172,20 @@ export default function MatchList({
               </button>
             </div>
           )}
-          <div className="match-table-wrap">
-            <table className="match-table" aria-label="Список матчей">
-              <thead>
-                <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">Команды</th>
-                  <th scope="col">Поле</th>
-                  <th scope="col">Статус</th>
-                  <th scope="col">Действие</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.matches.map((match) => {
-                  const isCurrent = currentMatch === match.id
-                  const full = match.participant_count >= match.capacity
-                  const waiting = match.status === 'waiting'
-                  return (
-                    <tr key={match.id}>
-                      <th scope="row">#{match.id}</th>
-                      <td>
-                        {match.participant_count} / {match.capacity}
-                      </td>
-                      <td>
-                        {match.board_size} × {match.board_size}
-                      </td>
-                      <td>
-                        {match.status === 'finished'
-                          ? 'Завершён'
-                          : match.status === 'countdown'
-                            ? 'Отсчёт до старта'
-                            : match.status === 'preparing'
-                              ? 'Подготовка алгоритмов'
-                              : match.status === 'running'
-                                ? 'Идёт игра'
-                                : full
-                                  ? 'Заполнен'
-                                  : 'Ожидает команды'}
-                      </td>
-                      <td>
-                        <div className="match-actions">
-                          <button
-                            className="match-link"
-                            onClick={() => onOpen(match.id)}
-                          >
-                            {match.status === 'finished'
-                              ? 'Смотреть итог'
-                              : isCurrent || role === 'organizer'
-                                ? 'Открыть матч'
-                                : 'Наблюдать'}
-                          </button>
-                          {role === 'participant' &&
-                            waiting &&
-                            !full &&
-                            !hasCurrentMatch && (
-                              <button
-                                className="match-link"
-                                disabled={!online || joining !== undefined}
-                                onClick={() => void join(match.id)}
-                              >
-                                {joining === match.id
-                                  ? 'Подключаемся…'
-                                  : 'Присоединиться'}
-                              </button>
-                            )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          {active.length > 0 ? (
+            renderTable(active, 'Текущие матчи')
+          ) : (
+            <p className="match-muted">Сейчас нет текущих матчей.</p>
+          )}
+          {finished.length > 0 && (
+            <section
+              className="match-history"
+              aria-labelledby="finished-matches"
+            >
+              <h2 id="finished-matches">Завершённые матчи</h2>
+              {renderTable(finished, 'Завершённые матчи')}
+            </section>
+          )}
         </>
       )}
     </>

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { type CSSProperties } from 'react'
 
 const patterns = [
   'Диагональ',
@@ -35,24 +35,12 @@ export default function SnakeSkinMenu({
   const names = ['Без скина', ...patterns]
 
   return (
-    <details className="snake-skins">
-      <summary>Скин змейки</summary>
+    <section
+      className="snake-skins match-setup-panel"
+      aria-labelledby="snake-skins-title"
+    >
+      <h2 id="snake-skins-title">Скин змейки</h2>
       <div className="snake-skins-layout">
-        <ul className="snake-skins-list" aria-label="Варианты скина">
-          {names.map((name, index) => (
-            <li key={name}>
-              <button
-                className="match-button snake-skin-option"
-                type="button"
-                aria-pressed={selected === index}
-                disabled={disabled}
-                onClick={() => onSelect(index || null)}
-              >
-                {name}
-              </button>
-            </li>
-          ))}
-        </ul>
         <div
           className="snake-skin-preview"
           role="img"
@@ -68,7 +56,22 @@ export default function SnakeSkinMenu({
             />
           ))}
         </div>
+        <ul className="snake-skins-list" aria-label="Варианты скина">
+          {names.map((name, index) => (
+            <li key={name}>
+              <button
+                className="match-button snake-skin-option"
+                type="button"
+                aria-pressed={selected === index}
+                disabled={disabled}
+                onClick={() => onSelect(index || null)}
+              >
+                {name}
+              </button>
+            </li>
+          ))}
+        </ul>
       </div>
-    </details>
+    </section>
   )
 }

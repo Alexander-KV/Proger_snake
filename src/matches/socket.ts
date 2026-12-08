@@ -3,7 +3,12 @@ import type { AlgorithmIssue, Arena } from '../training/api'
 export type MatchRole = 'organizer' | 'participant' | 'spectator'
 
 type MatchStatus =
-  'waiting' | 'preparing' | 'countdown' | 'running' | 'finished'
+  | 'waiting'
+  | 'preparing'
+  | 'preparation_paused'
+  | 'countdown'
+  | 'running'
+  | 'finished'
 
 export type MatchSummary = {
   id: number
@@ -48,9 +53,12 @@ export type MatchLobbyData = MatchSummary & {
   participants: TeamLabel[]
   my_role: MatchRole
   my_team_id: number
+  preparation_minutes: number
+  preparation_remaining_seconds: number | null
   preparation_ends_at: number | null
   versions: AlgorithmVersion[]
   arena: Arena | null
+  first_replay_tick: number | null
   skipped: TeamLabel[]
   finish_reason: 'not_enough_algorithms' | null
   snake_colors: Record<number, string>

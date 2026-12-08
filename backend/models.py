@@ -35,6 +35,7 @@ class Match(SQLModel, table=True):
     organizer_role: str
     capacity: int
     board_size: int
+    preparation_minutes: int = 10
     status: str = "waiting"
     created_at: float
     request_id: str
@@ -54,6 +55,14 @@ class MatchRound(SQLModel, table=True):
     match_id: int = Field(primary_key=True, foreign_key="matches.id")
     next_at: float = Field(sa_type=Float)
     game: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
+class MatchFrame(SQLModel, table=True):
+    __tablename__ = "match_frames"
+
+    match_id: int = Field(primary_key=True, foreign_key="matches.id")
+    tick: int = Field(primary_key=True)
+    arena: dict = Field(sa_column=Column(JSON, nullable=False))
 
 
 class TrainingMap(SQLModel, table=True):

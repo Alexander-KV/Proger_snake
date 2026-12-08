@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { ArenaResults } from '../training/ArenaBoard'
 import MatchArena, { MatchScores } from './MatchArena'
 import MatchRoundArena from './MatchRoundArena'
@@ -7,31 +7,53 @@ import MatchGuide from './MatchGuide'
 import MatchLatency from './MatchLatency'
 import PreparationClock from './PreparationClock'
 import SnakeSkinMenu from './SnakeSkinMenu'
-import { MatchError, MatchSocket } from './socket'
+import { MatchError, MatchSocket, type MatchLobbyData } from './socket'
 import useMatchSubscription from './useMatchSubscription'
+import useMatchPlayback from './useMatchPlayback'
 import '../training/training.css'
 
 const AlgorithmWorkspace = lazy(() => import('../training/AlgorithmWorkspace'))
 
-export default function MatchLobby({
-  socket,
-  online,
-  matchId,
-  onBack,
-}: {
+type LobbyProps = {
   socket: MatchSocket
   online: boolean
   matchId: number
   onBack: () => void
-}) {
-  const { data, error, retry } = useMatchSubscription(socket, {
+}
+
+export default function MatchLobby({
+  renderHeader,
+  ...props
+}: LobbyProps & { renderHeader: (data?: MatchLobbyData) => ReactNode }) {
+  const subscription = useMatchSubscription(props.socket, {
     view: 'lobby',
-    match_id: matchId,
+    match_id: props.matchId,
   })
+  const { data } = subscription
+  return (
+    <>
+      {renderHeader(data && 'my_role' in data ? data : undefined)}
+      <MatchLobbyContent {...props} subscription={subscription} />
+    </>
+  )
+}
+
+function MatchLobbyContent({
+  socket,
+  online,
+  matchId,
+  onBack,
+  subscription: { data, error, retry },
+}: LobbyProps & { subscription: ReturnType<typeof useMatchSubscription> }) {
+  const playback = useMatchPlayback(
+    data && 'participants' in data ? data : undefined,
+  )
   const [guide, setGuide] = useState<'rules' | 'docs'>()
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
+  const earlyStartDialog = useRef<HTMLDialogElement>(null)
+  const earlyStartReturn = useRef<HTMLButtonElement>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
   const guideButton = useRef<'rules' | 'docs'>('rules')
   const rulesButton = useRef<HTMLButtonElement>(null)
@@ -45,7 +67,7 @@ export default function MatchLobby({
         guideButton.current === 'rules' ? rulesButton : docsButton
       ).current
       if (button) button.focus()
-      else document.getElementById('match-field-title')?.focus()
+      else document.getElementById('match-roster-title')?.focus()
     })
   }
 
@@ -55,7 +77,8 @@ export default function MatchLobby({
       | 'leave_match'
       | 'start_preparation'
       | 'start_match_early'
-      | 'cancel_preparation'
+      | 'pause_preparation'
+      | 'resume_preparation'
       | 'cancel_countdown'
       | 'select_skin',
     payload: object = {},
@@ -107,6 +130,11 @@ export default function MatchLobby({
   const isParticipant = data.my_role === 'participant'
   const finished = data.status === 'finished'
   const waiting = data.status === 'waiting'
+  const organizerPreparing = isOrganizer && data.status === 'preparing'
+  const paused = data.status === 'preparation_paused'
+  const setup = waiting || paused
+  const remaining = Math.ceil(data.preparation_remaining_seconds ?? 0)
+  const remainingTime = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
   const myColor = data.snake_colors[data.my_team_id]
   const tick = data.arena?.tick ?? data.game?.tick
   const latency = data.status === 'running' && tick !== undefined && (
@@ -118,49 +146,37 @@ export default function MatchLobby({
       runnerWaiting={data.runner_waiting}
     />
   )
-  return (
-    <div
-      className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}`}
+  const participantPreparing = isParticipant && data.status === 'preparing'
+  const roster = (
+    <section
+      className={
+        organizerPreparing
+          ? 'match-roster match-preparation-overview'
+          : 'match-roster'
+      }
+      aria-labelledby="match-roster-title"
     >
-      {data.preparation_ends_at !== null ? (
-        <PreparationClock
-          key={data.preparation_ends_at}
-          endsAt={data.preparation_ends_at}
-          serverTime={data.server_time}
-        />
-      ) : data.arena ? (
-        <MatchRoundArena data={data} arena={data.arena} status={latency} />
-      ) : (
-        <MatchArena data={data} status={latency} />
-      )}
-
-      {data.status === 'preparing' && isParticipant && myColor && (
-        <SnakeSkinMenu
-          color={myColor}
-          skin={data.snake_skins[data.my_team_id]}
-          disabled={busy || !online}
-          onSelect={(skin) => void act('select_skin', { skin })}
-        />
-      )}
-      {data.status === 'preparing' && isParticipant && (
-        <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
-          <AlgorithmWorkspace data={data} socket={socket} online={online} />
-        </Suspense>
-      )}
-
-      <section className="match-roster" aria-labelledby="match-roster-title">
+      <div
+        className={
+          setup || organizerPreparing || participantPreparing
+            ? 'match-setup-panel'
+            : undefined
+        }
+      >
         <div className="match-roster-heading">
-          <h2 id="match-roster-title">Команды</h2>
-          <span>
-            {data.participant_count} / {data.capacity}
-          </span>
+          <h2 id="match-roster-title" tabIndex={-1}>
+            {finished ? 'Результаты' : 'Команды'}
+          </h2>
+          {!finished && (
+            <span>
+              {data.participant_count} / {data.capacity}
+            </span>
+          )}
         </div>
-        <p className="match-muted">Организатор · {data.organizer.name}</p>
-        {data.arena ? (
+        {playback.arena ? (
           <>
             <ArenaResults
-              arena={data.arena}
-              versionNames={data.version_names}
+              arena={playback.arena}
               snakeColors={data.snake_colors}
             />
             {data.runner_waiting && (
@@ -204,7 +220,7 @@ export default function MatchLobby({
             organizerId={data.organizer.id}
           />
         ) : data.participants.length ? (
-          <ul className="match-team-list">
+          <ul className="match-team-list match-participant-list">
             {data.participants.map((team) => (
               <li key={team.id}>
                 <span>{team.name}</span>
@@ -217,71 +233,199 @@ export default function MatchLobby({
         ) : (
           <p className="match-empty-roster">Пока никто не присоединился.</p>
         )}
-        {waiting && (
-          <div className="match-resources">
-            <h3>Перед началом</h3>
+      </div>
+      {actionError && (
+        <p className="match-error" role="alert">
+          {actionError}
+        </p>
+      )}
+      {isOrganizer && !finished && (
+        <MatchControls
+          data={data}
+          disabled={busy || !online}
+          onStart={() => void act('start_preparation')}
+          onStartEarly={() => {
+            earlyStartDialog.current?.showModal()
+            earlyStartReturn.current?.focus()
+          }}
+          onPausePreparation={() => void act('pause_preparation')}
+          onResumePreparation={() => void act('resume_preparation')}
+          onCancelCountdown={() => void act('cancel_countdown')}
+          onCancelMatch={() => {
+            setActionError('')
+            dialog.current?.showModal()
+            returnButton.current?.focus()
+          }}
+        />
+      )}
+      {isParticipant && waiting && (
+        <button
+          className="match-button"
+          type="button"
+          disabled={busy || !online}
+          onClick={() => void act('leave_match')}
+        >
+          {busy ? 'Выходим…' : 'Покинуть матч'}
+        </button>
+      )}
+      {waiting && (
+        <section
+          className="match-resources match-setup-panel"
+          aria-labelledby="match-resources-title"
+        >
+          <h3 id="match-resources-title">Справка</h3>
+          <button
+            ref={rulesButton}
+            className="match-link"
+            onClick={() => {
+              guideButton.current = 'rules'
+              setGuide('rules')
+              requestAnimationFrame(() => guideHeading.current?.focus())
+            }}
+          >
+            Правила игры
+          </button>
+          <button
+            ref={docsButton}
+            className="match-link"
+            onClick={() => {
+              guideButton.current = 'docs'
+              setGuide('docs')
+              requestAnimationFrame(() => guideHeading.current?.focus())
+            }}
+          >
+            Документация
+          </button>
+        </section>
+      )}
+      {finished && (
+        <button className="match-button match-results-back" onClick={onBack}>
+          К матчам
+        </button>
+      )}
+    </section>
+  )
+  return (
+    <div
+      className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}${finished ? ' is-finished' : ''}${setup ? ' is-setup' : ''}`}
+    >
+      {setup ? (
+        <section
+          className="match-setup-panel match-setup-details"
+          aria-labelledby="match-setup-title"
+        >
+          <h2 id="match-setup-title">Настройки матча</h2>
+          <dl className="match-setting-summary">
+            <div>
+              <dt>Размер поля</dt>
+              <dd>
+                {data.board_size} × {data.board_size}
+              </dd>
+            </div>
+            <div>
+              <dt>Время на написание алгоритмов</dt>
+              <dd>{data.preparation_minutes} мин.</dd>
+            </div>
+          </dl>
+          {paused && (
+            <p role="status">Подготовка на паузе · осталось {remainingTime}</p>
+          )}
+        </section>
+      ) : data.preparation_ends_at !== null ? (
+        <PreparationClock
+          key={data.preparation_ends_at}
+          endsAt={data.preparation_ends_at}
+          serverTime={data.server_time}
+        />
+      ) : playback.arena ? (
+        <MatchRoundArena
+          data={data}
+          arena={playback.arena}
+          status={latency}
+          playback={playback}
+        />
+      ) : (
+        <MatchArena data={data} status={latency} />
+      )}
+
+      {participantPreparing ? (
+        <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
+          <AlgorithmWorkspace
+            data={data}
+            socket={socket}
+            online={online}
+            matchDetails={
+              <>
+                <section
+                  className="match-setup-panel"
+                  aria-labelledby="preparation-settings-title"
+                >
+                  <h2 id="preparation-settings-title">Параметры матча</h2>
+                  <dl className="match-setting-summary">
+                    <div>
+                      <dt>Размер поля</dt>
+                      <dd>
+                        {data.board_size} × {data.board_size}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Время на написание алгоритмов</dt>
+                      <dd>{data.preparation_minutes} мин.</dd>
+                    </div>
+                  </dl>
+                </section>
+                {roster}
+                {myColor && (
+                  <SnakeSkinMenu
+                    color={myColor}
+                    skin={data.snake_skins[data.my_team_id]}
+                    disabled={busy || !online}
+                    onSelect={(skin) => void act('select_skin', { skin })}
+                  />
+                )}
+              </>
+            }
+          />
+        </Suspense>
+      ) : (
+        roster
+      )}
+      {organizerPreparing && (
+        <dialog
+          ref={earlyStartDialog}
+          className="auth-dialog match-early-start-dialog"
+          aria-labelledby="early-start-title"
+          aria-describedby="early-start-warning"
+        >
+          <h2 id="early-start-title">Начать игру досрочно?</h2>
+          <p id="early-start-warning">
+            Подготовка завершится сразу. Команды без отправленного алгоритма
+            пропустят раунд. Если алгоритмы отправили меньше двух команд, матч
+            завершится без игры.
+          </p>
+          <div className="match-actions">
             <button
-              ref={rulesButton}
-              className="match-link"
+              type="button"
+              className="match-button"
+              disabled={busy || !online}
               onClick={() => {
-                guideButton.current = 'rules'
-                setGuide('rules')
-                requestAnimationFrame(() => guideHeading.current?.focus())
+                earlyStartDialog.current?.close()
+                void act('start_match_early')
               }}
             >
-              Правила игры
+              Начать игру досрочно
             </button>
             <button
-              ref={docsButton}
-              className="match-link"
-              onClick={() => {
-                guideButton.current = 'docs'
-                setGuide('docs')
-                requestAnimationFrame(() => guideHeading.current?.focus())
-              }}
+              type="button"
+              className="match-button is-primary"
+              ref={earlyStartReturn}
+              onClick={() => earlyStartDialog.current?.close()}
             >
-              Документация
+              Вернуться
             </button>
           </div>
-        )}
-        {actionError && (
-          <p className="match-error" role="alert">
-            {actionError}
-          </p>
-        )}
-        {isOrganizer && !finished && (
-          <MatchControls
-            data={data}
-            disabled={busy || !online}
-            onStart={(minutes) =>
-              void act('start_preparation', { preparation_minutes: minutes })
-            }
-            onStartEarly={() => void act('start_match_early')}
-            onCancelPreparation={() => void act('cancel_preparation')}
-            onCancelCountdown={() => void act('cancel_countdown')}
-            onCancelMatch={() => {
-              setActionError('')
-              dialog.current?.showModal()
-              returnButton.current?.focus()
-            }}
-          />
-        )}
-        {isParticipant && waiting && (
-          <button
-            className="match-button"
-            type="button"
-            disabled={busy || !online}
-            onClick={() => void act('leave_match')}
-          >
-            {busy ? 'Выходим…' : 'Покинуть матч'}
-          </button>
-        )}
-        {finished && (
-          <button className="match-button" onClick={onBack}>
-            К матчам
-          </button>
-        )}
-      </section>
+        </dialog>
+      )}
       {isOrganizer && !finished && (
         <dialog
           ref={dialog}

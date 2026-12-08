@@ -4,8 +4,19 @@ import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
 import MatchLobby from './MatchLobby'
 import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
-import { MatchSocket, type Connection } from './socket'
+import {
+  MatchSocket,
+  type Connection,
+  type MatchLobbyData,
+  type MatchRole,
+} from './socket'
 import './matches.css'
+
+const matchRoles: Record<MatchRole, string> = {
+  spectator: 'Наблюдатель',
+  participant: 'Участник',
+  organizer: 'Организатор',
+}
 
 export default function MatchScreen({
   route,
@@ -41,30 +52,46 @@ export default function MatchScreen({
   function navigate(target: MatchRoute) {
     if (getMatchRoute() === route) openMatchRoute(target)
   }
+  function renderHeader(match?: MatchLobbyData) {
+    return (
+      <>
+        <header className="match-header">
+          <h1 ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
+          {match && (
+            <div className="match-header-details">
+              <p className="match-role">{matchRoles[match.my_role]}</p>
+              <p className="match-muted">
+                Организатор матча · {match.organizer.name}
+              </p>
+            </div>
+          )}
+        </header>
+        {connection !== 'online' && (
+          <div className="match-connection">
+            <p role="status">
+              {connection === 'offline'
+                ? 'Связь прервана. Восстанавливаем подключение…'
+                : 'Подключаемся к серверу…'}
+            </p>
+            {connection === 'offline' && (
+              <button className="match-link" onClick={() => socket.reconnect()}>
+                Повторить подключение
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
+
   return (
     <main className="match-screen" id="main">
       <button className="match-link match-back" onClick={previous}>
         {typeof route === 'number' ? '← К матчам' : '← Главное меню'}
       </button>
-      <header className="match-header">
-        <h1 ref={heading} tabIndex={-1}>
-          {title}
-        </h1>
-      </header>
-      {connection !== 'online' && (
-        <div className="match-connection">
-          <p role="status">
-            {connection === 'offline'
-              ? 'Связь прервана. Восстанавливаем подключение…'
-              : 'Подключаемся к серверу…'}
-          </p>
-          {connection === 'offline' && (
-            <button className="match-link" onClick={() => socket.reconnect()}>
-              Повторить подключение
-            </button>
-          )}
-        </div>
-      )}
+      {typeof route !== 'number' && renderHeader()}
       {route === 'new' && role !== 'organizer' ? (
         <p>Создавать матчи могут только организаторы.</p>
       ) : route === 'new' ? (
@@ -88,6 +115,7 @@ export default function MatchScreen({
           socket={socket}
           online={online}
           matchId={route}
+          renderHeader={renderHeader}
           onBack={() => navigate('list')}
         />
       )}
