@@ -459,3 +459,36 @@
 .snake-skin-preview .arena-head {
   position: relative;
 }
+
+.training-toolbar {
+  align-items: center;
+  padding-block: 0.75rem;
+  border-block: 1px solid #d7d2d4;
+}
+
+.training-map-warning {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--color-accent);
+  background: #f8f4f5;
+}
+
+.training-settings-panel {
+  padding: 0.75rem 1rem;
+  border: 1px solid #d7d2d4;
+}
+
+.training-settings-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.training-settings-panel h4 {
+  margin-top: 1rem;
+  font-weight: 700;
+}
+
+.training-settings-panel .match-actions {
+  margin-top: 0.65rem;
+}

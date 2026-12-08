@@ -58,6 +58,9 @@ export default function TrainingScreen({
   const [mapId, setMapId] = useState('')
   const [name, setName] = useState('')
   const [run, setRun] = useState<Run>()
+  const [frames, setFrames] = useState<Map<number, Run>>(() => new Map())
+  const [reviewTick, setReviewTick] = useState<number>()
+  const [stepMode, setStepMode] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [pausing, setPausing] = useState(false)
   const stream = useRef<WebSocket>(null)
@@ -115,6 +118,11 @@ export default function TrainingScreen({
     }
   }, [])
 
+  const receiveFrame = useCallback((frame: Run) => {
+    setRun(frame)
+    setFrames((previous) => new Map(previous).set(frame.arena.tick, frame))
+  }, [])
+
   const step = useCallback(
     (snapshot: Run) =>
       perform(async () => {
@@ -132,15 +140,16 @@ export default function TrainingScreen({
           const recovered = await trainingRequest<Run>(path).catch(
             () => undefined,
           )
-          if (current.current === snapshot.id && recovered) setRun(recovered)
+          if (current.current === snapshot.id && recovered)
+            receiveFrame(recovered)
           throw failure
         }
         if (current.current === snapshot.id) {
-          setRun(next)
+          receiveFrame(next)
           if (next.arena.finished) setPlaying(false)
         }
       }),
-    [perform],
+    [perform, receiveFrame],
   )
 
   const runId = run?.id
@@ -160,11 +169,12 @@ export default function TrainingScreen({
       const message = JSON.parse(data) as
         Run | { type: 'paused' } | { type: 'error'; message: string }
       if ('arena' in message) {
-        setRun(message)
+        receiveFrame(message)
         completed = message.arena.finished
         if (!completed) return
       } else {
         completed = true
+        if (message.type === 'paused') setStepMode(true)
         if (message.type === 'error') setError(message.message)
       }
       setPlaying(false)
@@ -179,7 +189,7 @@ export default function TrainingScreen({
       void perform(async () => {
         const recovered = await trainingRequest<Run>(path)
         if (current.current === runId) {
-          setRun(recovered)
+          receiveFrame(recovered)
           setError('Связь с тренировкой прервалась.')
         }
       })
@@ -190,7 +200,7 @@ export default function TrainingScreen({
       stream.current = null
       socket.close()
     }
-  }, [playing, runId, perform])
+  }, [playing, runId, perform, receiveFrame])
 
   function controlStream(
     command: { type: 'pause' } | { type: 'speed'; duration_ms: number },
@@ -291,6 +301,9 @@ export default function TrainingScreen({
       }
       current.current = next.id
       setRun(next)
+      setFrames(new Map([[next.arena.tick, next]]))
+      setReviewTick(undefined)
+      setStepMode(false)
       setPlaying(true)
     })
   }
@@ -302,12 +315,42 @@ export default function TrainingScreen({
     if (!id) return
     current.current = undefined
     setRun(undefined)
+    setFrames(new Map())
+    setReviewTick(undefined)
+    setStepMode(false)
     void deleteRun(id).catch((failure) => {
       if (active.current) setError(describe(failure))
     })
   }
 
-  const arena = run?.arena ?? map?.arena
+  const viewedRun =
+    reviewTick === undefined ? run : (frames.get(reviewTick) ?? run)
+  const arena = viewedRun?.arena ?? map?.arena
+  const previousTick = (arena?.tick ?? 0) - 1
+  const nextTick = (arena?.tick ?? 0) + 1
+  const canStepForward =
+    reviewTick === undefined
+      ? !!run && !run.arena.finished
+      : frames.has(nextTick)
+
+  function stepForward() {
+    if (!run) return
+    if (reviewTick === undefined) {
+      void step(run)
+    } else {
+      setReviewTick(nextTick === run.arena.tick ? undefined : nextTick)
+    }
+  }
+
+  function resume() {
+    setReviewTick(undefined)
+    setStepMode(false)
+    if (!run?.arena.finished) {
+      setError('')
+      setPlaying(true)
+    }
+  }
+
   const trainingColors = snakeColor
     ? Object.fromEntries(
         [
@@ -317,41 +360,33 @@ export default function TrainingScreen({
       )
     : undefined
   const trainingSkins = snakeSkin === undefined ? undefined : { 1: snakeSkin }
-  const status = run?.arena.finished
-    ? 'Матч завершён'
-    : playing
-      ? pausing
-        ? 'Ставится на паузу…'
-        : 'Идёт тестовый матч'
-      : run
-        ? busy
-          ? 'Завершается такт…'
-          : 'Пауза'
-        : 'Подготовка поля'
+  const status =
+    reviewTick !== undefined
+      ? 'Просмотр записи'
+      : run?.arena.finished
+        ? 'Матч завершён'
+        : playing
+          ? pausing
+            ? 'Ставится на паузу…'
+            : 'Идёт тестовый матч'
+          : run
+            ? busy
+              ? 'Завершается такт…'
+              : 'Пауза'
+            : undefined
 
   return (
     <section className="algorithm-training" aria-labelledby="training-title">
       <div className="training-heading">
         <h3 id="training-title">Тестовый матч</h3>
-        <span role="status">{status}</span>
+        {status && <span role="status">{status}</span>}
       </div>
-      {arena && (
-        <ArenaBoard
-          key={run?.id ?? 'preview'}
-          arena={arena}
-          motionDuration={run ? stepDuration : 0}
-          snakeColors={trainingColors}
-          snakeSkins={trainingSkins}
-        />
-      )}
-      {run && (
-        <ArenaResults arena={run.arena} snakeColors={trainingColors} training />
-      )}
-      {run?.error && (
+      {viewedRun?.error && (
         <p className="match-error" role="alert">
-          Решение на такте {run.error.tick}
-          {run.error.line ? ` · строка ${run.error.line}` : ''} ·{' '}
-          {run.error.message}
+          Решение на такте {viewedRun.error.tick}
+          {viewedRun.error.line
+            ? ` · строка ${viewedRun.error.line}`
+            : ''} · {viewedRun.error.message}
         </p>
       )}
       {error && (
@@ -364,44 +399,71 @@ export default function TrainingScreen({
           {notice}
         </p>
       )}
-      <div className="match-actions">
+      {!run && changed && (
+        <p
+          id="training-map-warning"
+          className="training-map-warning"
+          role="status"
+        >
+          <strong>Настройки карты ещё не применены.</strong>
+          Сгенерируйте или очистите карту в разделе «Карта и соперники», чтобы
+          запустить тест.
+        </p>
+      )}
+      <div className="match-actions training-toolbar">
         {run ? (
           <>
-            {!run.arena.finished && (
+            {playing ? (
+              <button
+                className="match-button"
+                disabled={pausing}
+                onClick={pause}
+              >
+                Пауза
+              </button>
+            ) : (
               <>
-                {playing ? (
-                  <button
-                    className="match-button"
-                    disabled={pausing}
-                    onClick={pause}
+                {stepMode && (
+                  <div
+                    className="match-actions"
+                    role="group"
+                    aria-label="Шаги тестового матча"
                   >
-                    Пауза
-                  </button>
-                ) : (
+                    <button
+                      className="match-button"
+                      disabled={busy || !frames.has(previousTick)}
+                      onClick={() => setReviewTick(previousTick)}
+                    >
+                      Назад
+                    </button>
+                    <button
+                      className="match-button"
+                      disabled={busy || !canStepForward}
+                      onClick={stepForward}
+                    >
+                      Вперёд
+                    </button>
+                  </div>
+                )}
+                {(!run.arena.finished || reviewTick !== undefined) && (
                   <button
                     className="match-button is-primary"
                     disabled={busy}
-                    onClick={() => {
-                      setError('')
-                      setPlaying(true)
-                    }}
+                    onClick={resume}
                   >
-                    Продолжить
+                    {run.arena.finished
+                      ? 'К итогу'
+                      : reviewTick !== undefined
+                        ? 'Продолжить с последнего такта'
+                        : 'Продолжить'}
                   </button>
                 )}
-                <button
-                  className="match-button"
-                  disabled={busy || playing}
-                  onClick={() => void step(run)}
-                >
-                  Один такт
-                </button>
               </>
             )}
             <button className="match-button" disabled={busy} onClick={start}>
               Перезапустить на этой карте
             </button>
-            <button className="match-link" onClick={stop}>
+            <button className="match-button" onClick={stop}>
               {run.arena.finished ? 'К настройкам' : 'Завершить тест'}
             </button>
           </>
@@ -409,6 +471,7 @@ export default function TrainingScreen({
           <button
             className="match-button is-primary"
             disabled={!map || busy || changed || !source.trim()}
+            aria-describedby={changed ? 'training-map-warning' : undefined}
             onClick={start}
           >
             Запустить тест
@@ -428,11 +491,28 @@ export default function TrainingScreen({
           </select>
         </label>
       </div>
+      {arena && (
+        <ArenaBoard
+          key={run?.id ?? 'preview'}
+          arena={arena}
+          motionDuration={run ? stepDuration : 0}
+          snakeColors={trainingColors}
+          snakeSkins={trainingSkins}
+        />
+      )}
+      {viewedRun && (
+        <ArenaResults
+          arena={viewedRun.arena}
+          snakeColors={trainingColors}
+          training
+        />
+      )}
       {!run && (
-        <details open className="algorithm-help">
+        <details className="training-settings-panel">
           <summary>Карта и соперники</summary>
           <fieldset disabled={busy}>
-            <legend className="sr-only">Настройки карты</legend>
+            <legend className="sr-only">Карта и соперники</legend>
+            <h4>Параметры поля</h4>
             <div className="training-settings">
               {settings.map(({ key, label, min, max }) => (
                 <label key={key}>
@@ -454,18 +534,15 @@ export default function TrainingScreen({
               ))}
             </div>
             <p className="match-muted">Укажите 0, чтобы отключить объект.</p>
-            {changed && (
-              <p className="match-muted">
-                Сгенерируйте или очистите карту, чтобы применить настройки.
-              </p>
-            )}
             <div className="match-actions">
               <button
                 className="match-button"
                 disabled={!valid}
                 onClick={() => prepare('generate')}
               >
-                Сгенерировать
+                {map && !changed
+                  ? 'Перегенерировать карту'
+                  : 'Сгенерировать карту'}
               </button>
               <button
                 className="match-button"
@@ -474,14 +551,8 @@ export default function TrainingScreen({
               >
                 Очистить поле
               </button>
-              <button
-                className="match-button"
-                disabled={!map || !valid}
-                onClick={() => prepare('generate')}
-              >
-                Перегенерировать
-              </button>
             </div>
+            <h4>Соперники</h4>
             <div className="training-settings">
               {selectedBots.map((bot, index) => (
                 <label key={index}>
@@ -505,6 +576,14 @@ export default function TrainingScreen({
                 </label>
               ))}
             </div>
+          </fieldset>
+        </details>
+      )}
+      {!run && (
+        <details className="training-settings-panel">
+          <summary>Сохранённые карты</summary>
+          <fieldset disabled={busy}>
+            <legend className="sr-only">Сохранение и загрузка карты</legend>
             <div className="training-map-actions">
               <label>
                 Название карты
