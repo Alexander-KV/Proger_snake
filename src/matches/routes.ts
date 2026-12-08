@@ -14,11 +14,21 @@ export function watchMatchRoute(listener: () => void) {
 }
 
 export function openMatchRoute(route: MatchRoute | null) {
-  const hash =
-    route === null
-      ? '#main'
-      : route === 'list'
-        ? '#/matches'
-        : '#/matches/' + route
-  window.location.hash = hash
+  if (route === null) {
+    if (!window.location.hash) return
+    const oldURL = window.location.href
+    window.history.pushState(
+      null,
+      '',
+      window.location.pathname + window.location.search,
+    )
+    window.dispatchEvent(
+      new HashChangeEvent('hashchange', {
+        oldURL,
+        newURL: window.location.href,
+      }),
+    )
+    return
+  }
+  window.location.hash = route === 'list' ? '#/matches' : '#/matches/' + route
 }

@@ -168,8 +168,15 @@ function App() {
       <header className="site-header flex items-center justify-between">
         <a
           className="brand flex items-center gap-3"
-          href="#main"
+          href={window.location.pathname + window.location.search}
           onClick={(event) => {
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return
             event.preventDefault()
             returnToMenu()
             window.scrollTo(0, 0)
