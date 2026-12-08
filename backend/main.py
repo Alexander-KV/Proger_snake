@@ -11,13 +11,14 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, field_validator
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
-from backend.models import AuthSession, Team
+from backend.models import AccountRole, AuthSession, Team
 from backend.training.api import make_router
 from backend.training.executor import Executor
 
@@ -29,11 +30,12 @@ class Login(BaseModel):
 
 class Registration(Login):
     name: str
+    role: AccountRole
 
     @field_validator("username")
     @classmethod
     def valid_username(cls, value):
-        if not re.fullmatch(r"[A-Za-z0-9_]{1,15}", value):
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,30}", value):
             raise ValueError("Некорректный username")
         return value
 
@@ -41,9 +43,9 @@ class Registration(Login):
     @classmethod
     def valid_name(cls, value):
         value = value.strip()
-        if not re.fullmatch(r"[A-Za-zА-Яа-яЁё0-9_ ]{1,15}", value):
+        if not re.fullmatch(r"[A-Za-zА-Яа-яЁё0-9_ ]{1,50}", value):
             raise ValueError(
-                "Название должно содержать до 15 русских или английских букв, цифр, пробелов и знаков подчёркивания"
+                "Название должно содержать до 50 русских или английских букв, цифр, пробелов и знаков подчёркивания"
             )
         return value
 
@@ -69,6 +71,17 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     async def lifespan(_app):
         db_path.parent.mkdir(parents=True, exist_ok=True)
         SQLModel.metadata.create_all(engine)
+        with engine.begin() as connection:
+            connection.execute(text("BEGIN IMMEDIATE"))
+            if not any(
+                column["name"] == "role"
+                for column in inspect(connection).get_columns("teams")
+            ):
+                connection.execute(
+                    text(
+                        "ALTER TABLE teams ADD COLUMN role VARCHAR NOT NULL DEFAULT 'participant'"
+                    )
+                )
         await matches.resume_rounds()
         try:
             yield
@@ -133,6 +146,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 username=data.username,
                 name=data.name,
                 password_hash=hasher.hash(data.password),
+                role=data.role,
             )
             db.add(team)
             try:
@@ -143,7 +157,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             assert team.id is not None
             set_session(db, team.id, response)
             db.commit()
-        return {"username": data.username, "name": data.name}
+        return {"username": data.username, "name": data.name, "role": data.role}
 
     @app.post("/api/auth/login")
     def login(data: Login, response: Response):
@@ -158,7 +172,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             assert team.id is not None
             set_session(db, team.id, response)
             db.commit()
-            return {"username": team.username, "name": team.name}
+            return {"username": team.username, "name": team.name, "role": team.role}
 
     @app.get("/api/auth/me")
     def me(request: Request):
@@ -168,7 +182,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if identity is None:
                 raise HTTPException(401, "Требуется вход")
             team, _ = identity
-            return {"username": team.username, "name": team.name}
+            return {"username": team.username, "name": team.name, "role": team.role}
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response, background: BackgroundTasks):

@@ -103,7 +103,8 @@ export default function MatchLobby({
       </div>
     )
 
-  const isOrganizer = data.my_role !== 'participant'
+  const isOrganizer = data.my_role === 'organizer'
+  const isParticipant = data.my_role === 'participant'
   const finished = data.status === 'finished'
   const waiting = data.status === 'waiting'
   const myColor = data.snake_colors[data.my_team_id]
@@ -133,7 +134,7 @@ export default function MatchLobby({
         <MatchArena data={data} status={latency} />
       )}
 
-      {data.status === 'preparing' && myColor && (
+      {data.status === 'preparing' && isParticipant && myColor && (
         <SnakeSkinMenu
           color={myColor}
           skin={data.snake_skins[data.my_team_id]}
@@ -141,7 +142,7 @@ export default function MatchLobby({
           onSelect={(skin) => void act('select_skin', { skin })}
         />
       )}
-      {data.status === 'preparing' && data.my_role !== 'organizer_observer' && (
+      {data.status === 'preparing' && isParticipant && (
         <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
           <AlgorithmWorkspace data={data} socket={socket} online={online} />
         </Suspense>
@@ -265,7 +266,7 @@ export default function MatchLobby({
             }}
           />
         )}
-        {!isOrganizer && waiting && (
+        {isParticipant && waiting && (
           <button
             className="match-button"
             type="button"

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
-type Team = { username: string; name: string }
+export type AccountRole = 'participant' | 'organizer'
+export type Team = { username: string; name: string; role: AccountRole }
+
+const roles = [
+  { value: 'participant', label: 'Участник' },
+  { value: 'organizer', label: 'Организатор' },
+] as const
 type Props = {
   mode: 'login' | 'register' | 'required'
   onClose: () => void
@@ -14,6 +20,7 @@ export default function AuthDialog({
   onMode,
   onSuccess,
 }: Props) {
+  const [role, setRole] = useState<AccountRole>()
   const [username, setUsername] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -25,15 +32,16 @@ export default function AuthDialog({
     dialog.current?.showModal()
   }, [])
   const errors = {
+    role: role ? '' : 'Выберите роль.',
     username: !username
       ? 'Введите username.'
-      : !/^[A-Za-z0-9_]{1,15}$/.test(username)
-        ? 'До 15 английских букв, цифр или знаков подчёркивания, без пробелов.'
+      : !/^[A-Za-z0-9_]{1,30}$/.test(username)
+        ? 'До 30 английских букв, цифр или знаков подчёркивания, без пробелов.'
         : '',
     name: !name.trim()
       ? 'Введите название.'
-      : !/^[A-Za-zА-Яа-яЁё0-9_ ]{1,15}$/.test(name.trim())
-        ? 'До 15 русских или английских букв, цифр, пробелов и знаков подчёркивания.'
+      : !/^[A-Za-zА-Яа-яЁё0-9_ ]{1,50}$/.test(name.trim())
+        ? 'До 50 русских или английских букв, цифр, пробелов и знаков подчёркивания.'
         : '',
     password: !password
       ? 'Введите пароль.'
@@ -46,7 +54,7 @@ export default function AuthDialog({
     event.preventDefault()
     const fields =
       mode === 'register'
-        ? (['username', 'name', 'password'] as const)
+        ? (['role', 'username', 'name', 'password'] as const)
         : (['username', 'password'] as const)
     setTouched(Object.fromEntries(fields.map((field) => [field, true])))
     const first = fields.find((field) => errors[field])
@@ -60,7 +68,11 @@ export default function AuthDialog({
       const response = await fetch(`/api/auth/${mode}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, name: name.trim(), password }),
+        body: JSON.stringify(
+          mode === 'register'
+            ? { username, name: name.trim(), password, role }
+            : { username, password },
+        ),
       })
       if (!response.ok) {
         if (response.status === 409) {
@@ -82,7 +94,7 @@ export default function AuthDialog({
   }
 
   function field(
-    id: keyof typeof errors,
+    id: Exclude<keyof typeof errors, 'role'>,
     label: string,
     value: string,
     change: (value: string) => void,
@@ -165,7 +177,7 @@ export default function AuthDialog({
       {mode === 'required' ? (
         <>
           <p>
-            Чтобы открыть этот раздел, зарегистрируйтесь или войдите в команду.
+            Чтобы открыть этот раздел, зарегистрируйтесь или войдите в аккаунт.
           </p>
           <div className="auth-actions">
             <button className="auth-primary" onClick={() => onMode('register')}>
@@ -176,20 +188,52 @@ export default function AuthDialog({
         </>
       ) : (
         <form onSubmit={submit} noValidate>
+          {mode === 'register' && (
+            <fieldset
+              className="auth-role"
+              aria-describedby={
+                touched.role && errors.role ? 'hint-role' : undefined
+              }
+            >
+              <legend>Зарегистрироваться как:</legend>
+              <div className="auth-role-options">
+                {roles.map(({ value, label }, index) => (
+                  <label key={value}>
+                    <input
+                      id={index === 0 ? 'auth-role' : undefined}
+                      name="account-role"
+                      type="radio"
+                      value={value}
+                      required
+                      checked={role === value}
+                      onChange={() => setRole(value)}
+                      aria-invalid={Boolean(touched.role && errors.role)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              {touched.role && errors.role && (
+                <small className="field-error" id="hint-role">
+                  {errors.role}
+                </small>
+              )}
+            </fieldset>
+          )}
           {field(
             'username',
-            'Username команды',
+            'Username',
             username,
             setUsername,
-            'Уникальное имя для входа: до 15 английских букв, цифр и _.',
+            'Уникальное имя для входа: до 30 английских букв, цифр и _.',
           )}
           {mode === 'register' &&
             field(
               'name',
-              'Название команды',
+              role === 'organizer' ? 'Имя организатора' : 'Название команды',
               name,
               setName,
-              'Отображается другим: до 15 русских или английских букв, цифр, пробелов и _.',
+              'Отображается другим: до 50 русских или английских букв, цифр, пробелов и _.',
             )}
           {field(
             'password',
@@ -214,11 +258,16 @@ export default function AuthDialog({
           <button
             className="auth-switch"
             type="button"
-            onClick={() => onMode(mode === 'login' ? 'register' : 'login')}
+            onClick={() => {
+              setRole(undefined)
+              setTouched({})
+              setError('')
+              onMode(mode === 'login' ? 'register' : 'login')
+            }}
           >
             {mode === 'login'
-              ? 'Нет команды? Зарегистрироваться'
-              : 'Уже есть команда? Войти'}
+              ? 'Нет аккаунта? Зарегистрироваться'
+              : 'Уже есть аккаунт? Войти'}
           </button>
         </form>
       )}

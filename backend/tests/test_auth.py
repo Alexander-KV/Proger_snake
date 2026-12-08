@@ -1,4 +1,6 @@
+import pytest
 from fastapi.testclient import TestClient
+
 from backend.main import create_app
 
 
@@ -13,7 +15,12 @@ def test_registration_session_and_logout(tmp_path):
     with TestClient(create_app(tmp_path / "test.db")) as client:
         response = client.post(
             "/api/auth/register",
-            json={"username": "Snake_1", "name": "123", "password": "1234"},
+            json={
+                "username": "Snake_1",
+                "name": "123",
+                "password": "1234",
+                "role": "participant",
+            },
         )
         assert response.status_code == 201
         assert client.get("/api/auth/me").json()["name"] == "123"
@@ -32,28 +39,48 @@ def test_validation_and_unique_username(tmp_path):
         assert (
             client.post(
                 "/api/auth/register",
-                json={"username": "bad name", "name": "123", "password": "1234"},
+                json={
+                    "username": "bad name",
+                    "name": "123",
+                    "password": "1234",
+                    "role": "participant",
+                },
             ).status_code
             == 422
         )
         assert (
             client.post(
                 "/api/auth/register",
-                json={"username": "snake", "name": "bad-name", "password": "1234"},
+                json={
+                    "username": "snake",
+                    "name": "bad-name",
+                    "password": "1234",
+                    "role": "participant",
+                },
             ).status_code
             == 422
         )
         assert (
             client.post(
                 "/api/auth/register",
-                json={"username": "snake", "name": "123", "password": "1234"},
+                json={
+                    "username": "snake",
+                    "name": "123",
+                    "password": "1234",
+                    "role": "participant",
+                },
             ).status_code
             == 201
         )
         assert (
             client.post(
                 "/api/auth/register",
-                json={"username": "SNAKE", "name": "456", "password": "1234"},
+                json={
+                    "username": "SNAKE",
+                    "name": "456",
+                    "password": "1234",
+                    "role": "participant",
+                },
             ).status_code
             == 409
         )
@@ -65,21 +92,49 @@ def test_validation_and_unique_username(tmp_path):
         )
 
 
-def test_team_name_allowed_characters_and_length(tmp_path):
+def test_username_length(tmp_path):
+    with TestClient(create_app(tmp_path / "test.db")) as client:
+        data = {"name": "Команда", "password": "1234", "role": "participant"}
+        assert (
+            client.post(
+                "/api/auth/register", json=data | {"username": "A" * 30}
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/auth/register", json=data | {"username": "A" * 31}
+            ).status_code
+            == 422
+        )
+
+
+@pytest.mark.parametrize("role", ["participant", "organizer"])
+def test_display_name_allowed_characters_and_length(tmp_path, role):
     with TestClient(create_app(tmp_path / "test.db")) as client:
         for index, name in enumerate(
-            ["Змейка_Ёж123", "ABC_123", "123456789012345", "команда 1", "A  B"]
+            ["Змейка_Ёж123", "ABC_123", "Я" * 50, "команда 1", "A  B"]
         ):
             response = client.post(
                 "/api/auth/register",
-                json={"username": f"team{index}", "name": name, "password": "1234"},
+                json={
+                    "username": f"team{index}",
+                    "name": name,
+                    "password": "1234",
+                    "role": role,
+                },
             )
             assert response.status_code == 201
             assert response.json()["name"] == name
-        for name in ["", "   ", "team-1", "é", "1234567890123456", "a\tb"]:
+        for name in ["", "   ", "team-1", "é", "Я" * 51, "a\tb"]:
             response = client.post(
                 "/api/auth/register",
-                json={"username": "invalid", "name": name, "password": "1234"},
+                json={
+                    "username": "invalid",
+                    "name": name,
+                    "password": "1234",
+                    "role": role,
+                },
             )
             assert response.status_code == 422
 
@@ -88,7 +143,12 @@ def test_origin_guard_accepts_same_origin_and_rejects_other_origins(tmp_path):
     with TestClient(
         create_app(tmp_path / "test.db"), base_url="http://localhost:5173"
     ) as client:
-        data = {"username": "team", "name": "Команда", "password": "1234"}
+        data = {
+            "username": "team",
+            "name": "Команда",
+            "password": "1234",
+            "role": "participant",
+        }
         assert (
             client.post(
                 "/api/auth/register",
@@ -134,6 +194,7 @@ def test_existing_database_and_session_remain_usable(tmp_path):
         assert client.get("/api/auth/me").json() == {
             "username": "OldTeam",
             "name": "123",
+            "role": "participant",
         }
         assert (
             client.post(
@@ -144,7 +205,12 @@ def test_existing_database_and_session_remain_usable(tmp_path):
         assert (
             client.post(
                 "/api/auth/register",
-                json={"username": "OLDTEAM", "name": "456", "password": "1234"},
+                json={
+                    "username": "OLDTEAM",
+                    "name": "456",
+                    "password": "1234",
+                    "role": "participant",
+                },
             ).status_code
             == 409
         )

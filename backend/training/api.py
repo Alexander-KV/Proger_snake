@@ -102,13 +102,15 @@ def make_router(engine, executor):
             identity = find_session(db, session_key(token))
             if identity is not None:
                 team, session = identity
-                return team.id, session.expires
+                return team.id, session.expires, team.role
         return None
 
     def owner(request: Request) -> int:
         identity = identify(request.cookies.get("session", ""))
         if identity is None:
             raise HTTPException(401, "Требуется вход.")
+        if identity[2] != "participant":
+            raise HTTPException(403, "Тренировка доступна только участникам.")
         return identity[0]
 
     TeamId = Annotated[int, Depends(owner)]
@@ -259,7 +261,9 @@ def make_router(engine, executor):
         try:
             if identity is None:
                 raise HTTPException(401)
-            team_id, expires = identity
+            team_id, expires, role = identity
+            if role != "participant":
+                raise HTTPException(403)
             run = load_run(team_id, run_id)
             if run_id in playing or run.lock.locked():
                 raise HTTPException(409)

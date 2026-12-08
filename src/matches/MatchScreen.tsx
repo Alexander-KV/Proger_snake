@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { AccountRole } from '../AuthDialog'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
 import MatchLobby from './MatchLobby'
@@ -8,10 +9,12 @@ import './matches.css'
 
 export default function MatchScreen({
   route,
+  role,
   onExpired,
   onMenu,
 }: {
   route: MatchRoute
+  role: AccountRole
   onExpired: () => void
   onMenu: () => void
 }) {
@@ -62,7 +65,9 @@ export default function MatchScreen({
           )}
         </div>
       )}
-      {route === 'new' ? (
+      {route === 'new' && role !== 'organizer' ? (
+        <p>Создавать матчи могут только организаторы.</p>
+      ) : route === 'new' ? (
         <CreateMatch
           socket={socket}
           online={online}
@@ -71,6 +76,7 @@ export default function MatchScreen({
         />
       ) : route === 'list' ? (
         <MatchList
+          role={role}
           socket={socket}
           online={online}
           onOpen={navigate}

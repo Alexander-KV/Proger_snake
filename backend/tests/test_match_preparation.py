@@ -20,13 +20,14 @@ def test_preparation_cutoff_versions_and_results_access(
     monkeypatch.setattr("backend.matches.time", lambda: now)
 
     with Session(engine) as db:
-        for id in range(1, 4):
+        for id in range(1, 6):
             db.add(
                 Team(
                     id=id,
                     username=str(id),
                     name=f"Команда {id}",
                     password_hash="fixture",
+                    role="organizer" if id == 1 else "participant",
                 )
             )
         db.commit()
@@ -36,39 +37,37 @@ def test_preparation_cutoff_versions_and_results_access(
         with Session(engine) as db:
             return mutate(db, id, action, data, key)
 
-    match, _, _ = act(
-        1, "create_match", organizer_role="organizer_player", board_size=16, capacity=3
-    )
+    match, _, _ = act(1, "create_match", board_size=16, capacity=3)
     target = {"match_id": match}
-    for id in (2, 3):
+    for id in (2, 3, 4):
         act(id, "join_match", **target)
 
     _, _, deadline = act(1, "start_preparation", **target, preparation_minutes=2)
     assert deadline == now + 120
     key = uuid4().hex
-    assert act(1, "submit_version", **target, source="selected", key=key)[1]
-    assert not act(1, "submit_version", **target, source="selected", key=key)[1]
-    act(1, "submit_version", **target, source="newer")
+    assert act(2, "submit_version", **target, source="selected", key=key)[1]
+    assert not act(2, "submit_version", **target, source="selected", key=key)[1]
+    act(2, "submit_version", **target, source="newer")
     if with_second_submission:
-        act(2, "submit_version", **target, source="default")
+        act(3, "submit_version", **target, source="default")
     with Session(engine) as db:
         view = Subscription(view="lobby", **target)
-        mine = snapshot(db, 1, view)
-        other = snapshot(db, 2, view)
+        mine = snapshot(db, 2, view)
+        other = snapshot(db, 3, view)
         assert [v["name"] for v in mine["versions"]] == ["Версия #1", "Версия #2"]
         assert not any(v["source"] == "selected" for v in other["versions"])
         selected = mine["versions"][0]["id"]
-    act(1, "select_version", **target, version_id=selected)
-    act(1, "rename_version", **target, version_id=selected, name="Финал")
+    act(2, "select_version", **target, version_id=selected)
+    act(2, "rename_version", **target, version_id=selected, name="Финал")
     assert len(set(mine["snake_colors"].values())) == 3
-    act(1, "select_skin", **target, skin=1)
     act(2, "select_skin", **target, skin=1)
+    act(3, "select_skin", **target, skin=1)
     with Session(engine) as db:
-        assert snapshot(db, 3, view)["snake_skins"] == {"1": 1, "2": 1}
-    act(1, "select_skin", **target, skin=None)
+        assert snapshot(db, 4, view)["snake_skins"] == {"2": 1, "3": 1}
+    act(2, "select_skin", **target, skin=None)
     with Session(engine) as db:
-        assert snapshot(db, 1, view)["snake_skins"] == {"2": 1}
-    act(1, "select_skin", **target, skin=2)
+        assert snapshot(db, 2, view)["snake_skins"] == {"3": 1}
+    act(2, "select_skin", **target, skin=2)
     if early_start:
         with pytest.raises(MatchError, match="только организатору"):
             act(2, "start_match_early", **target)
@@ -76,16 +75,17 @@ def test_preparation_cutoff_versions_and_results_access(
     else:
         now = deadline
     with pytest.raises(MatchError, match="Подготовка завершена"):
-        act(1, "submit_version", **target, source="late")
+        act(2, "submit_version", **target, source="late")
     with pytest.raises(MatchError, match="во время подготовки"):
-        act(1, "select_skin", **target, skin=3)
+        act(2, "select_skin", **target, skin=3)
     with Session(engine) as db:
         assert advance_round(db, match)[1:] == (True, True)
-        result = snapshot(db, 3, view)
-        assert result["skipped"][-1]["id"] == 3
+        result = snapshot(db, 4, view)
+        assert snapshot(db, 5, view)["my_role"] == "spectator"
+        assert result["skipped"][-1]["id"] == 4
         assert result["versions"] == []
         game = db.get_one(MatchRound, match).game
-        assert game["versions"]["1"] == selected
+        assert game["versions"]["2"] == selected
         state = decode_state(game["state"])
         assert result["status"] == (
             "countdown" if with_second_submission else "finished"
@@ -96,20 +96,20 @@ def test_preparation_cutoff_versions_and_results_access(
             assert result["arena"]["tick"] == 0
             now += 3
             assert advance_round(db, match)[1:] == (True, True)
-            started = snapshot(db, 3, view)
+            started = snapshot(db, 5, view)
             assert started["status"] == "running"
             assert started["round_started_at"] == now
             assert started["arena"]["tick"] == 0
             colors = result["snake_colors"]
-            assert set(colors) == {"1", "2"}
+            assert set(colors) == {"2", "3"}
             assert colors == {key: mine["snake_colors"][key] for key in colors}
-            assert result["snake_skins"] == {"1": 2, "2": 1}
+            assert result["snake_skins"] == {"2": 2, "3": 1}
         else:
             assert result["arena"]["winners"] == []
             assert result["finish_reason"] == "not_enough_algorithms"
     if with_second_submission:
         with pytest.raises(MatchError, match="во время подготовки"):
-            act(1, "select_skin", **target, skin=None)
+            act(2, "select_skin", **target, skin=None)
 
 
 def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypatch):
@@ -139,14 +139,17 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
 
     monkeypatch.setattr("backend.game.TICK_SECONDS", 0.03)
     with TestClient(create_app(path, executor=Runner())) as client:
-        host, guest = register(client, "Host"), register(client, "Guest")
+        host = register(client, "Host", "organizer")
+        guest, other = register(client, "Guest"), register(client, "Other")
         with (
             client.websocket_connect("/api/ws", headers=host) as first,
             client.websocket_connect("/api/ws", headers=guest) as second,
+            client.websocket_connect("/api/ws", headers=other) as third,
         ):
-            id = create(first, "organizer_player")["payload"]["id"]
+            id = create(first)["payload"]["id"]
             target = {"match_id": id}
             assert send(second, "join_match", target)["type"] == "result"
+            assert send(third, "join_match", target)["type"] == "result"
             assert (
                 send(first, "start_preparation", {**target, "preparation_minutes": 1})[
                     "type"
@@ -154,7 +157,7 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
                 == "result"
             )
             assert (
-                send(first, "submit_version", {**target, "source": "host"})["type"]
+                send(third, "submit_version", {**target, "source": "other"})["type"]
                 == "result"
             )
             assert (
@@ -185,8 +188,8 @@ def test_resumes_preparation_and_recovers_online_with_memory(tmp_path, monkeypat
         while read()["state"]["tick"] < 2 and monotonic() < end:
             sleep(0.02)
         assert read()["state"]["tick"] >= 2
-        assert read()["memories"]["1"]["source"] == "host"
-        assert read()["memories"]["1"]["calls"] >= 2
+        assert read()["memories"]["3"]["source"] == "other"
+        assert read()["memories"]["3"]["calls"] >= 2
 
 
 def test_online_decision_time_is_part_of_tick(monkeypatch):

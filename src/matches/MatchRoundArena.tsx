@@ -39,7 +39,7 @@ export default function MatchRoundArena({
     intro.visible &&
     (data.server_time - startedAt) * 1000 < introDuration
   const mySnake =
-    data.my_role !== 'organizer_observer' &&
+    data.my_role === 'participant' &&
     arena.snakes.find((snake) => snake.id === data.my_team_id)
   const overlay =
     data.starts_at !== null ? (

@@ -1,13 +1,16 @@
+import type { AccountRole } from '../AuthDialog'
 import { useState } from 'react'
 import { MatchError, MatchSocket } from './socket'
 import useMatchSubscription from './useMatchSubscription'
 
 export default function MatchList({
+  role,
   socket,
   online,
   onOpen,
   onCreate,
 }: {
+  role: AccountRole
   socket: MatchSocket
   online: boolean
   onOpen: (id: number) => void
@@ -72,13 +75,15 @@ export default function MatchList({
       {data.matches.length === 0 ? (
         <div className="match-empty">
           <p>Пока нет матчей.</p>
-          <button className="match-button is-primary" onClick={onCreate}>
-            Создать матч
-          </button>
+          {role === 'organizer' && (
+            <button className="match-button is-primary" onClick={onCreate}>
+              Создать матч
+            </button>
+          )}
         </div>
       ) : (
         <>
-          {!hasCurrentMatch && (
+          {role === 'organizer' && (
             <div className="match-actions mb-4">
               <button className="match-button is-primary" onClick={onCreate}>
                 Создать матч
@@ -111,37 +116,45 @@ export default function MatchList({
                         {match.board_size} × {match.board_size}
                       </td>
                       <td>
-                        {!waiting
-                          ? match.status === 'countdown'
+                        {match.status === 'finished'
+                          ? 'Завершён'
+                          : match.status === 'countdown'
                             ? 'Отсчёт до старта'
                             : match.status === 'preparing'
                               ? 'Подготовка алгоритмов'
-                              : 'Идёт игра'
-                          : full
-                            ? 'Заполнен'
-                            : 'Ожидает команды'}
+                              : match.status === 'running'
+                                ? 'Идёт игра'
+                                : full
+                                  ? 'Заполнен'
+                                  : 'Ожидает команды'}
                       </td>
                       <td>
-                        {isCurrent ? (
+                        <div className="match-actions">
                           <button
                             className="match-link"
                             onClick={() => onOpen(match.id)}
                           >
-                            {waiting ? 'Открыть лобби' : 'Открыть матч'}
+                            {match.status === 'finished'
+                              ? 'Смотреть итог'
+                              : isCurrent || role === 'organizer'
+                                ? 'Открыть матч'
+                                : 'Наблюдать'}
                           </button>
-                        ) : waiting && !full && !hasCurrentMatch ? (
-                          <button
-                            className="match-link"
-                            disabled={!online || joining !== undefined}
-                            onClick={() => void join(match.id)}
-                          >
-                            {joining === match.id
-                              ? 'Подключаемся…'
-                              : 'Подключиться'}
-                          </button>
-                        ) : (
-                          '—'
-                        )}
+                          {role === 'participant' &&
+                            waiting &&
+                            !full &&
+                            !hasCurrentMatch && (
+                              <button
+                                className="match-link"
+                                disabled={!online || joining !== undefined}
+                                onClick={() => void join(match.id)}
+                              >
+                                {joining === match.id
+                                  ? 'Подключаемся…'
+                                  : 'Присоединиться'}
+                              </button>
+                            )}
+                        </div>
                       </td>
                     </tr>
                   )

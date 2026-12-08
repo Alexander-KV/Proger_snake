@@ -1,7 +1,6 @@
 import type { AlgorithmIssue, Arena } from '../training/api'
 
-export type OrganizerRole = 'organizer_observer' | 'organizer_player'
-export type MatchRole = OrganizerRole | 'participant'
+export type MatchRole = 'organizer' | 'participant' | 'spectator'
 
 type MatchStatus =
   'waiting' | 'preparing' | 'countdown' | 'running' | 'finished'
@@ -70,7 +69,6 @@ export type MatchLobbyData = MatchSummary & {
 export type CreateMatchInput = {
   capacity: number
   board_size: number
-  organizer_role: OrganizerRole
 }
 
 export type MatchView = { view: 'list' } | { view: 'lobby'; match_id: number }

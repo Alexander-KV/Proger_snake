@@ -28,7 +28,6 @@ MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 class CreateMatch(BaseModel):
     capacity: Literal[2, 3, 4]
     board_size: Literal[16, 24, 32]
-    organizer_role: Literal["organizer_observer", "organizer_player"]
 
 
 class MatchTarget(BaseModel):
@@ -111,8 +110,14 @@ def summarize(match: Match, count: int) -> dict:
     }
 
 
+def require_role(db: Session, team_id: int, role: Literal["organizer", "participant"]):
+    if db.get_one(Team, team_id).role != role:
+        raise MatchError("forbidden", "Действие недоступно для вашей роли.")
+
+
 def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     membership = db.get(MatchMembership, team_id)
+    account = db.get_one(Team, team_id)
     if view.view == "list":
         counts = (
             select(MatchMembership.match_id, func.count().label("players"))
@@ -121,9 +126,25 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
             .subquery()
         )
         rows = db.exec(
-            select(Match, func.coalesce(counts.c.players, 0))
+            select(
+                Match,
+                func.coalesce(
+                    counts.c.players,
+                    func.json_array_length(MatchPreparation.participants),
+                    func.json_array_length(MatchRound.game, "$.snakes"),
+                    0,
+                ),
+            )
             .outerjoin(counts, Match.id == counts.c.match_id)
-            .where(Match.status.in_(("waiting", "preparing", "countdown", "running")))
+            .outerjoin(
+                MatchPreparation,
+                (MatchPreparation.match_id == Match.id) & (Match.status == "finished"),
+            )
+            .outerjoin(
+                MatchRound,
+                (MatchRound.match_id == Match.id) & (Match.status == "finished"),
+            )
+            .where(Match.status != "closed")
             .order_by(Match.created_at.desc(), Match.id.desc())
         )
         return {
@@ -150,20 +171,19 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
                 for snake in game_data["snakes"]
             ]
         )
-        if team_id == match.organizer_team_id:
-            role = match.organizer_role
-        elif any(player["id"] == team_id for player in players):
-            role = "participant"
-        else:
-            raise MatchError("forbidden", "Матч доступен организатору и участникам.")
-    elif membership is not None and membership.match_id == match.id:
-        role = membership.role
+    else:
         players = [
             {"id": player_id, "name": name}
             for player_id, name in participants(db, match.id)
         ]
-    else:
-        raise MatchError("forbidden", "Лобби доступно организатору и участникам.")
+
+    role = "spectator"
+    if account.role == "organizer" and team_id == match.organizer_team_id:
+        role = "organizer"
+    elif account.role == "participant" and any(
+        player["id"] == team_id for player in players
+    ):
+        role = "participant"
 
     organizer = db.get(Team, match.organizer_team_id)
     assert organizer is not None
@@ -183,7 +203,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "tick_duration_ms": game.TICK_SECONDS * 1000,
         "preparation_ends_at": round_data.next_at if preparing else None,
         "versions": versions.personal_versions(db, match.id, team_id)
-        if preparing and role != "organizer_observer"
+        if preparing and role == "participant"
         else [],
         "game": game_data
         if match.status in ("running", "finished") and not modern
@@ -223,6 +243,7 @@ def require_available(membership: MatchMembership | None):
 def create_match(
     db: Session, team_id: int, data: CreateMatch, request_id: str
 ) -> tuple[int, bool]:
+    require_role(db, team_id, "organizer")
     previous = db.exec(
         select(Match).where(
             Match.organizer_team_id == team_id, Match.request_id == request_id
@@ -239,19 +260,16 @@ def create_match(
         assert previous.id is not None
         return previous.id, False
 
-    require_available(db.get(MatchMembership, team_id))
     match = Match(
         **data.model_dump(),
         organizer_team_id=team_id,
+        organizer_role="organizer_observer",
         request_id=request_id,
         created_at=time(),
     )
     db.add(match)
     db.flush()
     assert match.id is not None
-    db.add(
-        MatchMembership(team_id=team_id, match_id=match.id, role=data.organizer_role)
-    )
     return match.id, True
 
 
@@ -262,6 +280,7 @@ def update_match(db: Session, team_id: int, action: str, data: MatchTarget) -> b
     is_member = membership is not None and membership.match_id == match_id
 
     if action == "join_match":
+        require_role(db, team_id, "participant")
         if is_member:
             return False
         require_waiting(match)
@@ -289,7 +308,10 @@ def clear_memberships(db: Session, match_id: int):
 
 
 def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTarget):
-    if team_id != match.organizer_team_id:
+    if (
+        team_id != match.organizer_team_id
+        or db.get_one(Team, team_id).role != "organizer"
+    ):
         raise MatchError("forbidden", "Действие доступно только организатору.")
     assert match.id is not None
 
@@ -536,6 +558,8 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
     }.get(action, MatchTarget)
     data = model.model_validate(payload)
     db.execute(text("BEGIN IMMEDIATE"))
+    if isinstance(data, (SubmitVersion, SelectVersion, SelectSkin)):
+        require_role(db, team_id, "participant")
     if isinstance(data, CreateMatch):
         match_id, changed = create_match(db, team_id, data, key)
     else:

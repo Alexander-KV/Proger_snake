@@ -1,5 +1,9 @@
+from typing import Literal
+
 from sqlalchemy import JSON, Column, Float, Integer, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
+
+AccountRole = Literal["participant", "organizer"]
 
 
 class Team(SQLModel, table=True):
@@ -11,6 +15,7 @@ class Team(SQLModel, table=True):
     )
     name: str
     password_hash: str
+    role: AccountRole = Field(sa_type=Text, nullable=False)
 
 
 class AuthSession(SQLModel, table=True):

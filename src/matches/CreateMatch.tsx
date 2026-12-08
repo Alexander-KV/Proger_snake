@@ -1,10 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import {
-  MatchError,
-  MatchSocket,
-  requestId,
-  type OrganizerRole,
-} from './socket'
+import { MatchError, MatchSocket, requestId } from './socket'
 
 export default function CreateMatch({
   socket,
@@ -19,7 +14,6 @@ export default function CreateMatch({
 }) {
   const [capacity, setCapacity] = useState(2)
   const [boardSize, setBoardSize] = useState(24)
-  const [role, setRole] = useState<OrganizerRole>('organizer_observer')
   const [error, setError] = useState<MatchError>()
   const [busy, setBusy] = useState(false)
   const key = useRef<string | undefined>(undefined)
@@ -38,7 +32,7 @@ export default function CreateMatch({
       key.current ??= requestId()
       const result = await socket.send(
         'create_match',
-        { capacity, board_size: boardSize, organizer_role: role },
+        { capacity, board_size: boardSize },
         key.current,
       )
       onCreated(result.id)
@@ -80,27 +74,6 @@ export default function CreateMatch({
             ))}
           </select>
         </label>
-        <fieldset className="match-roles">
-          <legend>Роль создателя</legend>
-          <label>
-            <input
-              type="radio"
-              name="organizer-role"
-              checked={role === 'organizer_observer'}
-              onChange={() => setRole('organizer_observer')}
-            />
-            Организатор-наблюдатель
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="organizer-role"
-              checked={role === 'organizer_player'}
-              onChange={() => setRole('organizer_player')}
-            />
-            Организатор и игрок
-          </label>
-        </fieldset>
       </fieldset>
       {error && (
         <p role="alert" className="match-error">
@@ -108,22 +81,9 @@ export default function CreateMatch({
         </p>
       )}
       <div className="match-actions">
-        {error?.matchId === undefined ? (
-          <button
-            className="match-button is-primary"
-            disabled={busy || !online}
-          >
-            {busy ? 'Создаём…' : 'Создать'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="match-button is-primary"
-            onClick={() => onCreated(error.matchId!)}
-          >
-            Открыть текущий матч
-          </button>
-        )}
+        <button className="match-button is-primary" disabled={busy || !online}>
+          {busy ? 'Создаём…' : 'Создать'}
+        </button>
         <button
           type="button"
           className="match-button"

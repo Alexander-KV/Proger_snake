@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import AuthDialog from './AuthDialog'
+import AuthDialog, { type Team } from './AuthDialog'
 import MatchScreen from './matches/MatchScreen'
 import {
   getMatchRoute,
@@ -15,7 +15,7 @@ const sections = [
   },
   {
     title: 'Матчи',
-    description: 'Найди матч и присоединяйся.',
+    description: 'Найди матч для игры или просмотра.',
   },
   {
     title: 'Команды',
@@ -78,9 +78,7 @@ function ArenaVisual() {
 }
 
 function App() {
-  const [team, setTeam] = useState<{ username: string; name: string } | null>(
-    null,
-  )
+  const [team, setTeam] = useState<Team | null>(null)
   const [authMode, setAuthMode] = useState<
     'login' | 'register' | 'required' | null
   >(null)
@@ -203,7 +201,10 @@ function App() {
         <div className="header-auth">
           {team ? (
             <>
-              <span>Команда {team.name}</span>
+              <span>
+                {team.role === 'organizer' ? 'Организатор' : 'Команда'}{' '}
+                {team.name}
+              </span>
               <button
                 onClick={() => {
                   setLogoutError(false)
@@ -265,6 +266,7 @@ function App() {
         team ? (
           <MatchScreen
             route={matchRoute}
+            role={team.role}
             onExpired={() => {
               setTeam(null)
               setAuthMode('login')
@@ -334,27 +336,30 @@ function App() {
               <>
                 <h2 className="panel-heading">Главное меню</h2>
                 <nav aria-label="Главное меню">
-                  {sections.map((section, index) => (
-                    <button
-                      key={section.title}
-                      ref={(element) => {
-                        buttonRefs.current[index] = element
-                      }}
-                      className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
-                      onClick={() => openSection(index)}
-                    >
-                      <span className="menu-number">0{index + 1}</span>
-                      <span className="menu-copy">
-                        <span className="menu-title">{section.title}</span>
-                        <span className="menu-description">
-                          {section.description}
+                  {sections.map((section, index) =>
+                    (team?.role === 'participant' && index === 0) ||
+                    (team?.role === 'organizer' && index === 2) ? null : (
+                      <button
+                        key={section.title}
+                        ref={(element) => {
+                          buttonRefs.current[index] = element
+                        }}
+                        className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                        onClick={() => openSection(index)}
+                      >
+                        <span className="menu-number">0{index + 1}</span>
+                        <span className="menu-copy">
+                          <span className="menu-title">{section.title}</span>
+                          <span className="menu-description">
+                            {section.description}
+                          </span>
                         </span>
-                      </span>
-                      <span className="menu-arrow" aria-hidden="true">
-                        ↗
-                      </span>
-                    </button>
-                  ))}
+                        <span className="menu-arrow" aria-hidden="true">
+                          ↗
+                        </span>
+                      </button>
+                    ),
+                  )}
                 </nav>
               </>
             )}
