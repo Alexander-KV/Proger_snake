@@ -97,11 +97,13 @@ export default function MatchList({
                           ? 'Написание алгоритмов'
                           : match.status === 'preparation_paused'
                             ? 'Подготовка на паузе'
-                            : match.status === 'running'
-                              ? 'Идёт игра'
-                              : full
-                                ? 'Заполнен'
-                                : 'Ожидает команды'}
+                            : match.status === 'break'
+                              ? 'Перерыв'
+                              : match.status === 'running'
+                                ? 'Идёт игра'
+                                : full
+                                  ? 'Заполнен'
+                                  : 'Ожидает команды'}
                   </td>
                   <td>
                     <div className="match-actions">

@@ -17,6 +17,7 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
   const firstTick = data?.first_replay_tick ?? null
   const liveDuration = data?.tick_duration_ms ?? 0
   const id = data?.id
+  const roundNumber = data?.round_number
   const [playback, setPlayback] = useState<Playback | null>(null)
   const latest = useRef(live)
   const frames = useRef(new Map<number, Arena>())
@@ -38,7 +39,7 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
       const cached = frames.current.get(tick)
       if (cached) return cached
       const response = await fetch(
-        `/api/matches/${id}/replay?start=${start}&limit=${pageSize}`,
+        `/api/matches/${id}/replay?start=${start}&limit=${pageSize}&round_number=${roundNumber}`,
         { signal },
       )
       if (!response.ok) throw new Error(frameError)
@@ -87,7 +88,7 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [firstTick, id, liveDuration, playback])
+  }, [firstTick, id, liveDuration, playback, roundNumber])
 
   const arena = playback?.arena ?? live
   const catchingUp = playback?.action?.type === 'catch-up'

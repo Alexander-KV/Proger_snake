@@ -287,3 +287,155 @@ def test_online_decision_time_is_part_of_tick(monkeypatch):
 
     asyncio.run(play())
     assert published == [0.25, 0.5]
+
+
+@pytest.mark.parametrize("transition", ["automatic", "early", "finish", "no_break"])
+def test_multiple_rounds_keep_versions_and_separate_replays(
+    tmp_path, monkeypatch, transition
+):
+    from backend.matches import active_rounds, replay_frames, save_online_turn
+    from backend.models import MatchMembership
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'rounds.db'}")
+    SQLModel.metadata.create_all(engine)
+    now = 1000
+    monkeypatch.setattr("backend.matches.time", lambda: now)
+    with Session(engine) as db:
+        for team_id in (1, 2, 3):
+            db.add(
+                Team(
+                    id=team_id,
+                    username=str(team_id),
+                    name=f"Команда {team_id}",
+                    password_hash="fixture",
+                    role="organizer" if team_id == 1 else "participant",
+                )
+            )
+        db.commit()
+
+    def act(team_id, action, **data):
+        with Session(engine) as db:
+            return mutate(db, team_id, action, data, uuid4().hex)
+
+    match, _, _ = act(
+        1,
+        "create_match",
+        capacity=2,
+        board_size=16,
+        tick_limit=1,
+        round_schedule=[
+            {"preparation_minutes": 2},
+            {
+                "preparation_minutes": 3,
+                "break_before_minutes": 0 if transition == "no_break" else 4,
+            },
+        ],
+    )
+    target = {"match_id": match}
+    view = Subscription(view="lobby", **target)
+    for team_id in (2, 3):
+        act(team_id, "join_match", **target)
+    assert act(1, "start_preparation", **target)[2] == now + 120
+    for team_id in (2, 3):
+        act(team_id, "submit_version", **target, source="first")
+
+    def play_round(minutes, ticks):
+        nonlocal now
+        now += minutes * 60
+        with Session(engine) as db:
+            assert advance_round(db, match) == (now + 3, True, True)
+            now += 3
+            assert advance_round(db, match) == (now, True, True)
+            game = db.get_one(MatchRound, match).game
+            state = decode_state(game["state"])
+            assert state.tick_limit == ticks
+            turn = (state.model_copy(update={"tick": ticks}), {}, {})
+            return save_online_turn(db, match, 0, turn, now)[0]
+
+    if transition == "no_break":
+        assert play_round(2, 1) == now + 180
+        with Session(engine) as db:
+            data = snapshot(db, 2, view)
+            assert data["status"] == "preparing" and data["round_number"] == 2
+            assert data["break_ends_at"] is None
+            assert data["round_results"][0]["number"] == 1
+            assert active_rounds(db) == [(match, now + 180)]
+        update = {"map_draft": None, "board_size": 24}
+        with pytest.raises(MatchError, match="только организатору"):
+            act(2, "update_round_settings", **target, **update)
+        with pytest.raises(MatchError, match="во время перерыва"):
+            act(1, "update_round_settings", **target, **update, preparation_minutes=2)
+        assert act(1, "update_round_settings", **target, **update)[1]
+        with Session(engine) as db:
+            assert active_rounds(db) == [(match, now + 180)]
+        act(1, "pause_preparation", **target)
+        now += 181
+        update = {
+            "map_draft": {
+                "config": {"width": 20, "height": 16, "snake_count": 2},
+                "seed": 42,
+                "objects": [{"cell": [10, 5], "kind": "water"}],
+            },
+        }
+        assert act(1, "update_round_settings", **target, **update)[1]
+        with Session(engine) as db:
+            organizer = snapshot(db, 1, view)
+            assert organizer["status"] == "preparation_paused"
+            assert organizer["editable_map"]["arena"]["width"] == 20
+            assert organizer["preparation_remaining_seconds"] == 180
+            assert active_rounds(db) == []
+        assert act(1, "resume_preparation", **target)[2] == now + 180
+        assert play_round(3, 1) is None
+        with Session(engine) as db:
+            assert snapshot(db, 2, view)["arena"]["width"] == 20
+        return
+
+    assert play_round(2, 1) == now + 240
+    with Session(engine) as db:
+        data = snapshot(db, 2, view)
+        assert data["status"] == "break"
+        assert data["round_number"] == 1 and len(data["round_schedule"]) == 2
+        assert data["break_ends_at"] == now + 240
+        assert active_rounds(db) == [(match, now + 240)]
+        assert db.get(MatchMembership, 2) is not None
+
+    if transition == "finish":
+        act(1, "finish_match", **target)
+        with Session(engine) as db:
+            assert snapshot(db, 2, view)["status"] == "finished"
+            assert active_rounds(db) == []
+            assert len(replay_frames(db, match, 0, 48)) == 2
+        return
+
+    settings = {
+        "map_draft": None,
+        "board_size": 24,
+        "tick_limit": 2,
+        "preparation_minutes": 5,
+    }
+    with pytest.raises(MatchError, match="только организатору"):
+        act(2, "update_round_settings", **target, **settings)
+    with pytest.raises(MatchError, match="Подготовка завершена"):
+        act(2, "submit_version", **target, source="during break")
+    act(1, "update_round_settings", **target, **settings)
+    if transition == "early":
+        assert act(1, "next_round", **target)[2] == now + 300
+    else:
+        now += 240
+        with Session(engine) as db:
+            assert advance_round(db, match) == (now + 300, True, True)
+    with Session(engine) as db:
+        data = snapshot(db, 2, view)
+        assert data["status"] == "preparing" and data["round_number"] == 2
+        assert data["versions"][0]["source"] == "first"
+        assert data["round_results"][0]["arena"]["width"] == 16
+    act(2, "submit_version", **target, source="second")
+    assert play_round(5, 2) is None
+    with Session(engine) as db:
+        data = snapshot(db, 2, view)
+        assert data["status"] == "finished" and data["break_ends_at"] is None
+        assert data["arena"]["width"] == 24
+        assert data["version_names"]["2"] == "Версия #2"
+        assert db.get(MatchMembership, 2) is None
+        assert [frame["tick"] for frame in replay_frames(db, match, 0, 48)] == [0, 1]
+        assert [frame["tick"] for frame in replay_frames(db, match, 0, 48, 2)] == [0, 2]

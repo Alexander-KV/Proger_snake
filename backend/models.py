@@ -38,6 +38,8 @@ class Match(SQLModel, table=True):
     map_draft: dict | None = Field(default=None, sa_column=Column(JSON))
     preparation_minutes: int = 10
     tick_limit: int | None = None
+    round_schedule: list | None = Field(default=None, sa_column=Column(JSON))
+    round_number: int = 1
     status: str = "waiting"
     created_at: float
     request_id: str
@@ -57,6 +59,14 @@ class MatchRound(SQLModel, table=True):
 
     match_id: int = Field(primary_key=True, foreign_key="matches.id")
     next_at: float = Field(sa_type=Float)
+    game: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
+class MatchRoundResult(SQLModel, table=True):
+    __tablename__ = "match_round_results"
+
+    match_id: int = Field(primary_key=True, foreign_key="matches.id")
+    number: int = Field(primary_key=True)
     game: dict = Field(sa_column=Column(JSON, nullable=False))
 
 

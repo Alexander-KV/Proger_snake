@@ -19,13 +19,14 @@ import { MatchRules } from '../matches/MatchGuide'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
 
-const tabs = [
+const workspaceTabs = [
   { id: 'editor', label: 'Алгоритм' },
   { id: 'versions', label: 'Версии' },
   { id: 'match', label: 'Матч' },
+  { id: 'history', label: 'История раундов' },
 ] as const
 
-type WorkspaceTab = (typeof tabs)[number]['id']
+type WorkspaceTab = (typeof workspaceTabs)[number]['id']
 
 const timeFormat = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'short',
@@ -140,12 +141,17 @@ export default function AlgorithmWorkspace({
   socket,
   online,
   matchDetails,
+  roundHistory,
 }: {
   data: MatchLobbyData
   socket: MatchSocket
   online: boolean
   matchDetails: ReactNode
+  roundHistory: ReactNode
 }) {
+  const tabs = roundHistory
+    ? workspaceTabs
+    : workspaceTabs.filter(({ id }) => id !== 'history')
   const key = `snake-arena-draft-${data.my_team_id}-${data.id}`
   const [source, setSource] = useState(() => {
     try {
@@ -423,6 +429,17 @@ export default function AlgorithmWorkspace({
       >
         {matchDetails}
       </div>
+      {roundHistory && (
+        <section
+          id="preparation-panel-history"
+          role="tabpanel"
+          aria-labelledby="preparation-tab-history"
+          className="match-setup-panel"
+          hidden={tab !== 'history'}
+        >
+          {tab === 'history' && roundHistory}
+        </section>
+      )}
       <dialog
         ref={helpDialog}
         onClose={() => helpButton.current?.focus()}

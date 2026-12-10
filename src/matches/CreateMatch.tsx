@@ -8,6 +8,7 @@ import { MatchError, MatchSocket, requestId } from './socket'
 const steps = [
   'Настройки матча',
   'Настройка карты',
+  'Раунды',
   'Проверка настроек',
 ] as const
 
@@ -24,7 +25,16 @@ export default function CreateMatch({
 }) {
   const [step, setStep] = useState(0)
   const [capacity, setCapacity] = useState(2)
-  const [minutes, setMinutes] = useState('10')
+  const [rounds, setRounds] = useState([
+    {
+      id: 1,
+      preparation: 10 as number | '',
+      pause: null as number | '' | null,
+    },
+  ])
+  const nextRoundId = useRef(2)
+  const roundPlan = useRef<HTMLDivElement>(null)
+  const showAddedRound = useRef(false)
   const [tickLimit, setTickLimit] = useState<number | ''>(300)
   const [boardSize, setBoardSize] = useState(24)
   const [custom, setCustom] = useState<PreparedMap>()
@@ -41,6 +51,13 @@ export default function CreateMatch({
       heading.current?.focus()
     }
   }, [step])
+
+  useLayoutEffect(() => {
+    if (showAddedRound.current && roundPlan.current) {
+      showAddedRound.current = false
+      roundPlan.current.scrollLeft = roundPlan.current.scrollWidth
+    }
+  }, [rounds.length])
 
   const editing = mapPanel === 'new' || mapPanel === 'edit'
   const compatible = !custom || custom.arena.snakes.length >= capacity
@@ -78,7 +95,10 @@ export default function CreateMatch({
         {
           capacity,
           ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
-          preparation_minutes: Number(minutes),
+          round_schedule: rounds.map(({ preparation, pause }) => ({
+            preparation_minutes: preparation,
+            break_before_minutes: pause,
+          })),
           tick_limit: tickLimit,
         },
         key.current,
@@ -93,7 +113,7 @@ export default function CreateMatch({
 
   return (
     <form
-      className={`match-form${step === 1 && editing ? ' match-form-wide' : ''}`}
+      className={`match-form${(step === 1 && editing) || step === 2 ? ' match-form-wide' : ''}`}
       onSubmit={submit}
     >
       <ol className="match-create-steps" aria-label="Этапы создания матча">
@@ -127,17 +147,6 @@ export default function CreateMatch({
                 ))}
               </select>
             </label>
-            <NumberField
-              label="Время на написание алгоритмов, мин."
-              min={1}
-              max={120}
-              required
-              value={minutes === '' ? '' : Number(minutes)}
-              onValueChange={(value) => {
-                setMinutes(String(value))
-                optionsChanged()
-              }}
-            />
             <NumberField
               label="Лимит тиков"
               min={1}
@@ -241,6 +250,96 @@ export default function CreateMatch({
               </div>
             )}
           </div>
+        ) : step === 2 ? (
+          <>
+            <div className="match-round-plan" ref={roundPlan}>
+              {rounds.map((round, index) => (
+                <div className="match-round-plan-entry" key={round.id}>
+                  {round.pause !== null && (
+                    <fieldset className="match-round-card">
+                      <legend>Перерыв</legend>
+                      <NumberField
+                        label="Отдых, мин."
+                        min={0}
+                        max={120}
+                        required
+                        value={round.pause}
+                        onValueChange={(pause) => {
+                          setRounds(
+                            rounds.map((entry) =>
+                              entry.id === round.id
+                                ? { ...entry, pause }
+                                : entry,
+                            ),
+                          )
+                          optionsChanged()
+                        }}
+                      />
+                    </fieldset>
+                  )}
+                  <fieldset className="match-round-card">
+                    <legend>Раунд {index + 1}</legend>
+                    <NumberField
+                      label={
+                        index === 0
+                          ? 'Написание алгоритмов, мин.'
+                          : 'Доработка алгоритмов, мин.'
+                      }
+                      min={1}
+                      max={120}
+                      required
+                      value={round.preparation}
+                      onValueChange={(preparation) => {
+                        setRounds(
+                          rounds.map((entry) =>
+                            entry.id === round.id
+                              ? { ...entry, preparation }
+                              : entry,
+                          ),
+                        )
+                        optionsChanged()
+                      }}
+                    />
+                    {rounds.length > 1 && (
+                      <button
+                        type="button"
+                        className="match-button"
+                        onClick={() => {
+                          setRounds(
+                            rounds
+                              .filter((entry) => entry.id !== round.id)
+                              .map((entry, position) =>
+                                position === 0
+                                  ? { ...entry, pause: null }
+                                  : entry,
+                              ),
+                          )
+                          optionsChanged()
+                        }}
+                      >
+                        Удалить раунд
+                      </button>
+                    )}
+                  </fieldset>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="match-button"
+              disabled={rounds.length >= 20}
+              onClick={() => {
+                showAddedRound.current = true
+                setRounds([
+                  ...rounds,
+                  { id: nextRoundId.current++, preparation: 10, pause: 5 },
+                ])
+                optionsChanged()
+              }}
+            >
+              Добавить раунд
+            </button>
+          </>
         ) : (
           <dl className="match-setting-summary">
             <div>
@@ -248,13 +347,22 @@ export default function CreateMatch({
               <dd>{capacity}</dd>
             </div>
             <div>
-              <dt>Время на написание алгоритмов</dt>
-              <dd>{minutes} мин.</dd>
+              <dt>Количество раундов</dt>
+              <dd>{rounds.length}</dd>
             </div>
             <div>
               <dt>Лимит тиков</dt>
               <dd>{tickLimit}</dd>
             </div>
+            {rounds.map((round, index) => (
+              <div key={round.id}>
+                <dt>Раунд {index + 1}</dt>
+                <dd>
+                  {round.pause !== null && `Перерыв — ${round.pause} мин. · `}
+                  Подготовка — {round.preparation} мин.
+                </dd>
+              </div>
+            ))}
             <div>
               <dt>Размер карты</dt>
               <dd>
@@ -285,10 +393,16 @@ export default function CreateMatch({
             type="submit"
             className="match-button is-primary"
             disabled={
-              busy || (step === 1 && !compatible) || (step === 2 && !online)
+              busy ||
+              (step === 1 && !compatible) ||
+              (step === steps.length - 1 && !online)
             }
           >
-            {step < 2 ? 'Далее' : busy ? 'Создаём…' : 'Создать матч'}
+            {step < steps.length - 1
+              ? 'Далее'
+              : busy
+                ? 'Создаём…'
+                : 'Создать матч'}
           </button>
         </div>
       )}

@@ -34,6 +34,9 @@ class Message(BaseModel):
         "unsubscribe",
         "ping",
         "create_match",
+        "next_round",
+        "finish_match",
+        "update_round_settings",
         "join_match",
         "leave_match",
         "close_match",
@@ -153,6 +156,8 @@ class MatchSocket:
                         if changed:
                             if job is not None:
                                 await decisions.commit(turn[0], consumed)
+                                if status_changed:
+                                    await decisions.close()
                             self.runner_waiting.discard(match_id)
                             await self.publish(match_id, include_list=status_changed)
                 except ExecutorUnavailable:
@@ -349,10 +354,12 @@ class MatchSocket:
         if detail:
             if message.type in (
                 "start_preparation",
+                "next_round",
                 "start_match_early",
                 "pause_preparation",
                 "resume_preparation",
                 "cancel_countdown",
+                "finish_match",
                 "close_match",
             ):
                 self.schedule(value, next_at)

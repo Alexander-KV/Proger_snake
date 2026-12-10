@@ -139,6 +139,8 @@ def freeze(
         "version_names": names,
         "snake_colors": {team: colors[team] for team in versions},
         "snake_skins": {team: skins[team] for team in versions if team in skins},
+        "roster_colors": colors,
+        "roster_skins": skins,
         "memories": {},
         "errors": {},
         "skipped": skipped,

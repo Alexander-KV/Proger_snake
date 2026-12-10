@@ -1,4 +1,4 @@
-import type { AlgorithmIssue, Arena } from '../training/api'
+import type { AlgorithmIssue, Arena, PreparedMap } from '../training/api'
 
 export type MatchRole = 'organizer' | 'participant' | 'spectator'
 
@@ -8,6 +8,7 @@ type MatchStatus =
   | 'preparation_paused'
   | 'countdown'
   | 'running'
+  | 'break'
   | 'finished'
 
 export type MatchSummary = {
@@ -49,12 +50,31 @@ export type AlgorithmVersion = {
   submitted_at: number
 }
 
+type RoundResult = Pick<
+  MatchLobbyData,
+  | 'arena'
+  | 'first_replay_tick'
+  | 'skipped'
+  | 'finish_reason'
+  | 'version_names'
+  | 'snake_colors'
+  | 'snake_skins'
+> & { number: number }
+
 export type MatchLobbyData = MatchSummary & {
   organizer: TeamLabel
   participants: (TeamLabel & { invited?: boolean })[]
   my_role: MatchRole
   my_team_id: number
   preparation_minutes: number
+  round_number: number
+  round_schedule: {
+    preparation_minutes: number
+    break_before_minutes: number | null
+  }[]
+  round_results: RoundResult[]
+  break_ends_at: number | null
+  editable_map: PreparedMap | null
   tick_limit: number
   preparation_remaining_seconds: number | null
   preparation_ends_at: number | null

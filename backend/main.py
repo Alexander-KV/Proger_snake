@@ -116,6 +116,19 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 connection.execute(
                     text("ALTER TABLE matches ADD COLUMN tick_limit INTEGER")
                 )
+            match_columns = {
+                column["name"] for column in inspect(connection).get_columns("matches")
+            }
+            if "round_schedule" not in match_columns:
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN round_schedule JSON")
+                )
+            if "round_number" not in match_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE matches ADD COLUMN round_number INTEGER NOT NULL DEFAULT 1"
+                    )
+                )
             if not any(
                 column["name"] == "invited"
                 for column in inspect(connection).get_columns("match_memberships")
@@ -245,6 +258,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
         match_id: int = PathParam(gt=0, le=2**63 - 1),
         start: int = Query(default=0, ge=0, le=2**63 - 1),
         limit: int = Query(default=48, ge=1, le=48),
+        round_number: int = Query(default=1, ge=1, le=20),
     ):
         response.headers["Cache-Control"] = "no-store"
         token = request.cookies.get("session", "")
@@ -254,7 +268,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             match = db.get(Match, match_id)
             if match is None or match.status == "closed":
                 raise HTTPException(404, "Матч не найден")
-            return replay_frames(db, match_id, start, limit)
+            return replay_frames(db, match_id, start, limit, round_number)
 
     return app
 
