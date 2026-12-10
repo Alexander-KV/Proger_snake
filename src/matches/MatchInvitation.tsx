@@ -3,23 +3,95 @@ import QRCode from 'qrcode'
 
 async function createInvitationQr(link: string) {
   const canvas = document.createElement('canvas')
-  await QRCode.toCanvas(canvas, link, {
-    width: 384,
-    errorCorrectionLevel: 'H',
-    color: { dark: '#24181b', light: '#ffffff' },
-  })
+  const { modules } = QRCode.create(link, { errorCorrectionLevel: 'H' })
+  const size = modules.size
+  const margin = 4
+  const scale = 10
+  canvas.width = canvas.height = (size + margin * 2) * scale
 
-  const context = canvas.getContext('2d')
-  if (!context) return canvas.toDataURL()
+  const drawingContext = canvas.getContext('2d')
+  if (!drawingContext) throw new Error('Canvas 2D недоступен')
+  const context = drawingContext
 
-  const badgeSize = Math.round(canvas.width * 0.14)
-  const badgeStart = Math.round((canvas.width - badgeSize) / 2)
   context.fillStyle = '#ffffff'
-  context.fillRect(badgeStart, badgeStart, badgeSize, badgeSize)
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.scale(scale, scale)
+  context.translate(margin, margin)
 
+  const ink = context.createLinearGradient(0, 0, size, size)
+  ink.addColorStop(0, '#181519')
+  ink.addColorStop(0.5, '#561726')
+  ink.addColorStop(1, '#a71832')
+
+  function roundedRect(
+    x: number,
+    y: number,
+    width: number,
+    radius: number | number[],
+  ) {
+    context.beginPath()
+    context.roundRect(x, y, width, width, radius)
+    context.fill()
+  }
+
+  function isDark(row: number, column: number) {
+    return (
+      row >= 0 &&
+      column >= 0 &&
+      row < size &&
+      column < size &&
+      modules.get(row, column)
+    )
+  }
+
+  context.fillStyle = ink
+  for (let row = 0; row < size; row++) {
+    for (let column = 0; column < size; column++) {
+      const finder =
+        (row < 7 && (column < 7 || column >= size - 7)) ||
+        (row >= size - 7 && column < 7)
+      if (finder || !isDark(row, column)) continue
+
+      const top = isDark(row - 1, column)
+      const right = isDark(row, column + 1)
+      const bottom = isDark(row + 1, column)
+      const left = isDark(row, column - 1)
+      roundedRect(column, row, 1, [
+        top || left ? 0 : 0.44,
+        top || right ? 0 : 0.44,
+        bottom || right ? 0 : 0.44,
+        bottom || left ? 0 : 0.44,
+      ])
+    }
+  }
+
+  for (const [x, y] of [
+    [0, 0],
+    [size - 7, 0],
+    [0, size - 7],
+  ]) {
+    context.fillStyle = ink
+    roundedRect(x, y, 7, 1.55)
+    context.fillStyle = '#ffffff'
+    roundedRect(x + 1, y + 1, 5, 0.95)
+    context.fillStyle = ink
+    roundedRect(x + 2, y + 2, 3, 0.65)
+  }
+
+  const badgeSize = size * 0.16
+  const badgeStart = (size - badgeSize) / 2
+  context.fillStyle = '#ffffff'
+  roundedRect(badgeStart, badgeStart, badgeSize, badgeSize / 2)
+  context.fillStyle = '#a71832'
+  roundedRect(
+    badgeStart + 0.45,
+    badgeStart + 0.45,
+    badgeSize - 0.9,
+    badgeSize / 2,
+  )
   context.translate(badgeStart, badgeStart)
   context.scale(badgeSize / 24, badgeSize / 24)
-  context.strokeStyle = '#a71832'
+  context.strokeStyle = '#ffffff'
   context.lineWidth = 2.5
   context.lineCap = 'square'
   context.beginPath()
@@ -30,7 +102,7 @@ async function createInvitationQr(link: string) {
   context.lineTo(18, 15)
   context.lineTo(18, 9)
   context.stroke()
-  context.fillStyle = '#a71832'
+  context.fillStyle = '#ffffff'
   context.fillRect(16, 5, 4, 4)
   return canvas.toDataURL()
 }
