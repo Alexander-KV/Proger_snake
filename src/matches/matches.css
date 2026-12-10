@@ -578,8 +578,10 @@
   margin-top: 1.5rem;
 }
 
-.match-invitation {
-  margin-top: 1rem;
+.match-setup-column {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
 }
 
 .match-invitation-content {

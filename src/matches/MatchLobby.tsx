@@ -267,7 +267,6 @@ function MatchLobbyContent({
           }}
         />
       )}
-      {isOrganizer && waiting && <MatchInvitation matchId={matchId} />}
       {canJoinByInvite && !isParticipant && waiting && (
         <button
           className="match-button is-primary"
@@ -333,31 +332,36 @@ function MatchLobbyContent({
       className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}${finished ? ' is-finished' : ''}${setup ? ' is-setup' : ''}`}
     >
       {setup ? (
-        <section
-          className="match-setup-panel match-setup-details"
-          aria-labelledby="match-setup-title"
-        >
-          <h2 id="match-setup-title">Настройки матча</h2>
-          <dl className="match-setting-summary">
-            <div>
-              <dt>Размер карты</dt>
-              <dd>
-                {data.board_size} × {data.board_height ?? data.board_size}
-              </dd>
-            </div>
-            <div>
-              <dt>Время на написание алгоритмов</dt>
-              <dd>{data.preparation_minutes} мин.</dd>
-            </div>
-            <div>
-              <dt>Лимит тиков</dt>
-              <dd>{data.tick_limit}</dd>
-            </div>
-          </dl>
-          {paused && (
-            <p role="status">Подготовка на паузе · осталось {remainingTime}</p>
-          )}
-        </section>
+        <div className="match-setup-column">
+          <section
+            className="match-setup-panel match-setup-details"
+            aria-labelledby="match-setup-title"
+          >
+            <h2 id="match-setup-title">Настройки матча</h2>
+            <dl className="match-setting-summary">
+              <div>
+                <dt>Размер карты</dt>
+                <dd>
+                  {data.board_size} × {data.board_height ?? data.board_size}
+                </dd>
+              </div>
+              <div>
+                <dt>Время на написание алгоритмов</dt>
+                <dd>{data.preparation_minutes} мин.</dd>
+              </div>
+              <div>
+                <dt>Лимит тиков</dt>
+                <dd>{data.tick_limit}</dd>
+              </div>
+            </dl>
+            {paused && (
+              <p role="status">
+                Подготовка на паузе · осталось {remainingTime}
+              </p>
+            )}
+          </section>
+          {isOrganizer && waiting && <MatchInvitation matchId={matchId} />}
+        </div>
       ) : data.preparation_ends_at !== null ? (
         <PreparationClock
           key={data.preparation_ends_at}
