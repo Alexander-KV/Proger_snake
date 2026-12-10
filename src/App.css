@@ -197,7 +197,6 @@ h1 > span:first-child {
 }
 .primary-button {
   background: color-mix(in srgb, var(--color-accent) 3%, transparent);
-  margin-bottom: 10px;
   min-height: 112px;
 }
 .menu-number {
