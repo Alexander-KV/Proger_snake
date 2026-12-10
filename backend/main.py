@@ -109,6 +109,13 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 connection.execute(
                     text("ALTER TABLE matches ADD COLUMN map_draft JSON")
                 )
+            if not any(
+                column["name"] == "tick_limit"
+                for column in inspect(connection).get_columns("matches")
+            ):
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN tick_limit INTEGER")
+                )
         await matches.resume_rounds()
         try:
             yield

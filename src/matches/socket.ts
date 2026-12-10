@@ -55,6 +55,7 @@ export type MatchLobbyData = MatchSummary & {
   my_role: MatchRole
   my_team_id: number
   preparation_minutes: number
+  tick_limit: number
   preparation_remaining_seconds: number | null
   preparation_ends_at: number | null
   versions: AlgorithmVersion[]

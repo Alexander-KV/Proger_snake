@@ -24,6 +24,15 @@ from backend.training.state import ArenaState, arena_view, decode_state, encode_
 
 MINIMUM_PLAYERS = 2
 
+
+def match_tick_limit(match: Match) -> int:
+    if match.tick_limit is not None:
+        return match.tick_limit
+    if match.map_draft is not None:
+        return match.map_draft["config"].get("tick_limit", game.MAX_TICKS)
+    return game.MAX_TICKS
+
+
 MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 
@@ -32,6 +41,7 @@ class CreateMatch(BaseModel):
     board_size: Literal[16, 24, 32] | None = None
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
+    tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
 
 
 class MatchTarget(BaseModel):
@@ -207,6 +217,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "round_started_at": game_data.get("started_at"),
         "tick_duration_ms": game.TICK_SECONDS * 1000,
         "preparation_minutes": match.preparation_minutes,
+        "tick_limit": match_tick_limit(match),
         "preparation_remaining_seconds": game_data.get("preparation_remaining_seconds"),
         "preparation_ends_at": round_data.next_at if preparing else None,
         "versions": versions.personal_versions(db, match.id, team_id)
@@ -419,7 +430,13 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
     if round_data.next_at > now:
         return round_data.next_at, False, False
     if match.status == "preparing":
-        running = versions.freeze(db, round_data, match.board_size, match.map_draft)
+        running = versions.freeze(
+            db,
+            round_data,
+            match.board_size,
+            match.map_draft,
+            tick_limit=match_tick_limit(match),
+        )
         match.status = "countdown" if running else "finished"
         round_data.next_at = now + 3 if running else now
         if not running:

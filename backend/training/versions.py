@@ -75,7 +75,12 @@ def submit(db, match_id, team_id, source, key, now):
 
 
 def freeze(
-    db: Session, round_data: MatchRound, board_size: int, map_draft: dict | None = None
+    db: Session,
+    round_data: MatchRound,
+    board_size: int,
+    map_draft: dict | None,
+    *,
+    tick_limit: int,
 ) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
     versions, names = {}, {}
@@ -124,6 +129,7 @@ def freeze(
         )
     else:
         state = ArenaState(width=board_size, height=board_size, snakes=())
+    state = state.model_copy(update={"tick_limit": tick_limit})
     colors = round_colors(round_data, preparation.participants)
     skins = round_data.game.get("snake_skins", {})
     round_data.game = {

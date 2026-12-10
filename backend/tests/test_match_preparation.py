@@ -48,7 +48,9 @@ def test_preparation_cutoff_versions_and_results_access(
         if custom_map
         else {"board_size": 16}
     )
-    match, _, _ = act(1, "create_match", capacity=3, preparation_minutes=2, **settings)
+    match, _, _ = act(
+        1, "create_match", capacity=3, preparation_minutes=2, tick_limit=75, **settings
+    )
     target = {"match_id": match}
     for id in (2, 3, 4):
         act(id, "join_match", **target)
@@ -103,8 +105,10 @@ def test_preparation_cutoff_versions_and_results_access(
         assert result["skipped"][-1]["id"] == 4
         assert result["versions"] == []
         game = db.get_one(MatchRound, match).game
+        assert result["tick_limit"] == 75
         assert game["versions"]["2"] == selected
         state = decode_state(game["state"])
+        assert state.tick_limit == 75
         assert result["status"] == (
             "countdown" if with_second_submission else "finished"
         )

@@ -25,6 +25,7 @@ export default function CreateMatch({
   const [step, setStep] = useState(0)
   const [capacity, setCapacity] = useState(2)
   const [minutes, setMinutes] = useState('10')
+  const [tickLimit, setTickLimit] = useState<number | ''>(300)
   const [boardSize, setBoardSize] = useState(24)
   const [custom, setCustom] = useState<PreparedMap>()
   const [mapPanel, setMapPanel] = useState<'library' | 'new' | 'edit'>()
@@ -67,7 +68,7 @@ export default function CreateMatch({
       navigate(step + 1)
       return
     }
-    if (!online) return
+    if (!online || tickLimit === '') return
     setBusy(true)
     setError(undefined)
     try {
@@ -78,6 +79,7 @@ export default function CreateMatch({
           capacity,
           ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
           preparation_minutes: Number(minutes),
+          tick_limit: tickLimit,
         },
         key.current,
       )
@@ -133,6 +135,17 @@ export default function CreateMatch({
               value={minutes === '' ? '' : Number(minutes)}
               onValueChange={(value) => {
                 setMinutes(String(value))
+                optionsChanged()
+              }}
+            />
+            <NumberField
+              label="Лимит тиков"
+              min={1}
+              max={1000}
+              required
+              value={tickLimit}
+              onValueChange={(value) => {
+                setTickLimit(value)
                 optionsChanged()
               }}
             />
@@ -237,6 +250,10 @@ export default function CreateMatch({
             <div>
               <dt>Время на написание алгоритмов</dt>
               <dd>{minutes} мин.</dd>
+            </div>
+            <div>
+              <dt>Лимит тиков</dt>
+              <dd>{tickLimit}</dd>
             </div>
             <div>
               <dt>Размер карты</dt>

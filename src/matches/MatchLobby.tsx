@@ -326,6 +326,10 @@ function MatchLobbyContent({
               <dt>Время на написание алгоритмов</dt>
               <dd>{data.preparation_minutes} мин.</dd>
             </div>
+            <div>
+              <dt>Лимит тиков</dt>
+              <dd>{data.tick_limit}</dd>
+            </div>
           </dl>
           {paused && (
             <p role="status">Подготовка на паузе · осталось {remainingTime}</p>
@@ -372,6 +376,10 @@ function MatchLobbyContent({
                     <div>
                       <dt>Время на написание алгоритмов</dt>
                       <dd>{data.preparation_minutes} мин.</dd>
+                    </div>
+                    <div>
+                      <dt>Лимит тиков</dt>
+                      <dd>{data.tick_limit}</dd>
                     </div>
                   </dl>
                 </section>

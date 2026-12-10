@@ -37,6 +37,7 @@ class Match(SQLModel, table=True):
     board_size: int
     map_draft: dict | None = Field(default=None, sa_column=Column(JSON))
     preparation_minutes: int = 10
+    tick_limit: int | None = None
     status: str = "waiting"
     created_at: float
     request_id: str
