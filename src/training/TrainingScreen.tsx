@@ -424,7 +424,7 @@ export default function TrainingScreen({
               </button>
             ) : (
               <>
-                {stepMode && (
+                {(stepMode || run.arena.finished) && (
                   <div
                     className="match-actions"
                     role="group"
