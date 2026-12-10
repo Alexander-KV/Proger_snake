@@ -1,8 +1,9 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import './numberField.css'
 
 export default function NumberField({
   label,
+  icon,
   min,
   max,
   value,
@@ -10,6 +11,7 @@ export default function NumberField({
   onValueChange,
 }: {
   label: string
+  icon?: ReactNode
   min: number
   max: number
   value: number | ''
@@ -30,7 +32,10 @@ export default function NumberField({
 
   return (
     <div className="number-field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className="number-field-label">
+        {label}
+        {icon}
+      </label>
       <div className="number-field-control">
         <input
           id={id}

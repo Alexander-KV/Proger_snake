@@ -90,7 +90,10 @@ export default function CreateMatch({
   }
 
   return (
-    <form className="match-form" onSubmit={submit}>
+    <form
+      className={`match-form${step === 1 && editing ? ' match-form-wide' : ''}`}
+      onSubmit={submit}
+    >
       <ol className="match-create-steps" aria-label="Этапы создания матча">
         {steps.map((title, index) => (
           <li key={title} aria-current={index === step ? 'step' : undefined}>
@@ -180,6 +183,7 @@ export default function CreateMatch({
               </>
             ) : editing ? (
               <MapEditor
+                mode="match"
                 initial={mapPanel === 'edit' ? custom : undefined}
                 capacity={capacity}
                 onApply={selectMap}

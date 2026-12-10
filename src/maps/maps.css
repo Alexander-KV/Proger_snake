@@ -259,7 +259,7 @@
   display: none;
 }
 
-.map-manual-tools {
+.map-panel-tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
@@ -289,4 +289,41 @@
 .map-edit-actions svg {
   width: 1.3rem;
   height: 1.3rem;
+}
+
+.map-generation-fields {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.map-generation-fields .number-field-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.map-generation-fields .number-field-label .map-marker {
+  flex: 0 0 1.15rem;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.map-help-dialog ul {
+  display: grid;
+  gap: 0.65rem;
+  margin-block: 1rem;
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+
+.map-density-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.map-density-label .map-marker {
+  width: 1.15rem;
+  height: 1.15rem;
 }
