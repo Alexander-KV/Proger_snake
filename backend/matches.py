@@ -46,6 +46,7 @@ class CreateMatch(BaseModel):
 
 class MatchTarget(BaseModel):
     match_id: MatchId
+    invited: bool = False
 
 
 class SelectSkin(MatchTarget):
@@ -192,6 +193,18 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
             for player_id, name in participants(db, match.id)
         ]
 
+    if match.status == "waiting":
+        invited_ids = set(
+            db.exec(
+                select(MatchMembership.team_id).where(
+                    MatchMembership.match_id == match.id,
+                    MatchMembership.invited,
+                )
+            )
+        )
+        for player in players:
+            player["invited"] = player["id"] in invited_ids
+
     role = "spectator"
     if account.role == "organizer" and team_id == match.organizer_team_id:
         role = "organizer"
@@ -314,7 +327,14 @@ def update_match(db: Session, team_id: int, action: str, data: MatchTarget) -> b
         require_available(membership)
         if player_count(db, match_id) >= match.capacity:
             raise MatchError("match_full", "Все места в этом лобби заняты.")
-        db.add(MatchMembership(team_id=team_id, match_id=match_id, role="participant"))
+        db.add(
+            MatchMembership(
+                team_id=team_id,
+                match_id=match_id,
+                role="participant",
+                invited=data.invited,
+            )
+        )
     elif action == "leave_match":
         if team_id == match.organizer_team_id:
             raise MatchError("forbidden", "Организатор может закрыть лобби.")

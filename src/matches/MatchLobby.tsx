@@ -4,6 +4,7 @@ import MatchArena, { MatchScores } from './MatchArena'
 import MatchRoundArena from './MatchRoundArena'
 import MatchControls from './MatchControls'
 import MatchGuide from './MatchGuide'
+import MatchInvitation from './MatchInvitation'
 import MatchLatency from './MatchLatency'
 import PreparationClock from './PreparationClock'
 import SnakeSkinMenu from './SnakeSkinMenu'
@@ -18,6 +19,7 @@ type LobbyProps = {
   socket: MatchSocket
   online: boolean
   matchId: number
+  canJoinByInvite: boolean
   onBack: () => void
 }
 
@@ -42,6 +44,7 @@ function MatchLobbyContent({
   socket,
   online,
   matchId,
+  canJoinByInvite,
   onBack,
   subscription: { data, error, retry },
 }: LobbyProps & { subscription: ReturnType<typeof useMatchSubscription> }) {
@@ -73,6 +76,7 @@ function MatchLobbyContent({
 
   async function act(
     action:
+      | 'join_match'
       | 'close_match'
       | 'leave_match'
       | 'start_preparation'
@@ -223,7 +227,12 @@ function MatchLobbyContent({
           <ul className="match-team-list match-participant-list">
             {data.participants.map((team) => (
               <li key={team.id}>
-                <span>{team.name}</span>
+                <span>
+                  {team.name}
+                  {waiting && team.invited && (
+                    <span className="match-muted"> (приглашён)</span>
+                  )}
+                </span>
                 {data.organizer.id === team.id && (
                   <span className="match-muted">Организатор</span>
                 )}
@@ -257,6 +266,20 @@ function MatchLobbyContent({
             returnButton.current?.focus()
           }}
         />
+      )}
+      {isOrganizer && waiting && <MatchInvitation matchId={matchId} />}
+      {canJoinByInvite && !isParticipant && waiting && (
+        <button
+          className="match-button is-primary"
+          disabled={busy || !online || data.participant_count >= data.capacity}
+          onClick={() => void act('join_match', { invited: true })}
+        >
+          {busy
+            ? 'Подключаемся…'
+            : data.participant_count >= data.capacity
+              ? 'Все места заняты'
+              : 'Присоединиться'}
+        </button>
       )}
       {isParticipant && waiting && (
         <button

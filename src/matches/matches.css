@@ -577,3 +577,42 @@
   gap: 0.75rem;
   margin-top: 1.5rem;
 }
+
+.match-invitation {
+  margin-top: 1rem;
+}
+
+.match-invitation-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 1rem;
+}
+
+.match-invitation-link {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.match-invitation-link label {
+  font-weight: 700;
+}
+
+.match-invitation-link input {
+  width: 100%;
+  padding: 0.65rem;
+  border: 1px solid #a49a9e;
+}
+
+.match-invitation-qr {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+}
+
+.match-invitation [role='status']:not(:empty) {
+  margin-top: 0.75rem;
+}

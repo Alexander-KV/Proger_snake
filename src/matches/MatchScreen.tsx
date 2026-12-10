@@ -43,12 +43,17 @@ export default function MatchScreen({
 
   const online = connection === 'online'
   const creating = route === 'new' || route === 'new-from-list'
+  const invitation = typeof route === 'string' && route.endsWith('?invite')
+  const matchId = invitation
+    ? Number(route.slice(0, -'?invite'.length))
+    : Number(route)
+  const lobby = Number.isSafeInteger(matchId)
   const title = creating
     ? 'Создать матч'
     : route === 'list'
       ? 'Матчи'
-      : 'Матч #' + route
-  const backToList = typeof route === 'number' || route === 'new-from-list'
+      : 'Матч #' + matchId
+  const backToList = lobby || route === 'new-from-list'
   const previous = backToList ? () => openMatchRoute('list') : onMenu
   function navigate(target: MatchRoute) {
     if (getMatchRoute() === route) openMatchRoute(target)
@@ -90,7 +95,7 @@ export default function MatchScreen({
         onBack={previous}
         label={backToList ? 'Список матчей' : undefined}
       />
-      {typeof route !== 'number' && renderHeader()}
+      {!lobby && renderHeader()}
       {creating && role !== 'organizer' ? (
         <p>Создавать матчи могут только организаторы.</p>
       ) : creating ? (
@@ -113,7 +118,8 @@ export default function MatchScreen({
           key={route}
           socket={socket}
           online={online}
-          matchId={route}
+          matchId={matchId}
+          canJoinByInvite={invitation && role === 'participant'}
           renderHeader={renderHeader}
           onBack={() => navigate('list')}
         />

@@ -88,15 +88,22 @@ def test_snapshots_create_retry_join_leave_and_close(server):
         assert subscribe(a, "lobby", match_id=match)["board_size"] == 24
 
         assert subscribe(b, "lobby", match_id=match)["my_role"] == "spectator"
-        assert send(b, "join_match", {"match_id": match})["payload"]["id"] == match
-        assert a.receive_json()["payload"]["participant_count"] == 1
+        assert (
+            send(b, "join_match", {"match_id": match, "invited": True})["payload"]["id"]
+            == match
+        )
+        joined = a.receive_json()["payload"]
+        assert joined["participant_count"] == 1
+        assert joined["participants"][0]["invited"] is True
         assert send(b, "join_match", {"match_id": match})["payload"]["id"] == match
         assert subscribe(b, "lobby", match_id=match)["my_role"] == "participant"
         assert send(b, "close_match", {"match_id": match})["code"] == "forbidden"
         assert send(b, "leave_match", {"match_id": match})["type"] == "result"
         assert a.receive_json()["payload"]["participant_count"] == 0
         assert send(b, "join_match", {"match_id": match})["type"] == "result"
-        assert subscribe(b, "lobby", match_id=match)["participant_count"] == 1
+        assert (
+            subscribe(b, "lobby", match_id=match)["participants"][0]["invited"] is False
+        )
         assert send(a, "close_match", {"match_id": match})["type"] == "result"
         assert b.receive_json()["code"] == "match_closed"
         assert subscribe(b, "list") == {"matches": [], "current_match_id": None}

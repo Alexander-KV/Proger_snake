@@ -116,6 +116,15 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 connection.execute(
                     text("ALTER TABLE matches ADD COLUMN tick_limit INTEGER")
                 )
+            if not any(
+                column["name"] == "invited"
+                for column in inspect(connection).get_columns("match_memberships")
+            ):
+                connection.execute(
+                    text(
+                        "ALTER TABLE match_memberships ADD COLUMN invited BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                )
         await matches.resume_rounds()
         try:
             yield

@@ -49,6 +49,7 @@ class MatchMembership(SQLModel, table=True):
     team_id: int = Field(primary_key=True, foreign_key="teams.id")
     match_id: int = Field(foreign_key="matches.id", index=True)
     role: str
+    invited: bool = False
 
 
 class MatchRound(SQLModel, table=True):

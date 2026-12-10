@@ -1,4 +1,5 @@
-export type MatchRoute = 'list' | 'new' | 'new-from-list' | 'maps' | number
+export type MatchRoute =
+  'list' | 'new' | 'new-from-list' | 'maps' | number | `${number}?invite`
 
 export function getMatchRoute(): MatchRoute | null {
   const hash = window.location.hash
@@ -6,8 +7,10 @@ export function getMatchRoute(): MatchRoute | null {
   if (hash === '#/matches') return 'list'
   if (hash === '#/matches/new?from=list') return 'new-from-list'
   if (hash === '#/matches/new') return 'new'
-  const id = Number(/^#\/matches\/([1-9]\d*)$/.exec(hash)?.[1])
-  return Number.isSafeInteger(id) ? id : null
+  const match = /^#\/matches\/([1-9]\d*)(\?invite)?$/.exec(hash)
+  const id = Number(match?.[1])
+  if (!Number.isSafeInteger(id)) return null
+  return match?.[2] ? `${id}?invite` : id
 }
 
 export function watchMatchRoute(listener: () => void) {

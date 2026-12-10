@@ -51,7 +51,7 @@ export type AlgorithmVersion = {
 
 export type MatchLobbyData = MatchSummary & {
   organizer: TeamLabel
-  participants: TeamLabel[]
+  participants: (TeamLabel & { invited?: boolean })[]
   my_role: MatchRole
   my_team_id: number
   preparation_minutes: number
