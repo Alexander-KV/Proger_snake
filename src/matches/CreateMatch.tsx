@@ -151,7 +151,7 @@ export default function CreateMatch({
             />
           </fieldset>
         ) : step === 1 ? (
-          <>
+          <div className="match-map-step">
             {!editing && (
               <div
                 className="map-toolbar"
@@ -240,7 +240,7 @@ export default function CreateMatch({
                 </label>
               </div>
             )}
-          </>
+          </div>
         ) : (
           <dl className="match-setting-summary">
             <div>

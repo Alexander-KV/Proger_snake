@@ -437,7 +437,7 @@ export default function MapEditor({
   const generationHelp = activeTab === 'generation'
 
   return (
-    <div className="map-editor">
+    <div className={`map-editor${matchMode ? ' map-editor-match' : ''}`}>
       <div className="map-editor-board">
         {map ? (
           <fieldset disabled={busy || !dimensionsValid} className="map-paint">
@@ -464,35 +464,38 @@ export default function MapEditor({
         ) : null}
       </div>
       <div className="map-editor-controls">
-        <div
-          className="preparation-tabs"
-          role="tablist"
-          aria-label="Настройки карты"
-        >
-          {tabs.map(([id, label], index) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={tabId + '-tab-' + id}
-              aria-controls={tabId + '-' + id}
-              aria-selected={activeTab === id}
-              tabIndex={activeTab === id ? 0 : -1}
-              onClick={() => setActiveTab(id)}
-              onKeyDown={(event) => {
-                const offsets = { ArrowLeft: -1, ArrowRight: 1 }
-                const offset = offsets[event.key as keyof typeof offsets]
-                if (!offset) return
-                event.preventDefault()
-                const [next] =
-                  tabs[(index + offset + tabs.length) % tabs.length]
-                setActiveTab(next)
-                document.getElementById(tabId + '-tab-' + next)?.focus()
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="map-editor-tab-row">
+          <div
+            className="preparation-tabs"
+            role="tablist"
+            aria-label="Настройки карты"
+          >
+            {tabs.map(([id, label], index) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={tabId + '-tab-' + id}
+                aria-controls={tabId + '-' + id}
+                aria-selected={activeTab === id}
+                tabIndex={activeTab === id ? 0 : -1}
+                onClick={() => setActiveTab(id)}
+                onKeyDown={(event) => {
+                  const offsets = { ArrowLeft: -1, ArrowRight: 1 }
+                  const offset = offsets[event.key as keyof typeof offsets]
+                  if (!offset) return
+                  event.preventDefault()
+                  const [next] =
+                    tabs[(index + offset + tabs.length) % tabs.length]
+                  setActiveTab(next)
+                  document.getElementById(tabId + '-tab-' + next)?.focus()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {matchMode && generationHelp && helpButton}
         </div>
         <section
           className="match-setup-panel map-tool-section"
@@ -552,7 +555,7 @@ export default function MapEditor({
         >
           {activeTab === 'generation' && (
             <>
-              {helpButton}
+              {!matchMode && helpButton}
               <div className="match-setup-panel map-panel-tools">
                 <div className="map-generation-fields">
                   <fieldset
@@ -731,7 +734,7 @@ export default function MapEditor({
         )}
         {notice && <p role="status">{notice}</p>}
         {(onCancel || onApply) && (
-          <div className="map-toolbar">
+          <div className="match-actions map-editor-footer">
             {onCancel && (
               <button
                 type="button"
