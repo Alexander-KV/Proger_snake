@@ -9,7 +9,7 @@ export default function AlgorithmHelp() {
         тактами как JSON до 16 КиБ.
       </p>
       <dl>
-        <dt>Поле и время</dt>
+        <dt>Карта и время</dt>
         <dd>
           <code>width</code>, <code>height</code>, <code>tick</code>,{' '}
           <code>ticks_remaining</code>. Координаты <code>[x, y]</code>{' '}

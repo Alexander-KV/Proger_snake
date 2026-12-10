@@ -102,6 +102,13 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                         "ALTER TABLE matches ADD COLUMN preparation_minutes INTEGER NOT NULL DEFAULT 10"
                     )
                 )
+            if not any(
+                column["name"] == "map_draft"
+                for column in inspect(connection).get_columns("matches")
+            ):
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN map_draft JSON")
+                )
         await matches.resume_rounds()
         try:
             yield

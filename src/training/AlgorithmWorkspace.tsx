@@ -343,7 +343,7 @@ export default function AlgorithmWorkspace({
               aria-expanded={training}
               onClick={() => setTraining(!training)}
             >
-              {training ? 'Закрыть тестовое поле' : 'Открыть тестовое поле'}
+              {training ? 'Закрыть тестовую карту' : 'Открыть тестовую карту'}
             </button>
           </div>
           {notice && (

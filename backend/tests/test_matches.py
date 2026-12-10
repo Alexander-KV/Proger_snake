@@ -347,3 +347,45 @@ def test_ping_returns_matching_response(server):
             "request_id": key,
             "payload": {},
         }
+
+
+def test_organizer_can_save_and_use_rectangular_map(server):
+    host = register(server, "MapHost", "organizer")
+    draft = {
+        "config": {"width": 20, "height": 12, "snake_count": 2},
+        "seed": 42,
+        "objects": [{"cell": [10, 5], "kind": "water"}],
+    }
+    invalid_draft = {**draft, "objects": [{"cell": [3, 2], "kind": "water"}]}
+    invalid = server.post(
+        "/api/training/maps",
+        headers=host,
+        json={"name": "Река", "draft": invalid_draft},
+    )
+    assert invalid.status_code == 422
+    saved = server.post(
+        "/api/training/maps", headers=host, json={"name": "Река", "draft": draft}
+    )
+    assert saved.status_code == 201
+    assert saved.json()["arena"]["water"] == [[10, 5]]
+    map_id = saved.json()["id"]
+    outsider = register(server, "OtherHost", "organizer")
+    assert (
+        server.delete(f"/api/training/maps/{map_id}", headers=outsider).status_code
+        == 404
+    )
+    with server.websocket_connect("/api/ws", headers=host) as socket:
+        request_id = uuid4().hex
+        settings = {"capacity": 2, "map_draft": draft}
+        match = send(socket, "create_match", settings, request_id)
+        assert match["type"] == "result"
+        assert (
+            server.delete(f"/api/training/maps/{map_id}", headers=host).status_code
+            == 204
+        )
+        assert (
+            send(socket, "create_match", settings, request_id)["payload"]
+            == match["payload"]
+        )
+        lobby = subscribe(socket, "lobby", match_id=match["payload"]["id"])
+        assert (lobby["board_size"], lobby["board_height"]) == (20, 12)

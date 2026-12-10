@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import AuthDialog, { type Team } from './AuthDialog'
+import MyMaps from './maps/MapLibrary'
 import MatchScreen from './matches/MatchScreen'
 import {
   getMatchRoute,
@@ -16,6 +17,10 @@ const sections = [
   {
     title: 'Матчи',
     description: 'Найди матч для игры или просмотра.',
+  },
+  {
+    title: 'Мои карты',
+    description: 'Создавай карты для своих матчей.',
   },
   {
     title: 'Команды',
@@ -103,7 +108,8 @@ function App() {
       ({ index }) =>
         !(
           (team?.role === 'participant' && index === 0) ||
-          (team?.role === 'organizer' && index === 2)
+          (team?.role !== 'organizer' && index === 2) ||
+          (team?.role === 'organizer' && index === 3)
         ),
     )
 
@@ -113,9 +119,9 @@ function App() {
       setAuthMode('required')
       return
     }
-    if (index === 0 || index === 1) {
+    if (index <= 2) {
       setActiveSection(null)
-      openMatchRoute(index === 0 ? 'new' : 'list')
+      openMatchRoute(index === 0 ? 'new' : index === 1 ? 'list' : 'maps')
       return
     }
     setActiveSection(index)
@@ -150,7 +156,13 @@ function App() {
 
   function returnToMenu() {
     const previous =
-      matchRoute === 'new' ? 0 : matchRoute !== null ? 1 : activeSection
+      matchRoute === 'new'
+        ? 0
+        : matchRoute === 'maps'
+          ? 2
+          : matchRoute !== null
+            ? 1
+            : activeSection
     openMatchRoute(null)
     setActiveSection(null)
     requestAnimationFrame(() => {
@@ -272,7 +284,26 @@ function App() {
         </div>
       </dialog>
 
-      {matchRoute !== null ? (
+      {matchRoute === 'maps' ? (
+        team?.role === 'organizer' ? (
+          <MyMaps key={team.username} onMenu={returnToMenu} />
+        ) : (
+          <main id="main" className="match-screen">
+            <p role="status">
+              {sessionLoading
+                ? 'Проверяем сессию…'
+                : 'Мои карты доступны организатору.'}
+            </p>
+            <button
+              type="button"
+              className="match-button"
+              onClick={returnToMenu}
+            >
+              ← Главное меню
+            </button>
+          </main>
+        )
+      ) : matchRoute !== null ? (
         team ? (
           <MatchScreen
             route={matchRoute}

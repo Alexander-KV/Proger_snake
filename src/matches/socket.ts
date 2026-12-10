@@ -14,6 +14,7 @@ export type MatchSummary = {
   id: number
   capacity: number
   board_size: number
+  board_height?: number
   participant_count: number
   status: MatchStatus
 }
@@ -77,6 +78,7 @@ export type MatchLobbyData = MatchSummary & {
 export type CreateMatchInput = {
   capacity: number
   board_size: number
+  board_height?: number
 }
 
 export type MatchView = { view: 'list' } | { view: 'lobby'; match_id: number }

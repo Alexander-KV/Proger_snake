@@ -35,6 +35,7 @@ class Match(SQLModel, table=True):
     organizer_role: str
     capacity: int
     board_size: int
+    map_draft: dict | None = Field(default=None, sa_column=Column(JSON))
     preparation_minutes: int = 10
     status: str = "waiting"
     created_at: float

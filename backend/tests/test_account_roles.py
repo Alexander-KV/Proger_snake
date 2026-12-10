@@ -62,4 +62,12 @@ def test_organizers_manage_multiple_matches_and_watch_without_joining(tmp_path):
             assert viewer.receive_json()["payload"]["participant_count"] == 1
             assert send(owner, "close_match", target)["type"] == "result"
             assert subscribe(owner, "lobby", match_id=second)["my_role"] == "organizer"
-        assert client.get("/api/training/maps", headers=guest).status_code == 403
+        assert client.get("/api/training/maps", headers=guest).json() == []
+        assert (
+            client.post(
+                "/api/training/validate",
+                headers=guest,
+                json={"source": "def decide(state, memory): pass"},
+            ).status_code
+            == 403
+        )

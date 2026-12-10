@@ -72,12 +72,21 @@ export type AlgorithmIssue = {
 }
 
 export type Validation = { ok: boolean; error: AlgorithmIssue | null }
-export type Draft = { config: Config; seed: number; cleared: boolean }
+export type MapObject =
+  'obstacle' | 'water' | 'normal' | 'gold' | 'poison' | 'shield'
+export type Placement = { cell: Cell; kind: MapObject }
+export type Draft = {
+  config: Config
+  seed: number
+  cleared: boolean
+  objects?: Placement[] | null
+}
 export type PreparedMap = {
   id?: number
   name?: string
   draft: Draft
   arena: Arena
+  reserved?: Cell[]
   bots?: Bot[]
 }
 export type MapOption = { id: number; name: string }
@@ -85,10 +94,16 @@ export type Run = { id: string; arena: Arena; error: AlgorithmIssue | null }
 
 export async function trainingRequest<T>(
   path: string,
-  options: { method?: string; body?: object; acceptConflict?: boolean } = {},
+  options: {
+    method?: string
+    body?: object
+    acceptConflict?: boolean
+    signal?: AbortSignal
+  } = {},
 ): Promise<T> {
   const response = await fetch('/api/training' + path, {
     method: options.method,
+    signal: options.signal,
     headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
     body: options.body ? JSON.stringify(options.body) : undefined,
   })
@@ -102,7 +117,7 @@ export async function trainingRequest<T>(
       typeof detail === 'string'
         ? detail
         : response.status === 422
-          ? 'Проверьте настройки поля и размер исходного кода.'
+          ? 'Проверьте настройки карты и размер исходного кода.'
           : 'Не удалось выполнить запрос. Попробуйте ещё раз.',
     )
   }

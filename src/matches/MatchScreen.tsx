@@ -3,6 +3,7 @@ import type { AccountRole } from '../AuthDialog'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
 import MatchLobby from './MatchLobby'
+import MatchPageHeader, { MatchBackButton } from './MatchPageHeader'
 import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
 import {
   MatchSocket,
@@ -24,7 +25,7 @@ export default function MatchScreen({
   onExpired,
   onMenu,
 }: {
-  route: MatchRoute
+  route: Exclude<MatchRoute, 'maps'>
   role: AccountRole
   onExpired: () => void
   onMenu: () => void
@@ -41,24 +42,21 @@ export default function MatchScreen({
   }, [route])
 
   const online = connection === 'online'
-  const title =
-    route === 'new'
-      ? 'Создать матч'
-      : route === 'list'
-        ? 'Матчи'
-        : 'Матч #' + route
-  const previous =
-    route === 'new' || route === 'list' ? onMenu : () => openMatchRoute('list')
+  const creating = route === 'new' || route === 'new-from-list'
+  const title = creating
+    ? 'Создать матч'
+    : route === 'list'
+      ? 'Матчи'
+      : 'Матч #' + route
+  const backToList = typeof route === 'number' || route === 'new-from-list'
+  const previous = backToList ? () => openMatchRoute('list') : onMenu
   function navigate(target: MatchRoute) {
     if (getMatchRoute() === route) openMatchRoute(target)
   }
   function renderHeader(match?: MatchLobbyData) {
     return (
       <>
-        <header className="match-header">
-          <h1 ref={heading} tabIndex={-1}>
-            {title}
-          </h1>
+        <MatchPageHeader title={title} headingRef={heading}>
           {match && (
             <div className="match-header-details">
               <p className="match-role">{matchRoles[match.my_role]}</p>
@@ -67,7 +65,7 @@ export default function MatchScreen({
               </p>
             </div>
           )}
-        </header>
+        </MatchPageHeader>
         {connection !== 'online' && (
           <div className="match-connection">
             <p role="status">
@@ -88,18 +86,19 @@ export default function MatchScreen({
 
   return (
     <main className="match-screen" id="main">
-      <button className="match-link match-back" onClick={previous}>
-        {typeof route === 'number' ? '← К матчам' : '← Главное меню'}
-      </button>
+      <MatchBackButton
+        onBack={previous}
+        label={backToList ? 'Список матчей' : undefined}
+      />
       {typeof route !== 'number' && renderHeader()}
-      {route === 'new' && role !== 'organizer' ? (
+      {creating && role !== 'organizer' ? (
         <p>Создавать матчи могут только организаторы.</p>
-      ) : route === 'new' ? (
+      ) : creating ? (
         <CreateMatch
           socket={socket}
           online={online}
           onCreated={navigate}
-          onCancel={onMenu}
+          onCancel={previous}
         />
       ) : route === 'list' ? (
         <MatchList
@@ -107,7 +106,7 @@ export default function MatchScreen({
           socket={socket}
           online={online}
           onOpen={navigate}
-          onCreate={() => navigate('new')}
+          onCreate={() => navigate('new-from-list')}
         />
       ) : (
         <MatchLobby

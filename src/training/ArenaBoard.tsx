@@ -48,9 +48,9 @@ export function ArenaBoard({
   ]
 
   return (
-    <section className="algorithm-field" aria-label="Игровое поле">
+    <section className="algorithm-field" aria-label="Игровая карта">
       <div className="match-field-caption">
-        <h2>Игровое поле</h2>
+        <h2>Игровая карта</h2>
         <span>
           {arena.width} × {arena.height} · Такт {arena.tick}/{arena.tick_limit}
         </span>
@@ -112,7 +112,7 @@ export function ArenaBoard({
         </div>
         {overlay}
       </div>
-      <ul className="arena-legend" aria-label="Обозначения поля">
+      <ul className="arena-legend" aria-label="Обозначения карты">
         {Object.entries(legend).map(([kind, name]) => (
           <li key={kind}>
             <span aria-hidden="true" className={`arena-${kind}`} />

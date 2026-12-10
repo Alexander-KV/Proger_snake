@@ -1,9 +1,13 @@
+import NumberField from '../components/NumberField'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { MapLibrary } from '../maps/MapLibrary'
+import MapEditor, { SelectedMap } from '../maps/MapEditor'
+import type { PreparedMap } from '../training/api'
 import { MatchError, MatchSocket, requestId } from './socket'
 
 const steps = [
   'Настройки матча',
-  'Настройка поля',
+  'Настройка карты',
   'Проверка настроек',
 ] as const
 
@@ -22,6 +26,8 @@ export default function CreateMatch({
   const [capacity, setCapacity] = useState(2)
   const [minutes, setMinutes] = useState('10')
   const [boardSize, setBoardSize] = useState(24)
+  const [custom, setCustom] = useState<PreparedMap>()
+  const [mapPanel, setMapPanel] = useState<'library' | 'new' | 'edit'>()
   const [error, setError] = useState<MatchError>()
   const [busy, setBusy] = useState(false)
   const key = useRef<string | undefined>(undefined)
@@ -35,6 +41,15 @@ export default function CreateMatch({
     }
   }, [step])
 
+  const editing = mapPanel === 'new' || mapPanel === 'edit'
+  const compatible = !custom || custom.arena.snakes.length >= capacity
+
+  function selectMap(value: PreparedMap | undefined) {
+    setCustom(value)
+    setMapPanel(undefined)
+    optionsChanged()
+  }
+
   function navigate(next: number) {
     focusStep.current = true
     setStep(next)
@@ -47,7 +62,7 @@ export default function CreateMatch({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || (step === 1 && (mapPanel || !compatible))) return
     if (step < steps.length - 1) {
       navigate(step + 1)
       return
@@ -61,7 +76,7 @@ export default function CreateMatch({
         'create_match',
         {
           capacity,
-          board_size: boardSize,
+          ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
           preparation_minutes: Number(minutes),
         },
         key.current,
@@ -90,56 +105,125 @@ export default function CreateMatch({
         <h2 id="match-create-step" ref={heading} tabIndex={-1}>
           {steps[step]}
         </h2>
-        {step < 2 ? (
+        {step === 0 ? (
           <fieldset
             disabled={busy}
             className="match-settings"
             onChange={optionsChanged}
           >
-            {step === 0 ? (
+            <label>
+              <span>Количество команд</span>
+              <select
+                value={capacity}
+                onChange={(event) => setCapacity(Number(event.target.value))}
+              >
+                {[2, 3, 4].map((count) => (
+                  <option key={count}>{count}</option>
+                ))}
+              </select>
+            </label>
+            <NumberField
+              label="Время на написание алгоритмов, мин."
+              min={1}
+              max={120}
+              required
+              value={minutes === '' ? '' : Number(minutes)}
+              onValueChange={(value) => {
+                setMinutes(String(value))
+                optionsChanged()
+              }}
+            />
+          </fieldset>
+        ) : step === 1 ? (
+          <>
+            {!editing && (
+              <div
+                className="map-toolbar"
+                role="group"
+                aria-label="Источник карты"
+              >
+                <button
+                  type="button"
+                  className="match-button"
+                  aria-pressed={!custom && !mapPanel}
+                  onClick={() => selectMap(undefined)}
+                >
+                  Стандартная карта
+                </button>
+                <button
+                  type="button"
+                  className="match-button"
+                  aria-pressed={mapPanel === 'library'}
+                  onClick={() => setMapPanel('library')}
+                >
+                  Мои карты
+                </button>
+                <button
+                  type="button"
+                  className="match-button"
+                  onClick={() => setMapPanel('new')}
+                >
+                  Создать карту
+                </button>
+              </div>
+            )}
+            {mapPanel === 'library' ? (
               <>
+                <MapLibrary capacity={capacity} onSelect={selectMap} />
+                <button
+                  type="button"
+                  className="match-button"
+                  onClick={() => setMapPanel(undefined)}
+                >
+                  К настройке карты
+                </button>
+              </>
+            ) : editing ? (
+              <MapEditor
+                initial={mapPanel === 'edit' ? custom : undefined}
+                capacity={capacity}
+                onApply={selectMap}
+                onCancel={() => setMapPanel(undefined)}
+              />
+            ) : custom ? (
+              <>
+                <SelectedMap map={custom} />
+                {compatible && (
+                  <button
+                    type="button"
+                    className="match-button"
+                    onClick={() => setMapPanel('edit')}
+                  >
+                    Редактировать карту
+                  </button>
+                )}
+                {!compatible && (
+                  <p className="match-error" role="alert">
+                    На карте не хватает стартовых позиций для выбранного числа
+                    команд.
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="match-settings" onChange={optionsChanged}>
                 <label>
-                  <span>Количество команд</span>
+                  <span>Размер карты</span>
                   <select
-                    value={capacity}
+                    value={boardSize}
                     onChange={(event) =>
-                      setCapacity(Number(event.target.value))
+                      setBoardSize(Number(event.target.value))
                     }
                   >
-                    {[2, 3, 4].map((count) => (
-                      <option key={count}>{count}</option>
+                    {[16, 24, 32].map((size) => (
+                      <option key={size} value={size}>
+                        {size} × {size}
+                      </option>
                     ))}
                   </select>
                 </label>
-                <label>
-                  <span>Время на написание алгоритмов, мин.</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={120}
-                    step={1}
-                    required
-                    value={minutes}
-                    onChange={(event) => setMinutes(event.target.value)}
-                  />
-                </label>
-              </>
-            ) : (
-              <label>
-                <span>Размер поля</span>
-                <select
-                  value={boardSize}
-                  onChange={(event) => setBoardSize(Number(event.target.value))}
-                >
-                  {[16, 24, 32].map((size) => (
-                    <option key={size} value={size}>
-                      {size} × {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              </div>
             )}
-          </fieldset>
+          </>
         ) : (
           <dl className="match-setting-summary">
             <div>
@@ -151,9 +235,11 @@ export default function CreateMatch({
               <dd>{minutes} мин.</dd>
             </div>
             <div>
-              <dt>Размер поля</dt>
+              <dt>Размер карты</dt>
               <dd>
-                {boardSize} × {boardSize}
+                {custom
+                  ? `${custom.name} · ${custom.arena.width} × ${custom.arena.height}`
+                  : `${boardSize} × ${boardSize}`}
               </dd>
             </div>
           </dl>
@@ -164,23 +250,27 @@ export default function CreateMatch({
           {error.message}
         </p>
       )}
-      <div className="match-actions">
-        <button
-          type="button"
-          className="match-button"
-          onClick={step ? () => navigate(step - 1) : onCancel}
-          disabled={busy}
-        >
-          {step ? 'Назад' : 'Отмена'}
-        </button>
-        <button
-          type="submit"
-          className="match-button is-primary"
-          disabled={busy || (step === 2 && !online)}
-        >
-          {step < 2 ? 'Далее' : busy ? 'Создаём…' : 'Создать матч'}
-        </button>
-      </div>
+      {!(step === 1 && mapPanel) && (
+        <div className="match-actions">
+          <button
+            type="button"
+            className="match-button"
+            onClick={step ? () => navigate(step - 1) : onCancel}
+            disabled={busy}
+          >
+            {step ? 'Назад' : 'Отмена'}
+          </button>
+          <button
+            type="submit"
+            className="match-button is-primary"
+            disabled={
+              busy || (step === 1 && !compatible) || (step === 2 && !online)
+            }
+          >
+            {step < 2 ? 'Далее' : busy ? 'Создаём…' : 'Создать матч'}
+          </button>
+        </div>
+      )}
     </form>
   )
 }

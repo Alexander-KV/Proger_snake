@@ -1,3 +1,4 @@
+import NumberField from '../components/NumberField'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArenaBoard, ArenaResults } from './ArenaBoard'
 import { arenaColors } from './arenaColors'
@@ -244,7 +245,7 @@ export default function TrainingScreen({
       })
       if (!active.current) return
       setMap(result)
-      setNotice(kind === 'clear' ? 'Поле очищено.' : 'Карта готова.')
+      setNotice(kind === 'clear' ? 'Карта очищена.' : 'Карта готова.')
     })
   }
 
@@ -512,25 +513,19 @@ export default function TrainingScreen({
           <summary>Карта и соперники</summary>
           <fieldset disabled={busy}>
             <legend className="sr-only">Карта и соперники</legend>
-            <h4>Параметры поля</h4>
+            <h4>Параметры карты</h4>
             <div className="training-settings">
               {settings.map(({ key, label, min, max }) => (
-                <label key={key}>
-                  {label}
-                  <input
-                    type="number"
-                    min={min}
-                    max={max}
-                    step={1}
-                    value={Number.isNaN(config[key]) ? '' : config[key]}
-                    onChange={(event) =>
-                      setConfig({
-                        ...config,
-                        [key]: event.target.valueAsNumber,
-                      })
-                    }
-                  />
-                </label>
+                <NumberField
+                  key={key}
+                  label={label}
+                  min={min}
+                  max={max}
+                  value={Number.isFinite(config[key]) ? config[key] : ''}
+                  onValueChange={(value) =>
+                    setConfig({ ...config, [key]: value === '' ? NaN : value })
+                  }
+                />
               ))}
             </div>
             <p className="match-muted">Укажите 0, чтобы отключить объект.</p>
@@ -549,7 +544,7 @@ export default function TrainingScreen({
                 disabled={!valid}
                 onClick={() => prepare('clear')}
               >
-                Очистить поле
+                Очистить карту
               </button>
             </div>
             <h4>Соперники</h4>

@@ -9,10 +9,10 @@ from backend.models import MatchRound, Team
 from backend.training.state import decode_state
 
 
-@pytest.mark.parametrize("early_start", [False, True])
+@pytest.mark.parametrize(("early_start", "custom_map"), [(False, False), (True, True)])
 @pytest.mark.parametrize("with_second_submission", [True, False])
 def test_preparation_cutoff_versions_and_results_access(
-    tmp_path, monkeypatch, with_second_submission, early_start
+    tmp_path, monkeypatch, with_second_submission, early_start, custom_map
 ):
     engine = create_engine(f"sqlite:///{tmp_path / 'match.db'}")
     SQLModel.metadata.create_all(engine)
@@ -37,9 +37,18 @@ def test_preparation_cutoff_versions_and_results_access(
         with Session(engine) as db:
             return mutate(db, id, action, data, key)
 
-    match, _, _ = act(
-        1, "create_match", board_size=16, capacity=3, preparation_minutes=2
+    settings = (
+        {
+            "map_draft": {
+                "config": {"width": 20, "height": 12, "snake_count": 3},
+                "seed": 42,
+                "objects": [{"cell": [10, 5], "kind": "water"}],
+            }
+        }
+        if custom_map
+        else {"board_size": 16}
     )
+    match, _, _ = act(1, "create_match", capacity=3, preparation_minutes=2, **settings)
     target = {"match_id": match}
     for id in (2, 3, 4):
         act(id, "join_match", **target)
@@ -100,6 +109,9 @@ def test_preparation_cutoff_versions_and_results_access(
             "countdown" if with_second_submission else "finished"
         )
         assert len(state.snakes) in (0, 2)
+        if custom_map:
+            assert (state.width, state.height) == (20, 12)
+            assert state.water == {(10, 5)}
         if with_second_submission:
             assert result["starts_at"] == now + 3
             assert result["arena"]["tick"] == 0

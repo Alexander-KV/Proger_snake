@@ -317,9 +317,9 @@ function MatchLobbyContent({
           <h2 id="match-setup-title">Настройки матча</h2>
           <dl className="match-setting-summary">
             <div>
-              <dt>Размер поля</dt>
+              <dt>Размер карты</dt>
               <dd>
-                {data.board_size} × {data.board_size}
+                {data.board_size} × {data.board_height ?? data.board_size}
               </dd>
             </div>
             <div>
@@ -363,9 +363,10 @@ function MatchLobbyContent({
                   <h2 id="preparation-settings-title">Параметры матча</h2>
                   <dl className="match-setting-summary">
                     <div>
-                      <dt>Размер поля</dt>
+                      <dt>Размер карты</dt>
                       <dd>
-                        {data.board_size} × {data.board_size}
+                        {data.board_size} ×{' '}
+                        {data.board_height ?? data.board_size}
                       </dd>
                     </div>
                     <div>

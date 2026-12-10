@@ -68,7 +68,7 @@ export default function MatchList({
             <tr>
               <th scope="col">ID</th>
               <th scope="col">Команды</th>
-              <th scope="col">Поле</th>
+              <th scope="col">Карта</th>
               <th scope="col">Статус</th>
               <th scope="col">Действие</th>
             </tr>
@@ -85,7 +85,8 @@ export default function MatchList({
                     {match.participant_count} / {match.capacity}
                   </td>
                   <td>
-                    {match.board_size} × {match.board_size}
+                    {match.board_size} ×{' '}
+                    {match.board_height ?? match.board_size}
                   </td>
                   <td>
                     {match.status === 'finished'

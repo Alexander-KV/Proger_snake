@@ -1,8 +1,10 @@
-export type MatchRoute = 'list' | 'new' | number
+export type MatchRoute = 'list' | 'new' | 'new-from-list' | 'maps' | number
 
 export function getMatchRoute(): MatchRoute | null {
   const hash = window.location.hash
+  if (hash === '#/maps') return 'maps'
   if (hash === '#/matches') return 'list'
+  if (hash === '#/matches/new?from=list') return 'new-from-list'
   if (hash === '#/matches/new') return 'new'
   const id = Number(/^#\/matches\/([1-9]\d*)$/.exec(hash)?.[1])
   return Number.isSafeInteger(id) ? id : null
@@ -30,5 +32,14 @@ export function openMatchRoute(route: MatchRoute | null) {
     )
     return
   }
-  window.location.hash = route === 'list' ? '#/matches' : '#/matches/' + route
+  if (route === 'new-from-list') {
+    window.location.hash = '#/matches/new?from=list'
+    return
+  }
+  window.location.hash =
+    route === 'maps'
+      ? '#/maps'
+      : route === 'list'
+        ? '#/matches'
+        : '#/matches/' + route
 }

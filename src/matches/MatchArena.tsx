@@ -22,10 +22,10 @@ export default function MatchArena({
     <section className="match-field" aria-labelledby="match-field-title">
       <div className="match-field-caption">
         <h2 id="match-field-title" tabIndex={-1}>
-          {data.status === 'waiting' ? 'Размер поля' : 'Игровое поле'}
+          {data.status === 'waiting' ? 'Размер карты' : 'Игровая карта'}
         </h2>
         <span>
-          {data.board_size} × {data.board_size}
+          {data.board_size} × {data.board_height ?? data.board_size}
           {game && ` · Такт ${game.tick}`}
         </span>
       </div>

@@ -18,6 +18,7 @@ from backend.models import (
     Team,
 )
 from backend.training import versions
+from backend.training.maps import MapDraft, materialize_map
 from backend.training.protocol import SOURCE_LIMIT
 from backend.training.state import ArenaState, arena_view, decode_state, encode_state
 
@@ -28,7 +29,8 @@ MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 class CreateMatch(BaseModel):
     capacity: Literal[2, 3, 4]
-    board_size: Literal[16, 24, 32]
+    board_size: Literal[16, 24, 32] | None = None
+    map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
 
 
@@ -103,6 +105,11 @@ def summarize(match: Match, count: int) -> dict:
         "id": match.id,
         "capacity": match.capacity,
         "board_size": match.board_size,
+        **(
+            {"board_height": match.map_draft["config"]["height"]}
+            if match.map_draft
+            else {}
+        ),
         "participant_count": count,
         "status": match.status,
     }
@@ -245,15 +252,23 @@ def create_match(
     db: Session, team_id: int, data: CreateMatch, request_id: str
 ) -> tuple[int, bool]:
     require_role(db, team_id, "organizer")
+    options = data.model_dump(mode="json")
+    if data.map_draft is not None:
+        if data.map_draft.config.snake_count < data.capacity:
+            raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
+        try:
+            options["board_size"] = materialize_map(data.map_draft).width
+        except ValueError as exc:
+            raise MatchError("invalid_map", str(exc)) from exc
+    elif data.board_size is None:
+        raise MatchError("invalid_map", "Выберите карту для матча.")
     previous = db.exec(
         select(Match).where(
             Match.organizer_team_id == team_id, Match.request_id == request_id
         )
     ).first()
     if previous is not None:
-        if any(
-            getattr(previous, key) != value for key, value in data.model_dump().items()
-        ):
+        if any(getattr(previous, key) != value for key, value in options.items()):
             raise MatchError(
                 "request_id_reused",
                 "Эта попытка уже использована с другими настройками.",
@@ -262,7 +277,7 @@ def create_match(
         return previous.id, False
 
     match = Match(
-        **data.model_dump(),
+        **options,
         organizer_team_id=team_id,
         organizer_role="organizer_observer",
         request_id=request_id,
@@ -404,7 +419,7 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
     if round_data.next_at > now:
         return round_data.next_at, False, False
     if match.status == "preparing":
-        running = versions.freeze(db, round_data, match.board_size)
+        running = versions.freeze(db, round_data, match.board_size, match.map_draft)
         match.status = "countdown" if running else "finished"
         round_data.next_at = now + 3 if running else now
         if not running:
