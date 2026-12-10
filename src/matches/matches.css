@@ -254,6 +254,9 @@
 .match-team-list li,
 .match-empty-roster {
   padding: 0.65rem 0;
+}
+
+.match-team-list li {
   border-bottom: 1px solid #d7d2d4;
 }
 
