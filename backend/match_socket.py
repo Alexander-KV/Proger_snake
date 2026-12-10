@@ -149,7 +149,7 @@ class MatchSocket:
                                 save_online_turn,
                                 match_id,
                                 state.tick,
-                                turn,
+                                (*turn, decisions.samples),
                                 deadline,
                             )
                         next_at, changed, status_changed = outcome

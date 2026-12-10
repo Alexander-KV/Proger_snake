@@ -7,6 +7,7 @@ import NextRoundSettings from './NextRoundSettings'
 import MatchGuide from './MatchGuide'
 import MatchInvitation from './MatchInvitation'
 import MatchLatency from './MatchLatency'
+import MatchStatistics from './MatchStatistics'
 import PreparationClock, { PausedPreparationClock } from './PreparationClock'
 import SnakeSkinMenu from './SnakeSkinMenu'
 import { MatchError, MatchSocket, type MatchLobbyData } from './socket'
@@ -60,7 +61,9 @@ function MatchLobbyContent({
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [archivedNumber, setArchivedNumber] = useState<number>()
-  const [tab, setTab] = useState<'lobby' | 'history' | 'map'>('lobby')
+  const [tab, setTab] = useState<'lobby' | 'history' | 'map' | 'statistics'>(
+    'lobby',
+  )
   const lobbyTabList = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const earlyStartDialog = useRef<HTMLDialogElement>(null)
@@ -178,6 +181,11 @@ function MatchLobbyContent({
       ['lobby', 'Матч', true],
       ['history', 'История раундов', separateHistory],
       ['map', 'Настроить карту', canEditMap],
+      [
+        'statistics',
+        'Статистика',
+        isParticipant && !participantPreparing && !waiting,
+      ],
     ] as const
   ).filter(([, , available]) => available)
   const activeTab = lobbyTabs.some(([id]) => id === tab) ? tab : 'lobby'
@@ -519,6 +527,17 @@ function MatchLobbyContent({
           {activeTab === 'history' && history}
         </section>
       )}
+      {isParticipant && !participantPreparing && !waiting && (
+        <section
+          className="match-setup-panel match-round-section"
+          id="match-statistics-panel"
+          role="tabpanel"
+          aria-labelledby="match-statistics-tab"
+          hidden={activeTab !== 'statistics'}
+        >
+          {activeTab === 'statistics' && <MatchStatistics data={data} />}
+        </section>
+      )}
       <div
         className="match-round-section match-lobby-panel"
         id="match-lobby-panel"
@@ -569,7 +588,8 @@ function MatchLobbyContent({
               data={data}
               socket={socket}
               online={online}
-              roundHistory={history}
+              roundHistory={history ?? <p>Сыгранных раундов пока нет.</p>}
+              statistics={<MatchStatistics data={data} />}
               matchDetails={
                 <>
                   <section

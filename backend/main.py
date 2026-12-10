@@ -28,7 +28,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
-from backend.matches import replay_frames
+from backend.matches import replay_frames, round_statistics
 from backend.models import AccountRole, AuthSession, Match, Team
 from backend.training.api import make_router
 from backend.training.executor import Executor
@@ -269,6 +269,26 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if match is None or match.status == "closed":
                 raise HTTPException(404, "Матч не найден")
             return replay_frames(db, match_id, start, limit, round_number)
+
+    @app.get("/api/matches/{match_id}/statistics")
+    def statistics(
+        request: Request,
+        response: Response,
+        match_id: int = PathParam(gt=0, le=2**63 - 1),
+        round_number: int = Query(default=1, ge=1, le=20),
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        with Session(engine) as db:
+            identity = find_session(db, session_key(request.cookies.get("session", "")))
+            if identity is None:
+                raise HTTPException(401, "Требуется вход")
+            team, _ = identity
+            if team.role != "participant":
+                raise HTTPException(403, "Статистика доступна командам")
+            match = db.get(Match, match_id)
+            if match is None or match.status == "closed":
+                raise HTTPException(404, "Матч не найден")
+            return round_statistics(db, match_id, round_number, team.id)
 
     return app
 

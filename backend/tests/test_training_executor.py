@@ -261,10 +261,12 @@ print('{"direction":"UP","memory":null}', flush=True)
             {
                 "state": {"self": {"allowed_directions": ["UP"]}},
                 "online": online,
+                "measure": True,
             }
         )
     )
     if online:
+        assert reply.pop("elapsed_ms") >= 190
         assert reply == {"direction": "UP", "memory": None}
     else:
         assert reply["error"]["code"] == "timeout"

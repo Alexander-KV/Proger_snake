@@ -710,9 +710,14 @@ def load_online_turn(db: Session, match_id: int):
     return state, sources, rd.game["memories"]
 
 
-def record_frame(db: Session, match_id: int, state: ArenaState, round_number: int):
+def record_frame(
+    db: Session, match_id: int, state: ArenaState, round_number: int, samples=None
+):
     tick = (round_number - 1) * FRAME_STRIDE + state.tick
-    db.add(MatchFrame(match_id=match_id, tick=tick, arena=arena_view(state)))
+    arena = arena_view(state)
+    if samples:
+        arena["algorithm_samples"] = samples
+    db.add(MatchFrame(match_id=match_id, tick=tick, arena=arena))
 
 
 def replay_frames(
@@ -731,7 +736,25 @@ def replay_frames(
         .order_by(MatchFrame.tick)
         .limit(limit)
     )
-    return list(db.exec(statement))
+    return [
+        {key: value for key, value in frame.items() if key != "algorithm_samples"}
+        for frame in db.exec(statement)
+    ]
+
+
+def round_statistics(db: Session, match_id: int, round_number: int, team_id: int):
+    offset = (round_number - 1) * FRAME_STRIDE
+    sample = MatchFrame.arena["algorithm_samples"][str(team_id)]
+    statement = (
+        select(sample)
+        .where(
+            MatchFrame.match_id == match_id,
+            MatchFrame.tick >= offset,
+            MatchFrame.tick < offset + FRAME_STRIDE,
+        )
+        .order_by(MatchFrame.tick)
+    )
+    return [entry for entry in db.exec(statement) if entry is not None]
 
 
 def save_online_turn(
@@ -748,12 +771,14 @@ def save_online_turn(
         return None, False, False
     if rd.game["state"]["tick"] != previous_tick:
         return rd.next_at, False, False
-    state, memories, errors = turn
+    state, memories, errors, *samples = turn
     replay_start = rd.game.get("first_replay_tick")
     if replay_start is None:
         record_frame(db, match_id, decode_state(rd.game["state"]), match.round_number)
         replay_start = previous_tick
-    record_frame(db, match_id, state, match.round_number)
+    record_frame(
+        db, match_id, state, match.round_number, samples[0] if samples else None
+    )
     rd.game = {
         **rd.game,
         "first_replay_tick": replay_start,

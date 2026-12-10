@@ -1,3 +1,6 @@
+import AlgorithmStatistics, {
+  type AlgorithmSample,
+} from './AlgorithmStatistics'
 import NumberField from '../components/NumberField'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArenaBoard, ArenaResults } from './ArenaBoard'
@@ -45,10 +48,12 @@ function describe(error: unknown) {
 
 export default function TrainingScreen({
   source,
+  teamId,
   snakeColor,
   snakeSkin,
 }: {
   source: string
+  teamId: number
   snakeColor: string | undefined
   snakeSkin: number | undefined
 }) {
@@ -59,11 +64,30 @@ export default function TrainingScreen({
   const [mapId, setMapId] = useState('')
   const [name, setName] = useState('')
   const [run, setRun] = useState<Run>()
+  const statisticsKey = `snake-arena-training-statistics-${teamId}`
+  const [samples, setSamples] = useState<AlgorithmSample[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(
+        localStorage.getItem(statisticsKey) ?? '[]',
+      )
+      return Array.isArray(saved) ? saved : []
+    } catch {
+      return []
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(statisticsKey, JSON.stringify(samples))
+    } catch {
+      // Статистика остаётся доступна до закрытия тренировки.
+    }
+  }, [samples, statisticsKey])
   const [frames, setFrames] = useState<Map<number, Run>>(() => new Map())
   const [reviewTick, setReviewTick] = useState<number>()
   const [stepMode, setStepMode] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [pausing, setPausing] = useState(false)
+  const statistics = useRef<HTMLDetailsElement>(null)
   const stream = useRef<WebSocket>(null)
   const [speed, setSpeed] = useState(1)
   const stepDuration = 320 / speed
@@ -121,6 +145,14 @@ export default function TrainingScreen({
 
   const receiveFrame = useCallback((frame: Run) => {
     setRun(frame)
+    const sample = frame.sample
+    if (sample) {
+      setSamples((previous) =>
+        sample.tick > (previous.at(-1)?.tick ?? 0)
+          ? [...previous, sample]
+          : previous,
+      )
+    }
     setFrames((previous) => new Map(previous).set(frame.arena.tick, frame))
   }, [])
 
@@ -302,6 +334,7 @@ export default function TrainingScreen({
       }
       current.current = next.id
       setRun(next)
+      setSamples([])
       setFrames(new Map([[next.arena.tick, next]]))
       setReviewTick(undefined)
       setStepMode(false)
@@ -315,6 +348,15 @@ export default function TrainingScreen({
     setPausing(false)
     if (!id) return
     current.current = undefined
+    if (!run?.arena.finished) {
+      requestAnimationFrame(() => {
+        const report = statistics.current
+        if (!report) return
+        report.open = true
+        report.querySelector('summary')?.focus({ preventScroll: true })
+        report.scrollIntoView({ block: 'nearest' })
+      })
+    }
     setRun(undefined)
     setFrames(new Map())
     setReviewTick(undefined)
@@ -616,6 +658,21 @@ export default function TrainingScreen({
           </fieldset>
         </details>
       )}
+      <details ref={statistics} className="training-settings-panel">
+        <summary>Статистика последней тренировки</summary>
+        <AlgorithmStatistics
+          key={run?.id ?? 'last'}
+          samples={samples}
+          onViewTick={
+            run && !playing && !pausing
+              ? (tick) => {
+                  if (frames.has(tick))
+                    setReviewTick(tick === run.arena.tick ? undefined : tick)
+                }
+              : undefined
+          }
+        />
+      </details>
     </section>
   )
 }

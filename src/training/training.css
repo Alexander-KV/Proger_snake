@@ -575,3 +575,69 @@
 .training-settings-panel .match-actions {
   margin-top: 0.65rem;
 }
+
+.algorithm-statistics,
+.algorithm-statistics-chart {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.training-settings-panel > .algorithm-statistics {
+  margin-top: 1rem;
+}
+
+.algorithm-statistics-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.algorithm-statistics-chart svg {
+  display: block;
+  width: 100%;
+  height: clamp(7rem, 18vw, 11rem);
+  fill: var(--color-accent);
+}
+
+.algorithm-statistics-axis {
+  fill: none;
+  stroke: currentColor;
+  opacity: 0.3;
+  vector-effect: non-scaling-stroke;
+}
+
+.algorithm-statistics-line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.algorithm-statistics-axis-labels {
+  display: flex;
+  justify-content: space-between;
+}
+
+.algorithm-statistics-tick,
+.algorithm-statistics-round {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.algorithm-statistics-round,
+.algorithm-statistics-chart > .match-link {
+  justify-self: start;
+}
+
+.algorithm-statistics-tick input {
+  width: 100%;
+  accent-color: var(--color-accent);
+}
+
+.algorithm-statistics-note {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.algorithm-statistics-preview {
+  width: min(100%, 36rem);
+}

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from math import isfinite
 from pathlib import Path
 
 from backend.training.bots import BotKind
@@ -34,6 +35,7 @@ class AlgorithmError(Exception):
         super().__init__(message)
         self.code = code
         self.line = line
+        self.elapsed_ms: float | None = None
 
     def detail(self) -> dict:
         return {"code": self.code, "message": str(self), "line": self.line}
@@ -95,12 +97,24 @@ class Executor:
             state, source=source, memory=memory, online=online, training=training
         )
 
+    async def decide_measured(self, source: str, state: dict, memory, **options):
+        return await self.run(
+            state, source=source, memory=memory, measure=True, **options
+        )
+
     async def bot(self, bot: BotKind, state: dict, seed: int):
         direction, _ = await self.run(state, bot=bot, seed=seed)
         return direction
 
     async def run(self, state: dict, **options):
         response = await self.request(dict(state=state, **options))
+        elapsed = response.pop("elapsed_ms", None) if options.get("measure") else None
+        if (
+            type(elapsed) not in (int, float)
+            or not 0 <= elapsed
+            or not isfinite(elapsed)
+        ):
+            elapsed = None
         if "error" not in response:
             response = validate_result(response, state["self"]["allowed_directions"])
         if "error" in response:
@@ -112,9 +126,12 @@ class Executor:
             ):
                 raise ExecutorUnavailable
             line = detail.get("line")
-            raise AlgorithmError(
+            failure = AlgorithmError(
                 detail["code"],
                 detail["message"][:400],
                 line if type(line) is int and 0 < line <= 8000 else None,
             )
-        return response["direction"], response["memory"]
+            failure.elapsed_ms = elapsed
+            raise failure
+        result = response["direction"], response["memory"]
+        return (*result, elapsed) if options.get("measure") else result

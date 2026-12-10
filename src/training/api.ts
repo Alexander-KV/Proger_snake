@@ -90,7 +90,12 @@ export type PreparedMap = {
   bots?: Bot[]
 }
 export type MapOption = { id: number; name: string }
-export type Run = { id: string; arena: Arena; error: AlgorithmIssue | null }
+export type Run = {
+  id: string
+  arena: Arena
+  error: AlgorithmIssue | null
+  sample?: import('./AlgorithmStatistics').AlgorithmSample | null
+}
 
 export async function trainingRequest<T>(
   path: string,

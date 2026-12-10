@@ -24,6 +24,7 @@ const workspaceTabs = [
   { id: 'versions', label: 'Версии' },
   { id: 'match', label: 'Матч' },
   { id: 'history', label: 'История раундов' },
+  { id: 'statistics', label: 'Статистика' },
 ] as const
 
 type WorkspaceTab = (typeof workspaceTabs)[number]['id']
@@ -142,16 +143,16 @@ export default function AlgorithmWorkspace({
   online,
   matchDetails,
   roundHistory,
+  statistics,
 }: {
   data: MatchLobbyData
   socket: MatchSocket
   online: boolean
   matchDetails: ReactNode
   roundHistory: ReactNode
+  statistics: ReactNode
 }) {
-  const tabs = roundHistory
-    ? workspaceTabs
-    : workspaceTabs.filter(({ id }) => id !== 'history')
+  const tabs = workspaceTabs
   const key = `snake-arena-draft-${data.my_team_id}-${data.id}`
   const [source, setSource] = useState(() => {
     try {
@@ -377,6 +378,7 @@ export default function AlgorithmWorkspace({
         {training && (
           <TrainingScreen
             source={source}
+            teamId={data.my_team_id}
             snakeColor={data.snake_colors[data.my_team_id]}
             snakeSkin={data.snake_skins[data.my_team_id]}
           />
@@ -440,6 +442,15 @@ export default function AlgorithmWorkspace({
           {tab === 'history' && roundHistory}
         </section>
       )}
+      <section
+        id="preparation-panel-statistics"
+        role="tabpanel"
+        aria-labelledby="preparation-tab-statistics"
+        className="match-setup-panel"
+        hidden={tab !== 'statistics'}
+      >
+        {tab === 'statistics' && statistics}
+      </section>
       <dialog
         ref={helpDialog}
         onClose={() => helpButton.current?.focus()}

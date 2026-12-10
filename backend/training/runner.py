@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import sys
+from time import monotonic
 
 from backend.training.bots import NAMES
 from backend.training.protocol import (
@@ -77,10 +78,12 @@ async def execute(job: dict):
             process.stdin.close()
             if await process.stdout.readline() != b"ready\n":
                 return UNAVAILABLE
+        started_at = monotonic()
         try:
             timeout = None if job.get("online") is True else TIMEOUT
             async with asyncio.timeout(timeout):
                 response = await process.stdout.readline()
+                elapsed_ms = round((monotonic() - started_at) * 1000, 3)
                 status = await process.wait()
         except TimeoutError:
             return error("timeout", "Алгоритм не уложился в 100 мс.")
@@ -90,9 +93,12 @@ async def execute(job: dict):
             )
         if status != 0 or not response:
             return error("runtime", "Выполнение алгоритма прервано.")
-        return parse_worker_response(
+        result = parse_worker_response(
             response, job["state"]["self"]["allowed_directions"]
         )
+        if job.get("measure") is True:
+            result = {**result, "elapsed_ms": elapsed_ms}
+        return result
     except (ValueError, RecursionError, BrokenPipeError):
         return error(
             "resource", "Алгоритм вернул слишком большой или некорректный результат."

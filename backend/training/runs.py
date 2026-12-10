@@ -14,6 +14,7 @@ class OnlineDecisions:
     def __init__(self, executor: Executor):
         self.executor = executor
         self.pending: dict[int, asyncio.Task] = {}
+        self.samples: dict[str, dict] = {}
 
     def start(
         self, state: ArenaState, sources: dict[int, str], memories: dict, bots=None
@@ -31,20 +32,23 @@ class OnlineDecisions:
         options = {"online": True}
         if bots is not None:
             options["training"] = True
-        return await self.executor.decide(
-            sources[id], observation, memories.get(str(id)), **options
-        )
+        decide = getattr(self.executor, "decide_measured", self.executor.decide)
+        return await decide(sources[id], observation, memories.get(str(id)), **options)
 
     def resolve(self, state: ArenaState, memories: dict):
         directions: dict[int, Direction] = {}
         next_memories = memories.copy()
         errors: dict = {}
         consumed = set()
+        samples = {}
         for id, task in self.pending.items():
             if not task.done():
+                samples[str(id)] = {"tick": state.tick + 1, "pending": True}
                 continue
             try:
-                direction, memory = task.result()
+                direction, memory, *timing = task.result()
+                if timing and timing[0] is not None:
+                    samples[str(id)] = {"tick": state.tick + 1, "elapsed_ms": timing[0]}
                 directions[id] = direction
                 next_memories[str(id)] = memory
             except ExecutorUnavailable:
@@ -52,7 +56,13 @@ class OnlineDecisions:
                 raise
             except AlgorithmError as exc:
                 errors[str(id)] = {**exc.detail(), "tick": state.tick}
+                samples[str(id)] = {
+                    "tick": state.tick + 1,
+                    "error": exc.code,
+                    "elapsed_ms": exc.elapsed_ms,
+                }
             consumed.add(id)
+        self.samples = samples
         return (advance(state, directions), next_memories, errors), consumed
 
     async def commit(self, state: ArenaState, consumed: set[int]):
@@ -83,7 +93,14 @@ class Run:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def view(self):
-        return {"id": self.id, "arena": arena_view(self.state), "error": self.error}
+        return {
+            "id": self.id,
+            "arena": arena_view(self.state),
+            "error": self.error,
+            "sample": self.sample,
+        }
+
+    sample: dict | None = None
 
     decisions: OnlineDecisions | None = None
     closed: bool = False
@@ -127,6 +144,7 @@ class Run:
             self.begin(executor)
             raise
         self.state, self.memories, errors = turn
+        self.sample = decisions.samples.get("1")
         await decisions.commit(self.state, consumed)
         if "1" in errors:
             self.error = errors["1"]

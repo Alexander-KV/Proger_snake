@@ -5,7 +5,7 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
 from backend.matches import MatchError, Subscription, advance_round, mutate, snapshot
-from backend.models import MatchRound, Team
+from backend.models import Match, MatchRound, Team
 from backend.training.state import decode_state
 
 
@@ -293,7 +293,12 @@ def test_online_decision_time_is_part_of_tick(monkeypatch):
 def test_multiple_rounds_keep_versions_and_separate_replays(
     tmp_path, monkeypatch, transition
 ):
-    from backend.matches import active_rounds, replay_frames, save_online_turn
+    from backend.matches import (
+        active_rounds,
+        replay_frames,
+        round_statistics,
+        save_online_turn,
+    )
     from backend.models import MatchMembership
 
     engine = create_engine(f"sqlite:///{tmp_path / 'rounds.db'}")
@@ -346,11 +351,24 @@ def test_multiple_rounds_keep_versions_and_separate_replays(
             assert advance_round(db, match) == (now + 3, True, True)
             now += 3
             assert advance_round(db, match) == (now, True, True)
+            round_number = db.get_one(Match, match).round_number
             game = db.get_one(MatchRound, match).game
             state = decode_state(game["state"])
             assert state.tick_limit == ticks
-            turn = (state.model_copy(update={"tick": ticks}), {}, {})
-            return save_online_turn(db, match, 0, turn, now)[0]
+            samples = {
+                "2": {"tick": ticks, "elapsed_ms": float(ticks)},
+                "3": {"tick": ticks, "pending": True},
+            }
+            turn = (state.model_copy(update={"tick": ticks}), {}, {}, samples)
+            next_at = save_online_turn(db, match, 0, turn, now)[0]
+            assert round_statistics(db, match, round_number, 2) == [samples["2"]]
+            assert round_statistics(db, match, round_number, 3) == [samples["3"]]
+            assert round_statistics(db, match, round_number, 1) == []
+            assert all(
+                "algorithm_samples" not in frame
+                for frame in replay_frames(db, match, 0, 48, round_number)
+            )
+            return next_at
 
     if transition == "no_break":
         assert play_round(2, 1) == now + 180
