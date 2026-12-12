@@ -76,7 +76,7 @@ async def execute(job: dict):
             process.stdin.write(data + b"\n")
             await process.stdin.drain()
             process.stdin.close()
-            if await process.stdout.readline() != b"ready\n":
+            if await process.stdout.readline() not in (b"ready\n", b"ready\r\n"):
                 return UNAVAILABLE
         started_at = monotonic()
         try:
@@ -87,7 +87,7 @@ async def execute(job: dict):
                 status = await process.wait()
         except TimeoutError:
             return error("timeout", "Алгоритм не уложился в 100 мс.")
-        if status == -signal.SIGSYS:
+        if hasattr(signal, "SIGSYS") and status == -signal.SIGSYS:
             return error(
                 "restricted", "Алгоритм запросил недоступную системную операцию."
             )
