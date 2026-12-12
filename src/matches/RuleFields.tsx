@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import NumberField from '../components/NumberField'
 import type { MatchRules } from './socket'
 const intervals = [1000, 750, 500, 300, 250]
 export default function RuleFields({
@@ -9,13 +11,14 @@ export default function RuleFields({
   onChange: (value: MatchRules) => void
   rounds: number
 }) {
+  const [period, setPeriod] = useState<number | ''>(r.period)
   function update(next: Partial<MatchRules>) {
     onChange({ ...r, ...next })
   }
   return (
     <>
       <label>
-        Формат
+        <span>Формат</span>
         <select
           value={r.championship ? 'cup' : 'match'}
           onChange={(e) => update({ championship: e.target.value === 'cup' })}
@@ -34,7 +37,7 @@ export default function RuleFields({
         </p>
       )}
       <label>
-        Режим
+        <span>Режим</span>
         <select
           value={r.mode}
           onChange={(e) =>
@@ -51,7 +54,7 @@ export default function RuleFields({
           : 'Игра до лимита тактов или гибели всех. Выбывшие сохраняют очки и могут победить.'}
       </p>
       <label>
-        Темп
+        <span>Темп</span>
         <select
           value={r.accelerating ? 'fast' : 'fixed'}
           onChange={(e) =>
@@ -70,7 +73,7 @@ export default function RuleFields({
         </select>
       </label>
       <label>
-        Длительность такта
+        <span>Длительность такта</span>
         <select
           value={r.interval_ms}
           onChange={(e) =>
@@ -93,7 +96,7 @@ export default function RuleFields({
       {r.accelerating && (
         <>
           <label>
-            Минимальный такт
+            <span>Минимальный такт</span>
             <select
               value={r.minimum_ms}
               onChange={(e) => update({ minimum_ms: Number(e.target.value) })}
@@ -107,20 +110,23 @@ export default function RuleFields({
                 ))}
             </select>
           </label>
-          <label>
-            Тактов до ускорения
-            <input
-              type="number"
-              required
-              min={1}
-              max={1000}
-              defaultValue={r.period}
-              onChange={(e) => {
-                if (e.target.validity.valid)
-                  update({ period: e.target.valueAsNumber })
-              }}
-            />
-          </label>
+          <NumberField
+            label="Тактов до ускорения"
+            required
+            min={1}
+            max={1000}
+            value={period}
+            onValueChange={(value) => {
+              setPeriod(value)
+              if (
+                value !== '' &&
+                Number.isInteger(value) &&
+                value >= 1 &&
+                value <= 1000
+              )
+                update({ period: value })
+            }}
+          />
         </>
       )}
     </>

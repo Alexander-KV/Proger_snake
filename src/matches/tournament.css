@@ -6,7 +6,7 @@
   align-content: start;
 }
 @media (max-width: 640px) {
-  .match-settings {
+  .match-form .match-settings {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -58,9 +58,9 @@
 }
 .arena-notice:not(:empty),
 .match-latency span[role='status']:not(:empty) {
-  background: #fff3db;
-  color: #714000;
-  border-left: 3px solid #bd7100;
+  background: #fff5f6;
+  color: var(--color-ink);
+  border-left: 3px solid var(--color-accent);
   padding: 0.55rem 0.8rem;
   display: block;
 }
@@ -146,13 +146,13 @@
   .phase,
   .cup-title,
   .arena-notice:not(:empty),
-  .match-setup-panel,
+  .match-form > .match-setup-panel,
   .match-connection {
-    animation: arena-enter 0.22s ease-out;
+    animation: arena-enter 0.22s var(--motion-easing);
   }
   .cup-table strong {
     display: inline-block;
-    animation: arena-enter 0.3s ease-out;
+    animation: arena-enter 0.3s var(--motion-easing);
   }
   .algorithm-board .arena-gold {
     animation: arena-glint 1.5s ease-in-out infinite alternate;
