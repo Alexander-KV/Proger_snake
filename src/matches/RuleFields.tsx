@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import NumberField from '../components/NumberField'
 import type { MatchRules } from './socket'
-const intervals = [1000, 750, 500, 300, 250]
+import { intervals } from './rules'
 export default function RuleFields({
   rules: r,
   onChange,

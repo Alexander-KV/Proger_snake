@@ -7,7 +7,7 @@ import NextRoundSettings from './NextRoundSettings'
 import MatchGuide from './MatchGuide'
 import MatchInvitation from './MatchInvitation'
 import { Broadcast, Standings } from './Tournament'
-import { ruleSummary } from './rules'
+import { ruleSummary, tickDuration } from './rules'
 import AlgorithmWarning from '../training/AlgorithmWarning'
 import MatchLatency from './MatchLatency'
 import MatchStatistics from './MatchStatistics'
@@ -465,7 +465,11 @@ function MatchLobbyContent({
       {data.status === 'running' && (
         <AlgorithmWarning
           sample={data.algorithm_sample}
-          duration={data.tick_duration_ms}
+          duration={
+            data.algorithm_sample
+              ? tickDuration(data.rules, data.algorithm_sample.tick - 1)
+              : data.tick_duration_ms
+          }
         />
       )}
       <p className="match-round-progress">
