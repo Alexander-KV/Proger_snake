@@ -81,6 +81,7 @@ def freeze(
     map_draft: dict | None,
     *,
     tick_limit: int,
+    rules: dict | None = None,
 ) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
     versions, names = {}, {}
@@ -130,6 +131,8 @@ def freeze(
     else:
         state = ArenaState(width=board_size, height=board_size, snakes=())
     state = state.model_copy(update={"tick_limit": tick_limit})
+    if rules:
+        state = ArenaState.model_validate({**state.model_dump(), "rules": rules})
     colors = round_colors(round_data, preparation.participants)
     skins = round_data.game.get("snake_skins", {})
     round_data.game = {

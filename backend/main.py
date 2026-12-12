@@ -119,6 +119,8 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             match_columns = {
                 column["name"] for column in inspect(connection).get_columns("matches")
             }
+            if "rules" not in match_columns:
+                connection.execute(text("ALTER TABLE matches ADD COLUMN rules JSON"))
             if "round_schedule" not in match_columns:
                 connection.execute(
                     text("ALTER TABLE matches ADD COLUMN round_schedule JSON")

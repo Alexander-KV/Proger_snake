@@ -127,14 +127,20 @@ class MatchSocket:
             while next_at is not None:
                 await asyncio.sleep(max(0, next_at - time()))
                 now = time()
-                interval = game.TICK_SECONDS
-                deadline = (next_at if now - next_at < interval else now) + interval
                 try:
                     job = await run_in_threadpool(
                         self.in_db, load_online_turn, match_id
                     )
                     if job is not None:
                         state, sources, memories = job
+                        interval = (
+                            state.rules.duration(state.tick) / 1000
+                            if state.rules
+                            else game.TICK_SECONDS
+                        )
+                        deadline = (
+                            next_at if now - next_at < interval else now
+                        ) + interval
                         decisions.start(state, sources, memories)
                         await asyncio.sleep(max(0, deadline - time()))
                         turn, consumed = decisions.resolve(state, memories)
