@@ -61,12 +61,29 @@ type RoundResult = Pick<
   | 'snake_skins'
 > & { number: number }
 
+export type MatchRules = {
+  championship: boolean
+  mode: 'survival' | 'score_attack'
+  interval_ms: number
+  accelerating: boolean
+  minimum_ms: number
+  period: number
+}
 export type MatchLobbyData = MatchSummary & {
   organizer: TeamLabel
   participants: (TeamLabel & { invited?: boolean })[]
   my_role: MatchRole
   my_team_id: number
   preparation_minutes: number
+  rules: MatchRules
+  standings: (TeamLabel & {
+    points: number
+    score: number
+    place: number
+    played: number
+  })[]
+  algorithm_sample:
+    import('../training/AlgorithmStatistics').AlgorithmSample | null
   round_number: number
   round_schedule: {
     preparation_minutes: number

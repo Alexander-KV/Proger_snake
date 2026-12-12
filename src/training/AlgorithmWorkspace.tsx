@@ -144,16 +144,20 @@ export default function AlgorithmWorkspace({
   matchDetails,
   roundHistory,
   statistics,
+  username,
 }: {
-  data: MatchLobbyData
-  socket: MatchSocket
-  online: boolean
-  matchDetails: ReactNode
-  roundHistory: ReactNode
-  statistics: ReactNode
+  username?: string
+  data?: MatchLobbyData
+  socket?: MatchSocket
+  online?: boolean
+  matchDetails?: ReactNode
+  roundHistory?: ReactNode
+  statistics?: ReactNode
 }) {
-  const tabs = workspaceTabs
-  const key = `snake-arena-draft-${data.my_team_id}-${data.id}`
+  const tabs = data ? workspaceTabs : workspaceTabs.slice(0, 1)
+  const key = data
+    ? `snake-arena-draft-${data.my_team_id}-${data.id}`
+    : `snake-arena-training-draft-${username}`
   const [source, setSource] = useState(() => {
     try {
       return localStorage.getItem(key) ?? template
@@ -166,7 +170,7 @@ export default function AlgorithmWorkspace({
   const helpButton = useRef<HTMLButtonElement>(null)
   const helpDialog = useRef<HTMLDialogElement>(null)
   const helpTabs = useRef<HTMLDivElement>(null)
-  const [training, setTraining] = useState(false)
+  const [training, setTraining] = useState(!data)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -180,8 +184,8 @@ export default function AlgorithmWorkspace({
   const size = new TextEncoder().encode(source).length
   const canSubmit = !!source.trim() && size <= 8000
   const validation = checked?.source === source ? checked.result : undefined
-  const selectedVersion = data.versions.find((item) => item.selected)
-  const matchVersion = selectedVersion ?? data.versions.at(-1)
+  const selectedVersion = data?.versions.find((item) => item.selected)
+  const matchVersion = selectedVersion ?? data?.versions.at(-1)
 
   useEffect(() => {
     try {
@@ -192,6 +196,7 @@ export default function AlgorithmWorkspace({
   }, [key, source])
 
   async function act(action: string, payload: object, id?: string) {
+    if (!socket || !data) return false
     setBusy(true)
     setNotice('')
     setActionError('')
@@ -256,7 +261,7 @@ export default function AlgorithmWorkspace({
         <div
           className="preparation-tabs"
           role="tablist"
-          aria-label="Подготовка к матчу"
+          aria-label={data ? 'Подготовка к матчу' : 'Тренировка'}
         >
           {tabs.map(({ id, label }, index) => (
             <button
@@ -332,27 +337,31 @@ export default function AlgorithmWorkspace({
             >
               {checking ? 'Проверяем…' : 'Проверить код'}
             </button>
-            <button
-              className="match-button is-primary"
-              disabled={busy || !online || !canSubmit}
-              onClick={() => void submit()}
-            >
-              Отправить версию
-            </button>
+            {data && (
+              <button
+                className="match-button is-primary"
+                disabled={busy || !online || !canSubmit}
+                onClick={() => void submit()}
+              >
+                Отправить версию
+              </button>
+            )}
           </div>
-          <div className="preparation-editor-tools">
-            <p className="match-muted">
-              Для матча · {matchVersion?.name ?? 'Версия не отправлена'}
-            </p>
-            <button
-              type="button"
-              className="match-button"
-              aria-expanded={training}
-              onClick={() => setTraining(!training)}
-            >
-              {training ? 'Закрыть тестовую карту' : 'Открыть тестовую карту'}
-            </button>
-          </div>
+          {data && (
+            <div className="preparation-editor-tools">
+              <p className="match-muted">
+                Для матча · {matchVersion?.name ?? 'Версия не отправлена'}
+              </p>
+              <button
+                type="button"
+                className="match-button"
+                aria-expanded={training}
+                onClick={() => setTraining(!training)}
+              >
+                {training ? 'Закрыть тестовую карту' : 'Открыть тестовую карту'}
+              </button>
+            </div>
+          )}
           {notice && (
             <p role="status" className="match-muted">
               {notice}
@@ -378,79 +387,84 @@ export default function AlgorithmWorkspace({
         {training && (
           <TrainingScreen
             source={source}
-            teamId={data.my_team_id}
-            snakeColor={data.snake_colors[data.my_team_id]}
-            snakeSkin={data.snake_skins[data.my_team_id]}
+            teamId={data?.my_team_id ?? `solo-${username}`}
+            snakeColor={data?.snake_colors[data.my_team_id]}
+            snakeSkin={data?.snake_skins[data.my_team_id]}
           />
         )}
       </div>
-      <section
-        id="preparation-panel-versions"
-        role="tabpanel"
-        aria-labelledby="preparation-tab-versions"
-        hidden={tab !== 'versions'}
-        className="algorithm-versions match-setup-panel"
-      >
-        {data.versions.length ? (
-          <ul>
-            {data.versions.map((version, index) => (
-              <VersionRow
-                key={version.id}
-                version={version}
-                disabled={busy || !online}
-                implicit={
-                  index === data.versions.length - 1 && !selectedVersion
-                }
-                onOpen={() => {
-                  setSource(version.source)
-                  setNotice(`Код «${version.name}» открыт в редакторе.`)
-                  setTab('editor')
-                  requestAnimationFrame(() => editor.current?.focus())
-                }}
-                onSelect={() =>
-                  void act('select_version', { version_id: version.id })
-                }
-                onRename={(name) =>
-                  act('rename_version', { version_id: version.id, name })
-                }
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="match-muted">
-            После отправки здесь появится первая версия.
-          </p>
-        )}
-      </section>
-      <div
-        id="preparation-panel-match"
-        role="tabpanel"
-        aria-labelledby="preparation-tab-match"
-        className="preparation-match-details"
-        hidden={tab !== 'match'}
-      >
-        {matchDetails}
-      </div>
-      {roundHistory && (
-        <section
-          id="preparation-panel-history"
-          role="tabpanel"
-          aria-labelledby="preparation-tab-history"
-          className="match-setup-panel"
-          hidden={tab !== 'history'}
-        >
-          {tab === 'history' && roundHistory}
-        </section>
+      {data && (
+        <>
+          {' '}
+          <section
+            id="preparation-panel-versions"
+            role="tabpanel"
+            aria-labelledby="preparation-tab-versions"
+            hidden={tab !== 'versions'}
+            className="algorithm-versions match-setup-panel"
+          >
+            {data.versions.length ? (
+              <ul>
+                {data.versions.map((version, index) => (
+                  <VersionRow
+                    key={version.id}
+                    version={version}
+                    disabled={busy || !online}
+                    implicit={
+                      index === data.versions.length - 1 && !selectedVersion
+                    }
+                    onOpen={() => {
+                      setSource(version.source)
+                      setNotice(`Код «${version.name}» открыт в редакторе.`)
+                      setTab('editor')
+                      requestAnimationFrame(() => editor.current?.focus())
+                    }}
+                    onSelect={() =>
+                      void act('select_version', { version_id: version.id })
+                    }
+                    onRename={(name) =>
+                      act('rename_version', { version_id: version.id, name })
+                    }
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="match-muted">
+                После отправки здесь появится первая версия.
+              </p>
+            )}
+          </section>
+          <div
+            id="preparation-panel-match"
+            role="tabpanel"
+            aria-labelledby="preparation-tab-match"
+            className="preparation-match-details"
+            hidden={tab !== 'match'}
+          >
+            {matchDetails}
+          </div>
+          {roundHistory && (
+            <section
+              id="preparation-panel-history"
+              role="tabpanel"
+              aria-labelledby="preparation-tab-history"
+              className="match-setup-panel"
+              hidden={tab !== 'history'}
+            >
+              {tab === 'history' && roundHistory}
+            </section>
+          )}
+          <section
+            id="preparation-panel-statistics"
+            role="tabpanel"
+            aria-labelledby="preparation-tab-statistics"
+            className="match-setup-panel"
+            hidden={tab !== 'statistics'}
+          >
+            {tab === 'statistics' && statistics}
+          </section>
+        </>
       )}
-      <section
-        id="preparation-panel-statistics"
-        role="tabpanel"
-        aria-labelledby="preparation-tab-statistics"
-        className="match-setup-panel"
-        hidden={tab !== 'statistics'}
-      >
-        {tab === 'statistics' && statistics}
-      </section>
       <dialog
         ref={helpDialog}
         onClose={() => helpButton.current?.focus()}

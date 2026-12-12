@@ -25,7 +25,7 @@ export default function MatchScreen({
   onExpired,
   onMenu,
 }: {
-  route: Exclude<MatchRoute, 'maps'>
+  route: Exclude<MatchRoute, 'maps' | 'training'>
   role: AccountRole
   onExpired: () => void
   onMenu: () => void
@@ -44,9 +44,12 @@ export default function MatchScreen({
   const online = connection === 'online'
   const creating = route === 'new' || route === 'new-from-list'
   const invitation = typeof route === 'string' && route.endsWith('?invite')
-  const matchId = invitation
-    ? Number(route.slice(0, -'?invite'.length))
-    : Number(route)
+  const screen = typeof route === 'string' && route.endsWith('?screen')
+  const matchId = screen
+    ? Number.parseInt(route, 10)
+    : invitation
+      ? Number(route.slice(0, -'?invite'.length))
+      : Number(route)
   const lobby = Number.isSafeInteger(matchId)
   const title = creating
     ? 'Создать матч'
@@ -119,6 +122,7 @@ export default function MatchScreen({
           socket={socket}
           online={online}
           matchId={matchId}
+          screen={screen}
           canJoinByInvite={invitation && role === 'participant'}
           renderHeader={renderHeader}
           onBack={() => navigate('list')}

@@ -46,6 +46,7 @@ function describe(error: unknown) {
     : 'Не удалось выполнить действие.'
 }
 
+import AlgorithmWarning from './AlgorithmWarning'
 export default function TrainingScreen({
   source,
   teamId,
@@ -53,7 +54,7 @@ export default function TrainingScreen({
   snakeSkin,
 }: {
   source: string
-  teamId: number
+  teamId: number | string
   snakeColor: string | undefined
   snakeSkin: number | undefined
 }) {
@@ -534,6 +535,7 @@ export default function TrainingScreen({
           </select>
         </label>
       </div>
+      {run && <AlgorithmWarning sample={run.sample} duration={stepDuration} />}
       {arena && (
         <ArenaBoard
           key={run?.id ?? 'preview'}
