@@ -76,57 +76,6 @@
   padding: clamp(16px, 3vw, 56px);
   font-size: clamp(16px, 1.4vw, 32px);
 }
-.arena-broadcast header {
-  padding-bottom: 1rem;
-  border-bottom: 2px solid var(--color-ink);
-}
-.arena-broadcast h1,
-.phase,
-.broadcast-wait h2 {
-  font-size: clamp(1.5rem, 2.6vw, 4rem);
-  font-weight: 800;
-  letter-spacing: -0.035em;
-}
-.arena-broadcast h1 span {
-  font-weight: 400;
-}
-.broadcast-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
-  gap: 3vw;
-  padding-top: 2vh;
-}
-.broadcast-grid aside,
-.broadcast-wait {
-  display: grid;
-  align-content: start;
-  gap: 1rem;
-  min-width: 0;
-}
-.broadcast-wait {
-  background: #f8f5f6;
-  padding: 3vw;
-  border-top: 4px solid var(--color-accent);
-}
-.broadcast-grid .match-arena {
-  width: 100%;
-  margin: auto;
-}
-.broadcast-grid .algorithm-board {
-  width: min(100%, calc(65vh * var(--columns) / var(--rows)));
-  margin: auto;
-}
-.broadcast-grid .algorithm-field {
-  min-width: 0;
-}
-.broadcast-grid .arena-legend {
-  display: none;
-}
-@media (max-width: 800px) {
-  .broadcast-grid {
-    grid-template-columns: 1fr;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   @keyframes arena-enter {
     from {
