@@ -65,6 +65,8 @@
   border-bottom: 1px solid var(--line);
 }
 .arena-broadcast h1 {
+  margin: 0;
+  line-height: 1.1;
   display: flex;
   align-items: center;
   gap: 0.38em;
@@ -244,7 +246,7 @@
   color: inherit;
   font-size: 0.95em;
 }
-.broadcast-grid :is(th, td) {
+.broadcast-grid :is(.match-table, .cup-table) :is(th, td) {
   background: transparent !important;
   color: inherit !important;
   border-color: var(--line);
@@ -730,5 +732,51 @@
   }
   .broadcast-grid .match-field-caption {
     gap: 0.3em;
+  }
+}
+
+.broadcast-grid .match-results-table {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+.broadcast-grid .match-result-team {
+  overflow-wrap: anywhere;
+}
+.broadcast-grid .match-table-wrap {
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .broadcast-grid :is(.match-table-wrap, .cup-table) {
+    padding: 0.75em 0.55em;
+  }
+  .broadcast-grid .match-results-table {
+    font-size: 0.9em;
+  }
+  .broadcast-grid .match-results-table :is(td, th) {
+    padding: 0.45em 0.18em;
+  }
+}
+@media (min-width: 851px) and (max-height: 720px) {
+  .arena-broadcast {
+    padding-block: 12px;
+  }
+  .arena-broadcast > header {
+    padding-bottom: 0.5em;
+  }
+  .broadcast-grid {
+    padding-top: 12px;
+  }
+  .broadcast-grid aside {
+    gap: 0.55em;
+  }
+  .broadcast-grid :is(.cast-stage, .cup-table, .match-table-wrap) {
+    padding-block: 0.5em;
+  }
+  .broadcast-grid .cup-title {
+    margin: 0.3em 0;
+    padding: 0.25em;
+  }
+  .broadcast-grid .phase {
+    font-size: 1.5em;
   }
 }
