@@ -64,6 +64,18 @@ const patterns = [
   'Волны',
   'Лучи',
 ]
+const accents = ['Цвет темы', 'Лазурь', 'Роза', 'Янтарь']
+const switches = {
+  grid: 'Сетка',
+  glow: 'Свечение',
+  fx: 'Анимации',
+  legend: 'Легенда',
+  particles: 'Частицы',
+  points: 'Очки на поле',
+  scenery: 'Живой фон',
+  ceremony: 'Церемония',
+}
+const flags = Object.keys(switches) as (keyof typeof switches)[]
 const initial = {
   theme: 0,
   skin: 0,
@@ -71,6 +83,11 @@ const initial = {
   fx: true,
   glow: true,
   legend: true,
+  particles: true,
+  points: true,
+  scenery: true,
+  ceremony: true,
+  accent: 0,
   normal: 0,
   gold: 0,
   poison: 0,
@@ -84,17 +101,24 @@ function restore() {
   const next = { ...initial }
   try {
     const saved = JSON.parse(localStorage.getItem(storage) ?? '{}')
-    for (const key of ['theme', 'skin', ...kinds] as const) {
+    for (const key of ['theme', 'accent', 'skin', ...kinds] as const) {
       const value = saved[key]
       if (
         Number.isInteger(value) &&
         value >= 0 &&
         value <
-          (key === 'theme' ? themes : key === 'skin' ? patterns : packs).length
+          (key === 'accent'
+            ? accents
+            : key === 'theme'
+              ? themes
+              : key === 'skin'
+                ? patterns
+                : packs
+          ).length
       )
         next[key] = value
     }
-    for (const key of ['grid', 'fx', 'glow', 'legend'] as const)
+    for (const key of flags)
       if (typeof saved[key] === 'boolean') next[key] = saved[key]
   } catch {
     return next
@@ -121,13 +145,13 @@ export function useStudio() {
     if (image) style['--item-' + kind] = image
   })
   function select(
-    key: Kind | 'skin' | 'theme',
+    key: Kind | 'skin' | 'theme' | 'accent',
     name: string,
     options: string[],
   ) {
     return (
       <label key={key}>
-        {key !== 'theme' && key !== 'skin' && (
+        {key !== 'theme' && key !== 'skin' && key !== 'accent' && (
           <span aria-hidden className={'arena-' + key} />
         )}
         {name}
@@ -149,6 +173,8 @@ export function useStudio() {
     props: {
       style: style as CSSProperties,
       'data-theme': settings.theme,
+      'data-accent': settings.accent,
+      'data-scenery': settings.scenery,
       'data-fx': settings.fx,
       'data-glow': settings.glow,
       'data-grid': settings.grid,
@@ -176,6 +202,7 @@ export function useStudio() {
               : 'Сохраняется в этом браузере'}
           </small>
           {select('theme', 'Фон', themes)}
+          {select('accent', 'Акцент', accents)}
           {select('skin', 'Змейки', patterns)}
           {settings.skin > 0 && (
             <div
@@ -207,14 +234,18 @@ export function useStudio() {
           {kinds.map((k) => select(k, objects[k][0], packs))}
           <h3>Поле и эффекты</h3>
           <div className="studio-packs">
-            {(['grid', 'glow', 'fx', 'legend'] as const).map((key, i) => (
+            {flags.map((key) => (
               <label key={key}>
                 <input
                   type="checkbox"
+                  disabled={
+                    !settings.fx &&
+                    ['particles', 'points', 'scenery', 'ceremony'].includes(key)
+                  }
                   checked={settings[key]}
                   onChange={() => update({ [key]: !settings[key] })}
                 />
-                {['Сетка', 'Свечение', 'Анимации', 'Легенда'][i]}
+                {switches[key]}
               </label>
             ))}
           </div>

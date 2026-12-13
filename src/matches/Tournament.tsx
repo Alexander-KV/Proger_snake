@@ -1,4 +1,5 @@
 import { useEffect, type CSSProperties } from 'react'
+import { EventLayer, Lineup, Victory } from './ShowEffects'
 import { useStudio } from './Studio'
 import { arenaColors } from '../training/arenaColors'
 import { useRef, useState } from 'react'
@@ -64,6 +65,14 @@ export function Standings({ data }: { data: MatchLobbyData }) {
     </section>
   )
 }
+function winners(data: MatchLobbyData) {
+  if (data.status !== 'finished' || data.finish_reason) return []
+  if (data.rules.championship)
+    return data.standings.filter((s) => s.place === 1 && s.played > 0)
+  const arena = data.arena
+  return arena ? arena.snakes.filter((s) => arena.winners.includes(s.id)) : []
+}
+
 export function Broadcast({
   data,
   online,
@@ -74,6 +83,7 @@ export function Broadcast({
   const panel = useRef<HTMLDivElement>(null)
   const [error, setError] = useState(false)
   const studio = useStudio()
+  const leaders = winners(data)
   const [full, setFull] = useState(false)
   useEffect(() => {
     function sync() {
@@ -102,16 +112,17 @@ export function Broadcast({
     }
   }
   return (
-    <div {...studio.props} ref={panel}>
+    <div {...studio.props} ref={panel} data-phase={data.status}>
       {studio.drawer}
+      <div className="cast-aurora" aria-hidden />
       <div className="cast-horizon" aria-hidden>
         <div />
         <div />
         <div />
       </div>
       {online &&
-        data.status === 'finished' &&
-        !data.finish_reason &&
+        leaders.length > 0 &&
+        studio.settings.ceremony &&
         studio.settings.fx && (
           <div className="cast-celebration" aria-hidden>
             {Array.from({ length: 42 }, (_, i) => (
@@ -167,13 +178,35 @@ export function Broadcast({
               />
             </div>
             <ArenaBoard
+              key={data.id + '-' + data.round_number}
+              effects={
+                studio.settings.fx &&
+                online && (
+                  <>
+                    {(studio.settings.particles || studio.settings.points) && (
+                      <EventLayer
+                        arena={arena}
+                        colors={data.snake_colors}
+                        particles={studio.settings.particles}
+                        points={studio.settings.points}
+                      />
+                    )}
+                    {studio.settings.ceremony && (
+                      <Victory data={data} leaders={leaders} />
+                    )}
+                  </>
+                )
+              }
               overlay={
                 data.starts_at !== null ? (
-                  <MatchCountdown
-                    key={data.starts_at}
-                    startsAt={data.starts_at}
-                    serverTime={data.server_time}
-                  />
+                  <>
+                    <Lineup data={data} />
+                    <MatchCountdown
+                      key={data.starts_at}
+                      startsAt={data.starts_at}
+                      serverTime={data.server_time}
+                    />
+                  </>
                 ) : undefined
               }
               arena={arena}
@@ -189,9 +222,7 @@ export function Broadcast({
                 ? 'Недостаточно алгоритмов'
                 : phases[data.status]}
             </h2>
-            {data.participants.map((team) => (
-              <p key={team.id}>{team.name}</p>
-            ))}
+            <Lineup data={data} />
           </section>
         )}
         <aside>
