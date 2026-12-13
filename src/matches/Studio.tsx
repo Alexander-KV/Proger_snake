@@ -187,7 +187,14 @@ export function useStudio() {
           .join(' '),
     },
     button: (
-      <button onClick={() => dialog.current?.showModal()}>Оформление</button>
+      <button
+        onClick={() => {
+          dialog.current?.showModal()
+          dialog.current?.scrollTo(0, 0)
+        }}
+      >
+        Оформление
+      </button>
     ),
     drawer: (
       <dialog ref={dialog} aria-label="Оформление трансляции">

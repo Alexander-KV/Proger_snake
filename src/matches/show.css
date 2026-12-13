@@ -1,10 +1,10 @@
-.arena-broadcast[data-accent='1'] {
+.arena-broadcast[data-theme][data-accent='1'] {
   --light: #6bdfff;
 }
-.arena-broadcast[data-accent='2'] {
+.arena-broadcast[data-theme][data-accent='2'] {
   --light: #ff98c6;
 }
-.arena-broadcast[data-accent='3'] {
+.arena-broadcast[data-theme][data-accent='3'] {
   --light: #ffd165;
 }
 .arena-broadcast[data-theme='3'][data-accent='1'] {
@@ -43,9 +43,6 @@
 }
 .arena-broadcast[data-scenery='false'] .cast-aurora {
   display: none;
-}
-.arena-broadcast[data-scenery='false'] .cast-horizon div {
-  animation: none;
 }
 .cast-events {
   position: absolute;
