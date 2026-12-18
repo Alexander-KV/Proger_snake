@@ -1,13 +1,15 @@
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { EventLayer, Lineup, Victory } from './ShowEffects'
 import { useStudio } from './Studio'
 import { arenaColors } from '../training/arenaColors'
 import { useRef, useState } from 'react'
 import MatchCountdown from './MatchCountdown'
+import MatchPlaybackControls from './MatchPlaybackControls'
 import PreparationClock from './PreparationClock'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
-import type { MatchLobbyData } from './socket'
-import { ruleSummary } from './rules'
+import type { MatchLobbyData, RoundResult } from './socket'
+import { ruleSummary, tickDuration } from './rules'
+import useMatchPlayback from './useMatchPlayback'
 import './tournament.css'
 import './studio.css'
 const phases = {
@@ -73,6 +75,18 @@ function winners(data: MatchLobbyData) {
   return arena ? arena.snakes.filter((s) => arena.winners.includes(s.id)) : []
 }
 
+function recordedRounds(data: MatchLobbyData) {
+  const rounds = data.arena?.finished
+    ? [...data.round_results, { ...data, number: data.round_number }]
+    : data.round_results
+  return rounds.filter(
+    (round) =>
+      round.arena?.finished &&
+      round.first_replay_tick !== null &&
+      round.arena.tick > round.first_replay_tick,
+  )
+}
+
 export function Broadcast({
   data,
   online,
@@ -82,8 +96,11 @@ export function Broadcast({
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const [error, setError] = useState(false)
+  const [replay, setReplay] = useState<RoundResult | null>(null)
   const studio = useStudio()
-  const leaders = winners(data)
+  const leaders = replay ? [] : winners(data)
+  const rounds = recordedRounds(data)
+  const lastReplay = rounds.at(-1)
   const [full, setFull] = useState(false)
   useEffect(() => {
     function sync() {
@@ -92,16 +109,6 @@ export function Broadcast({
     document.addEventListener('fullscreenchange', sync)
     return () => document.removeEventListener('fullscreenchange', sync)
   }, [])
-  const arena = data.arena
-  const skin = studio.settings.skin
-  const skins =
-    skin === 0
-      ? data.snake_skins
-      : skin === 1
-        ? {}
-        : Object.fromEntries((arena?.snakes ?? []).map((s) => [s.id, skin - 1]))
-  const max = Math.max(1, ...(arena?.snakes.map((s) => s.score) ?? []))
-  const deadline = data.preparation_ends_at ?? data.break_ends_at
   async function fullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
@@ -112,7 +119,11 @@ export function Broadcast({
     }
   }
   return (
-    <div {...studio.props} ref={panel} data-phase={data.status}>
+    <div
+      {...studio.props}
+      ref={panel}
+      data-phase={replay ? 'replay' : data.status}
+    >
       {studio.drawer}
       <div className="cast-aurora" aria-hidden />
       <div className="cast-horizon" aria-hidden>
@@ -148,6 +159,27 @@ export function Broadcast({
           Snake Arena <span>Матч #{data.id}</span>
         </h1>
         <div className="match-actions">
+          {replay ? (
+            <button
+              type="button"
+              className="cast-replay-toggle"
+              onClick={() => setReplay(null)}
+            >
+              {data.status === 'finished' || data.status === 'break'
+                ? 'К итогам'
+                : 'К эфиру'}
+            </button>
+          ) : (
+            lastReplay && (
+              <button
+                type="button"
+                className="cast-replay-toggle"
+                onClick={() => setReplay(lastReplay)}
+              >
+                Повтор матча
+              </button>
+            )
+          )}
           {studio.button}
           <button onClick={fullscreen}>
             {full ? 'Свернуть' : 'Полный экран'}
@@ -156,134 +188,224 @@ export function Broadcast({
         </div>
       </header>
       {error && <p role="alert">Для полного экрана нажмите F11.</p>}
-      {(!online || data.runner_waiting) && (
+      {!replay && (!online || data.runner_waiting) && (
         <p className="arena-notice" role="status">
           {online
             ? 'Ожидаем исполнителя алгоритмов…'
             : 'Восстанавливаем подключение…'}
         </p>
       )}
-      <div className="broadcast-grid">
-        {arena && !data.finish_reason ? (
-          <div className="cast-field">
-            <div className="cast-progress" aria-hidden>
-              <i
-                style={{
-                  width:
-                    Math.min(
-                      100,
-                      (100 * arena.tick) / Math.max(1, arena.tick_limit),
-                    ) + '%',
+      <BroadcastRound
+        key={replay ? `replay-${replay.number}` : `live-${data.round_number}`}
+        data={data}
+        replay={replay}
+        online={online}
+        settings={studio.settings}
+        leaders={leaders}
+        roundPicker={
+          replay &&
+          rounds.length > 1 &&
+          rounds.some((round) => round.number === replay.number) ? (
+            <label className="cast-round-picker">
+              Раунд повтора
+              <select
+                value={replay.number}
+                onChange={(event) => {
+                  const next = rounds.find(
+                    (round) => round.number === Number(event.target.value),
+                  )
+                  if (next) setReplay(next)
                 }}
-              />
-            </div>
-            <ArenaBoard
-              key={data.id + '-' + data.round_number}
-              effects={
-                studio.settings.fx &&
-                online && (
-                  <>
-                    {(studio.settings.particles || studio.settings.points) && (
-                      <EventLayer
-                        arena={arena}
-                        colors={data.snake_colors}
-                        particles={studio.settings.particles}
-                        points={studio.settings.points}
-                      />
-                    )}
-                    {studio.settings.ceremony && (
-                      <Victory data={data} leaders={leaders} />
-                    )}
-                  </>
-                )
-              }
-              overlay={
-                data.starts_at !== null ? (
-                  <>
-                    <Lineup data={data} />
-                    <MatchCountdown
-                      key={data.starts_at}
-                      startsAt={data.starts_at}
-                      serverTime={data.server_time}
-                    />
-                  </>
-                ) : undefined
-              }
-              arena={arena}
-              motionDuration={studio.settings.fx ? data.tick_duration_ms : 0}
-              snakeColors={data.snake_colors}
-              snakeSkins={skins}
+              >
+                {rounds.map((round) => (
+                  <option key={round.number} value={round.number}>
+                    Раунд {round.number}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null
+        }
+      />
+    </div>
+  )
+}
+
+function BroadcastRound({
+  data: live,
+  replay,
+  online,
+  settings,
+  leaders,
+  roundPicker,
+}: {
+  data: MatchLobbyData
+  replay: RoundResult | null
+  online: boolean
+  settings: ReturnType<typeof useStudio>['settings']
+  leaders: ReturnType<typeof winners>
+  roundPicker: ReactNode
+}) {
+  const data = replay
+    ? {
+        ...live,
+        ...replay,
+        round_number: replay.number,
+        status: 'finished' as const,
+        starts_at: null,
+        tick_duration_ms: tickDuration(live.rules, replay.arena?.tick ?? 0),
+      }
+    : live
+  const playback = useMatchPlayback(data, replay !== null)
+  const arena = playback.starting ? null : playback.arena
+  const lastTick = replay?.arena?.tick
+  const firstTick = replay?.first_replay_tick ?? 0
+  const skins =
+    settings.skin === 0
+      ? data.snake_skins
+      : settings.skin === 1
+        ? {}
+        : Object.fromEntries(
+            (arena?.snakes ?? []).map((s) => [s.id, settings.skin - 1]),
+          )
+  const max = Math.max(1, ...(arena?.snakes.map((s) => s.score) ?? []))
+  const deadline = replay
+    ? null
+    : (data.preparation_ends_at ?? data.break_ends_at)
+  return (
+    <div className="broadcast-grid">
+      {arena && !data.finish_reason ? (
+        <div className="cast-field">
+          <div className="cast-progress" aria-hidden>
+            <i
+              style={{
+                width:
+                  Math.min(
+                    100,
+                    (100 * (arena.tick - firstTick)) /
+                      Math.max(1, (lastTick ?? arena.tick_limit) - firstTick),
+                  ) + '%',
+              }}
             />
           </div>
-        ) : (
-          <section className="broadcast-wait">
-            <h2>
-              {data.finish_reason
+          <ArenaBoard
+            key={data.id + '-' + data.round_number}
+            effects={
+              settings.fx &&
+              (replay || online) && (
+                <>
+                  {(settings.particles || settings.points) && (
+                    <EventLayer
+                      arena={arena}
+                      colors={data.snake_colors}
+                      particles={settings.particles}
+                      points={settings.points}
+                    />
+                  )}
+                  {!replay && settings.ceremony && (
+                    <Victory data={data} leaders={leaders} />
+                  )}
+                </>
+              )
+            }
+            overlay={
+              data.starts_at !== null ? (
+                <>
+                  <Lineup data={data} />
+                  <MatchCountdown
+                    key={data.starts_at}
+                    startsAt={data.starts_at}
+                    serverTime={data.server_time}
+                  />
+                </>
+              ) : undefined
+            }
+            arena={arena}
+            lastTick={lastTick}
+            motionDuration={settings.fx ? playback.duration : 0}
+            snakeColors={data.snake_colors}
+            snakeSkins={skins}
+            controls={
+              replay ? (
+                <div className="cast-replay-controls">
+                  <MatchPlaybackControls
+                    data={data}
+                    playback={playback}
+                    replay
+                  />
+                </div>
+              ) : null
+            }
+          />
+        </div>
+      ) : (
+        <section className="broadcast-wait">
+          <h2>
+            {playback.starting
+              ? 'Загружаем повтор…'
+              : data.finish_reason
                 ? 'Недостаточно алгоритмов'
                 : phases[data.status]}
-            </h2>
-            <Lineup data={data} />
-          </section>
-        )}
-        <aside>
-          <div className="cast-stage">
-            <small>
-              Раунд {data.round_number} / {data.round_schedule.length}
-            </small>
-            <p className="phase" key={data.status}>
-              {online ? phases[data.status] : 'Нет связи'}
-            </p>
-            <p>{ruleSummary(data.rules)}</p>
-            {deadline !== null && (
-              <PreparationClock
-                key={deadline}
-                endsAt={deadline}
-                serverTime={data.server_time}
-                isBreak={data.status === 'break'}
-              />
-            )}
-            {arena && !arena.finished && !data.finish_reason && (
-              <div className="cast-scores">
-                {arena.snakes.map((snake, i) => (
-                  <div
-                    key={snake.id}
-                    style={
-                      {
-                        '--team': data.snake_colors[snake.id] ?? arenaColors[i],
-                      } as CSSProperties
-                    }
-                  >
-                    <span>{snake.name}</span>
-                    <strong
-                      key={snake.score}
-                      aria-label={snake.score + ' очк.'}
-                    >
-                      {snake.score}
-                    </strong>
-                    <small>
-                      {snake.alive ? 'Длина ' + snake.length : 'Выбыла'}
-                      {snake.effects?.shield_ticks
-                        ? ' · Щит ' + snake.effects.shield_ticks
-                        : ''}
-                    </small>
-                    <div>
-                      <i
-                        style={{
-                          width: (Math.max(0, snake.score) / max) * 100 + '%',
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          {arena?.finished && !data.finish_reason && (
-            <ArenaResults arena={arena} snakeColors={data.snake_colors} />
+          </h2>
+          {!playback.starting && <Lineup data={data} />}
+        </section>
+      )}
+      <aside>
+        <div className="cast-stage">
+          <small>
+            Раунд {data.round_number} / {data.round_schedule.length}
+          </small>
+          <p className="phase" key={data.status}>
+            {replay ? 'Повтор' : online ? phases[data.status] : 'Нет связи'}
+          </p>
+          <p>{ruleSummary(data.rules)}</p>
+          {roundPicker}
+          {deadline !== null && (
+            <PreparationClock
+              key={deadline}
+              endsAt={deadline}
+              serverTime={data.server_time}
+              isBreak={data.status === 'break'}
+            />
           )}
-          {data.rules.championship && <Standings data={data} />}
-        </aside>
-      </div>
+          {arena && !arena.finished && !data.finish_reason && (
+            <div className="cast-scores">
+              {arena.snakes.map((snake, i) => (
+                <div
+                  key={snake.id}
+                  style={
+                    {
+                      '--team': data.snake_colors[snake.id] ?? arenaColors[i],
+                    } as CSSProperties
+                  }
+                >
+                  <span>{snake.name}</span>
+                  <strong key={snake.score} aria-label={snake.score + ' очк.'}>
+                    {snake.score}
+                  </strong>
+                  <small>
+                    {snake.alive ? 'Длина ' + snake.length : 'Выбыла'}
+                    {snake.effects?.shield_ticks
+                      ? ' · Щит ' + snake.effects.shield_ticks
+                      : ''}
+                  </small>
+                  <div>
+                    <i
+                      style={{
+                        width: (Math.max(0, snake.score) / max) * 100 + '%',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        {arena?.finished && !data.finish_reason && (
+          <ArenaResults arena={arena} snakeColors={data.snake_colors} />
+        )}
+        {!replay && data.rules.championship && <Standings data={data} />}
+      </aside>
     </div>
   )
 }

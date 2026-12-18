@@ -10,21 +10,32 @@ type Playback = {
   arena: Arena
   duration: number
   action:
-    | { type: 'step'; tick: number }
+    | { type: 'step'; tick: number; playAfter?: boolean }
     | { type: 'catch-up' }
     | { type: 'play' }
     | null
   error?: string
 }
 
-export default function useMatchPlayback(data: MatchLobbyData | undefined) {
+function fromStart(arena: Arena, tick: number): Playback {
+  return { arena, duration: 0, action: { type: 'step', tick, playAfter: true } }
+}
+
+export default function useMatchPlayback(
+  data: MatchLobbyData | undefined,
+  startAtBeginning = false,
+) {
   const live = data?.arena ?? null
   const firstTick = data?.first_replay_tick ?? null
   const liveDuration = data?.tick_duration_ms ?? 0
   const [speed, setSpeed] = useState(1)
   const id = data?.id
   const roundNumber = data?.round_number
-  const [playback, setPlayback] = useState<Playback | null>(null)
+  const [playback, setPlayback] = useState<Playback | null>(() =>
+    startAtBeginning && live && firstTick !== null
+      ? fromStart(live, firstTick)
+      : null,
+  )
   const replayDuration =
     data && playback
       ? tickDuration(data.rules, playback.arena.tick) / speed
@@ -61,8 +72,16 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
 
     async function advance() {
       const lag = (latest.current?.tick ?? arena.tick) - arena.tick
-      if (action.type !== 'step' && lag <= 1) {
+      if (
+        action.type !== 'step' &&
+        lag <= 1 &&
+        (action.type === 'catch-up' || !latest.current?.finished)
+      ) {
         setPlayback(null)
+        return
+      }
+      if (action.type === 'play' && lag <= 0) {
+        setPlayback({ arena, duration, action: null })
         return
       }
 
@@ -84,7 +103,14 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
                     liveDuration,
                     Math.max(24, (liveDuration * 2) / (lag + 1)),
                   ),
-          action: action.type === 'step' ? null : action,
+          action:
+            action.type === 'step'
+              ? action.playAfter && !next.finished
+                ? { type: 'play' }
+                : null
+              : action.type === 'play' && next.finished
+                ? null
+                : action,
         })
       } catch {
         if (!signal.aborted)
@@ -110,6 +136,8 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
   const catchingUp = playback?.action?.type === 'catch-up'
   const playing = playback?.action?.type === 'play'
   const stepping = playback?.action?.type === 'step'
+  const starting =
+    playback?.action?.type === 'step' && playback.action.playAfter === true
   const canStep = playback !== null && !catchingUp && !playing && !stepping
 
   function pause() {
@@ -162,6 +190,10 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
     setPlayback({ ...playback, action: { type: 'catch-up' }, error: undefined })
   }
 
+  function restart() {
+    if (live && firstTick !== null) setPlayback(fromStart(live, firstTick))
+  }
+
   return {
     arena,
     duration: playback?.duration ?? liveDuration,
@@ -178,6 +210,7 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
       playback?.action?.type === 'step' ? playback.action.tick : arena?.tick,
 
     stepping,
+    starting,
     error: playback?.error,
     canBack:
       canStep && firstTick !== null && arena !== null && arena.tick > firstTick,
@@ -186,5 +219,6 @@ export default function useMatchPlayback(data: MatchLobbyData | undefined) {
     pause,
     step,
     resume,
+    restart,
   }
 }

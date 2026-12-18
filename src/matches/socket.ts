@@ -52,7 +52,7 @@ export type AlgorithmVersion = {
   { source: string; model_id?: never } | { model_id: number; source?: never }
 )
 
-type RoundResult = Pick<
+export type RoundResult = Pick<
   MatchLobbyData,
   | 'arena'
   | 'first_replay_tick'

@@ -100,6 +100,37 @@
   outline: 3px solid var(--light);
   outline-offset: 2px;
 }
+.arena-broadcast .cast-replay-toggle {
+  border-color: var(--light);
+  font-weight: 700;
+}
+.arena-broadcast[data-phase='replay'] {
+  --cast-replay-space: clamp(72px, 7vw, 118px);
+}
+.cast-round-picker {
+  display: grid;
+  justify-items: start;
+  gap: 0.3em;
+  margin-block: 0.6em;
+}
+.cast-replay-controls {
+  color: var(--text);
+  font-size: clamp(14px, 1.05vw, 22px);
+  margin-top: 0.75em;
+}
+.cast-replay-controls .match-muted {
+  color: var(--muted);
+}
+.cast-replay-controls button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cast-replay-controls input[type='range'] {
+  accent-color: var(--light);
+}
+.cast-replay-controls .match-playback {
+  row-gap: 0.5em;
+}
 .broadcast-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 31%);
@@ -149,7 +180,10 @@
 .broadcast-grid .algorithm-board {
   width: min(
     100%,
-    calc(max(220px, 100dvh - max(230px, 17vw)) * var(--columns) / var(--rows))
+    calc(
+      max(220px, 100dvh - max(230px, 17vw) - var(--cast-replay-space, 0px)) *
+        var(--columns) / var(--rows)
+    )
   );
   margin: auto;
   border-color: var(--light);
@@ -790,7 +824,10 @@
   .broadcast-grid .algorithm-board {
     width: min(
       100%,
-      calc(max(220px, 100dvh - 202px) * var(--columns) / var(--rows))
+      calc(
+        max(220px, 100dvh - 202px - var(--cast-replay-space, 0px)) *
+          var(--columns) / var(--rows)
+      )
     );
   }
   .broadcast-grid aside {
