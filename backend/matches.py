@@ -26,7 +26,13 @@ from backend.neural.controller import (
 from backend.neural.storage import NeuralVersion, owned_model
 from backend.training import versions
 from backend.training.maps import MapDraft, materialize_map
-from backend.training.state import ArenaState, arena_view, decode_state, encode_state
+from backend.training.state import (
+    ArenaState,
+    MatchRules,
+    arena_view,
+    decode_state,
+    encode_state,
+)
 
 MINIMUM_PLAYERS = 2
 FRAME_STRIDE = 1001
@@ -57,6 +63,7 @@ MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 
 class CreateMatch(BaseModel):
+    rules: MatchRules | None = None
     capacity: Literal[2, 3, 4]
     board_size: Literal[16, 24, 32] | None = None
     map_draft: MapDraft | None = None
@@ -187,6 +194,36 @@ def require_role(db: Session, team_id: int, role: Literal["organizer", "particip
         raise MatchError("forbidden", "Действие недоступно для вашей роли.")
 
 
+def standings(players, rounds):
+    rows = {
+        p["id"]: {
+            "id": p["id"],
+            "name": p["name"],
+            "points": 0,
+            "score": 0,
+            "played": 0,
+        }
+        for p in players
+    }
+    for arena in rounds:
+        for snake in arena["snakes"]:
+            row = rows[snake["id"]]
+            row["played"] += 1
+            row["score"] += snake["score"]
+            row["points"] += 3 if snake["id"] in arena["winners"] else 1
+    table = sorted(
+        rows.values(), key=lambda row: (-row["points"], -row["score"], row["id"])
+    )
+    previous = None
+    for index, row in enumerate(table, 1):
+        key = row["points"], row["score"]
+        if key != previous:
+            place = index
+            previous = key
+        row["place"] = place
+    return table
+
+
 def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     membership = db.get(MatchMembership, team_id)
     account = db.get_one(Team, team_id)
@@ -282,6 +319,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     results = (
         ()
         if match.status in ("running", "countdown")
+        and not (match.rules and match.rules.get("championship"))
         else db.exec(
             select(MatchRoundResult)
             .where(
@@ -309,8 +347,18 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         }
         for result in results
     ]
+    arena = arena_view(decode_state(game_data["state"])) if modern else None
+    rules = MatchRules.model_validate(match.rules or {})
+    completed = [entry["arena"] for entry in archived]
+    if arena and match.status in ("break", "finished"):
+        completed.append(arena)
     return {
         **summarize(match, len(players)),
+        "rules": rules.model_dump(),
+        "standings": standings(players, completed) if rules.championship else [],
+        "algorithm_sample": game_data.get("samples", {}).get(str(team_id))
+        if role == "participant"
+        else None,
         "organizer": {"id": organizer.id, "name": organizer.name},
         "participants": players,
         "allowed_controller_types": allowed,
@@ -323,7 +371,9 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         else None,
         "server_time": time(),
         "round_started_at": game_data.get("started_at"),
-        "tick_duration_ms": game.TICK_SECONDS * 1000,
+        "tick_duration_ms": rules.duration(arena["tick"] if arena else 0)
+        if match.rules
+        else game.TICK_SECONDS * 1000,
         "preparation_minutes": schedule[
             match.round_number - (0 if match.status == "break" else 1)
         ]["preparation_minutes"],
@@ -352,7 +402,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "game": game_data
         if match.status in ("running", "finished") and not modern
         else None,
-        "arena": arena_view(decode_state(game_data["state"])) if modern else None,
+        "arena": arena,
         "first_replay_tick": game_data.get("first_replay_tick"),
         "skipped": game_data.get("skipped", []),
         "finish_reason": game_data.get("finish_reason"),
@@ -390,6 +440,15 @@ def create_match(
 ) -> tuple[int, bool]:
     require_role(db, team_id, "organizer")
     options = data.model_dump(mode="json")
+    if data.rules:
+        if data.rules.championship and len(data.round_schedule or []) > 5:
+            raise MatchError(
+                "invalid_rounds", "В чемпионате допускается до пяти раундов."
+            )
+        if data.rules.accelerating and data.rules.minimum_ms >= data.rules.interval_ms:
+            raise MatchError(
+                "invalid_speed", "Для ускорения уменьшите конечный интервал."
+            )
     if data.map_draft is not None:
         if data.map_draft.config.snake_count < data.capacity:
             raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
@@ -643,6 +702,7 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
             match.map_draft,
             tick_limit=match_tick_limit(match),
             allowed=controller_types(match),
+            rules=match.rules,
         )
         if running:
             match.status = "countdown"
@@ -836,13 +896,23 @@ def save_online_turn(
         "first_replay_tick": replay_start,
         "state": encode_state(state),
         "memories": memories,
+        "samples": samples[0] if samples else {},
         "errors": {**rd.game["errors"], **errors},
     }
     now = time()
     if state.finished:
         next_at = complete_round(db, match, rd, now)
     else:
-        rd.next_at = next_at = deadline if now - deadline < game.TICK_SECONDS else now
+        rd.next_at = next_at = (
+            deadline
+            if now - deadline
+            < (
+                state.rules.duration(previous_tick) / 1000
+                if state.rules
+                else game.TICK_SECONDS
+            )
+            else now
+        )
     db.commit()
     return next_at, True, state.finished
 

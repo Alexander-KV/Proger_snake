@@ -1,3 +1,5 @@
+import RuleFields from './RuleFields'
+import { ruleSummary, defaultRules } from './rules'
 import NumberField from '../components/NumberField'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { MapLibrary } from '../maps/MapLibrary'
@@ -29,6 +31,7 @@ export default function CreateMatch({
   onCancel: () => void
 }) {
   const [step, setStep] = useState(0)
+  const [rules, setRules] = useState(defaultRules)
   const [capacity, setCapacity] = useState(2)
   const [allowedControllers, setAllowedControllers] = useState<
     ControllerType[]
@@ -108,6 +111,7 @@ export default function CreateMatch({
         {
           capacity,
           allowed_controller_types: allowedControllers,
+          rules,
           ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
           round_schedule: rounds.map(({ preparation, pause }) => ({
             preparation_minutes: preparation,
@@ -162,6 +166,14 @@ export default function CreateMatch({
                   ))}
                 </select>
               </label>
+              <RuleFields
+                rules={rules}
+                onChange={(next) => {
+                  setRules(next)
+                  optionsChanged()
+                }}
+                rounds={rounds.length}
+              />
               <NumberField
                 label="Лимит тиков"
                 min={1}
@@ -302,6 +314,12 @@ export default function CreateMatch({
           </div>
         ) : step === 2 ? (
           <>
+            {rules.championship && (
+              <p>
+                Чемпионат · до 5 раундов. Для автоматической подготовки без
+                перерыва укажите 0 минут.
+              </p>
+            )}
             <div className="match-round-plan" ref={roundPlan}>
               {rounds.map((round, index) => (
                 <div className="match-round-plan-entry" key={round.id}>
@@ -377,7 +395,7 @@ export default function CreateMatch({
             <button
               type="button"
               className="match-button"
-              disabled={rounds.length >= 20}
+              disabled={rounds.length >= (rules.championship ? 5 : 20)}
               onClick={() => {
                 showAddedRound.current = true
                 setRounds([
@@ -403,6 +421,10 @@ export default function CreateMatch({
                   .map((kind) => controllerLabels[kind])
                   .join(', ')}
               </dd>
+            </div>
+            <div>
+              <dt>Правила</dt>
+              <dd>{ruleSummary(rules)}</dd>
             </div>
             <div>
               <dt>Количество раундов</dt>

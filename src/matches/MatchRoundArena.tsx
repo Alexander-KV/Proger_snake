@@ -58,6 +58,7 @@ export default function MatchRoundArena({
       </div>
     ) : null
 
+  const reviewing = playback.paused && !playback.catchingUp && !playback.playing
   const controls = (
     <>
       {playback.available && (
@@ -69,18 +70,14 @@ export default function MatchRoundArena({
           <button
             type="button"
             className="match-button"
-            onClick={
-              playback.paused && !playback.catchingUp
-                ? playback.resume
-                : playback.pause
-            }
+            onClick={reviewing ? playback.resume : playback.pause}
             disabled={playback.stepping}
           >
-            {playback.paused && !playback.catchingUp
+            {reviewing
               ? data.status === 'finished'
                 ? 'К итогу'
                 : 'К прямому эфиру'
-              : data.status === 'finished' && !playback.catchingUp
+              : data.status === 'finished' && !playback.paused
                 ? 'Повтор матча'
                 : 'Пауза'}
           </button>
@@ -102,9 +99,58 @@ export default function MatchRoundArena({
               >
                 Вперёд
               </button>
-              <span className="match-muted" role="status">
-                {playback.catchingUp ? 'Ускоренный просмотр' : 'На паузе'}
-              </span>
+              {reviewing && (
+                <button
+                  type="button"
+                  className="match-button"
+                  disabled={!playback.canForward}
+                  onClick={playback.play}
+                >
+                  Воспроизвести
+                </button>
+              )}
+              {data.first_replay_tick !== null && data.arena && (
+                <div className="match-timeline">
+                  <label>
+                    Такт {playback.position} из {data.arena.tick}
+                    <input
+                      type="range"
+                      min={data.first_replay_tick}
+                      max={data.arena.tick}
+                      aria-label="Такт повтора"
+                      value={playback.position}
+                      onChange={(event) =>
+                        playback.seek(event.currentTarget.valueAsNumber)
+                      }
+                    />
+                  </label>
+                  <label className="arena-speed">
+                    Скорость
+                    <select
+                      value={playback.speed}
+                      disabled={playback.catchingUp}
+                      onChange={(event) =>
+                        playback.setSpeed(Number(event.target.value))
+                      }
+                    >
+                      {[0.5, 1, 2, 4].map((rate) => (
+                        <option key={rate} value={rate}>
+                          {rate.toLocaleString('ru-RU')}×
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span className="match-muted" role="status">
+                    {playback.catchingUp
+                      ? 'Ускоренный просмотр'
+                      : playback.playing
+                        ? 'Просмотр повтора'
+                        : playback.stepping
+                          ? 'Загрузка…'
+                          : 'На паузе'}
+                  </span>
+                </div>
+              )}
             </>
           )}
         </div>

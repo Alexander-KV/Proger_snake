@@ -78,7 +78,7 @@ async def execute(job: dict):
             process.stdin.write(data + b"\n")
             await process.stdin.drain()
             process.stdin.close()
-            if await process.stdout.readline() != b"ready\n":
+            if await process.stdout.readline() not in (b"ready\n", b"ready\r\n"):
                 return UNAVAILABLE
         started_at = monotonic()
         try:

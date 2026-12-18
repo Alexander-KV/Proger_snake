@@ -21,6 +21,7 @@ export function ArenaBoard({
   status,
   controls,
   overlay,
+  effects,
   highlightedSnakeId,
 }: {
   arena: Arena
@@ -30,6 +31,7 @@ export function ArenaBoard({
   status?: ReactNode
   controls?: ReactNode
   overlay?: ReactNode
+  effects?: ReactNode
   highlightedSnakeId?: number
 }) {
   function position([x, y]: Cell): CSSProperties {
@@ -109,6 +111,7 @@ export function ArenaBoard({
                 </div>
               ),
           )}
+          {effects}
         </div>
         {overlay}
       </div>

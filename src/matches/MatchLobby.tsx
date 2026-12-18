@@ -6,6 +6,9 @@ import MatchControls from './MatchControls'
 import NextRoundSettings from './NextRoundSettings'
 import MatchGuide from './MatchGuide'
 import MatchInvitation from './MatchInvitation'
+import { Broadcast, Standings } from './Tournament'
+import { ruleSummary, tickDuration } from './rules'
+import AlgorithmWarning from '../training/AlgorithmWarning'
 import MatchLatency from './MatchLatency'
 import MatchStatistics from './MatchStatistics'
 import PreparationClock, { PausedPreparationClock } from './PreparationClock'
@@ -21,6 +24,7 @@ const AlgorithmWorkspace = lazy(() => import('../training/AlgorithmWorkspace'))
 type LobbyProps = {
   socket: MatchSocket
   online: boolean
+  screen: boolean
   matchId: number
   canJoinByInvite: boolean
   onBack: () => void
@@ -35,6 +39,8 @@ export default function MatchLobby({
     match_id: props.matchId,
   })
   const { data } = subscription
+  if (props.screen && data && 'my_role' in data)
+    return <Broadcast data={data} online={props.online} />
   return (
     <>
       {renderHeader(data && 'my_role' in data ? data : undefined)}
@@ -477,6 +483,28 @@ function MatchLobbyContent({
           endsAt={deadline}
           serverTime={data.server_time}
           isBreak={onBreak}
+        />
+      )}
+      <div className="tournament-bar">
+        <span>{ruleSummary(data.rules)}</span>
+        <a
+          className="match-link"
+          href={`#/matches/${data.id}?screen`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Трансляция ↗
+        </a>
+      </div>
+      {data.rules.championship && <Standings data={data} />}
+      {data.status === 'running' && (
+        <AlgorithmWarning
+          sample={data.algorithm_sample}
+          duration={
+            data.algorithm_sample
+              ? tickDuration(data.rules, data.algorithm_sample.tick - 1)
+              : data.tick_duration_ms
+          }
         />
       )}
       <p className="match-round-progress">

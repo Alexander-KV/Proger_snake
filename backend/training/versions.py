@@ -132,6 +132,7 @@ def freeze(
     *,
     tick_limit: int,
     allowed: tuple[ControllerType, ...] = DEFAULT_CONTROLLER_TYPES,
+    rules: dict | None = None,
 ) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
     chosen = round_versions(db, round_data.match_id, allowed)
@@ -168,6 +169,8 @@ def freeze(
     else:
         state = ArenaState(width=board_size, height=board_size, snakes=())
     state = state.model_copy(update={"tick_limit": tick_limit})
+    if rules:
+        state = ArenaState.model_validate({**state.model_dump(), "rules": rules})
     colors = round_colors(round_data, preparation.participants)
     skins = round_data.game.get("snake_skins", {})
     round_data.game = {

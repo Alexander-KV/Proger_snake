@@ -38,6 +38,7 @@ class Match(SQLModel, table=True):
     map_draft: dict | None = Field(default=None, sa_column=Column(JSON))
     preparation_minutes: int = 10
     tick_limit: int | None = None
+    rules: dict | None = Field(default=None, sa_column=Column(JSON))
     round_schedule: list | None = Field(default=None, sa_column=Column(JSON))
     allowed_controller_types: list | None = Field(default=None, sa_column=Column(JSON))
     round_number: int = 1

@@ -305,6 +305,12 @@ def test_neural_training_and_mixed_match_with_real_runner(tmp_path):
                     "capacity": 2,
                     "board_size": 24,
                     "tick_limit": 3,
+                    "allowed_controller_types": ["python", "neural"],
+                    "rules": {
+                        "championship": True,
+                        "mode": "score_attack",
+                        "interval_ms": 300,
+                    },
                     "round_schedule": [
                         {"preparation_minutes": 2},
                         {"preparation_minutes": 2, "break_before_minutes": 0},
@@ -383,6 +389,10 @@ def test_neural_training_and_mixed_match_with_real_runner(tmp_path):
             == "result"
         )
         assert len(finish_round(2)[0]["snakes"]) == 2
+        completed = subscribe(organizer, "lobby", **target)
+        assert completed["rules"]["mode"] == "score_attack"
+        assert completed["tick_duration_ms"] == 300
+        assert [row["played"] for row in completed["standings"]] == [2, 2]
 
 
 @pytest.mark.skipif(

@@ -38,7 +38,24 @@ class Snake(BaseModel):
         return self.shield_until > tick
 
 
+class MatchRules(BaseModel):
+    championship: bool = False
+    mode: Literal["survival", "score_attack"] = "survival"
+    interval_ms: Literal[1000, 750, 500, 300, 250] = 250
+    accelerating: bool = False
+    period: int = Field(default=30, strict=True, ge=1, le=1000)
+    minimum_ms: Literal[750, 500, 300, 250] = 250
+
+    def duration(self, tick: int) -> int:
+        if not self.accelerating:
+            return self.interval_ms
+        steps = (1000, 750, 500, 300, 250)
+        index = steps.index(self.interval_ms) + tick // self.period
+        return steps[min(index, steps.index(self.minimum_ms))]
+
+
 class ArenaState(BaseModel):
+    rules: MatchRules | None = None
     model_config = ConfigDict(frozen=True)
     width: int
     height: int
@@ -58,11 +75,17 @@ class ArenaState(BaseModel):
 
     @property
     def finished(self) -> bool:
-        return self.tick >= self.tick_limit or sum(s.alive for s in self.snakes) <= 1
+        return self.tick >= self.tick_limit or sum(s.alive for s in self.snakes) <= (
+            0 if self.score_attack else 1
+        )
+
+    @property
+    def score_attack(self) -> bool:
+        return self.rules is not None and self.rules.mode == "score_attack"
 
     @property
     def winners(self) -> list[int]:
-        alive = [s for s in self.snakes if s.alive]
+        alive = [s for s in self.snakes if self.score_attack or s.alive]
         if not self.finished or not alive:
             return []
         score = max(s.score for s in alive)
@@ -73,9 +96,13 @@ class ArenaState(BaseModel):
         previous = None
         place = 0
         for index, snake in enumerate(
-            sorted(self.snakes, key=lambda s: (not s.alive, -s.score, s.id)), 1
+            sorted(
+                self.snakes,
+                key=lambda s: (not self.score_attack and not s.alive, -s.score, s.id),
+            ),
+            1,
         ):
-            key = (snake.alive, snake.score)
+            key = (self.score_attack or snake.alive, snake.score)
             if key != previous:
                 place = index
                 previous = key
