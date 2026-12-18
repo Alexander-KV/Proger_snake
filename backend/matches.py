@@ -18,9 +18,14 @@ from backend.models import (
     MatchRoundResult,
     Team,
 )
+from backend.neural.controller import (
+    DEFAULT_CONTROLLER_TYPES,
+    ControllerInput,
+    ControllerType,
+)
+from backend.neural.storage import NeuralVersion, owned_model
 from backend.training import versions
 from backend.training.maps import MapDraft, materialize_map
-from backend.training.protocol import SOURCE_LIMIT
 from backend.training.state import ArenaState, arena_view, decode_state, encode_state
 
 MINIMUM_PLAYERS = 2
@@ -57,6 +62,10 @@ class CreateMatch(BaseModel):
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
     tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
+    allowed_controller_types: Annotated[
+        list[ControllerType],
+        Field(min_length=1, max_length=len(DEFAULT_CONTROLLER_TYPES)),
+    ] = Field(default_factory=lambda: list(DEFAULT_CONTROLLER_TYPES))
     round_schedule: (
         Annotated[list[RoundScheduleEntry], Field(min_length=1, max_length=20)] | None
     ) = None
@@ -70,6 +79,25 @@ class CreateMatch(BaseModel):
         ):
             raise ValueError("Укажите перерыв перед каждым раундом после первого.")
         return value
+
+    @field_validator("allowed_controller_types")
+    @classmethod
+    def validate_controller_types(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("Укажите каждый способ управления один раз.")
+        return [kind for kind in DEFAULT_CONTROLLER_TYPES if kind in value]
+
+
+def controller_types(match: Match) -> tuple[ControllerType, ...]:
+    return tuple(match.allowed_controller_types or DEFAULT_CONTROLLER_TYPES)
+
+
+def require_controller_type(match: Match, kind: ControllerType):
+    if kind not in controller_types(match):
+        raise MatchError(
+            "controller_type_not_allowed",
+            "Организатор не разрешил этот способ управления в матче.",
+        )
 
 
 class MatchTarget(BaseModel):
@@ -88,15 +116,8 @@ class SelectSkin(MatchTarget):
     skin: Annotated[StrictInt, Field(ge=1, le=10)] | None
 
 
-class SubmitVersion(MatchTarget):
-    source: str = Field(max_length=SOURCE_LIMIT)
-
-    @field_validator("source")
-    @classmethod
-    def utf8(cls, value):
-        if not value.strip() or len(value.encode()) > SOURCE_LIMIT:
-            raise ValueError("Добавьте исходный код размером до 8000 байт.")
-        return value
+class SubmitVersion(MatchTarget, ControllerInput):
+    pass
 
 
 class SelectVersion(MatchTarget):
@@ -251,6 +272,12 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     organizer = db.get(Team, match.organizer_team_id)
     assert organizer is not None
     preparing = match.status == "preparing" and round_data is not None
+    allowed = controller_types(match)
+    ready = (
+        versions.round_versions(db, match.id, allowed)
+        if role == "organizer" and match.status in ("preparing", "preparation_paused")
+        else {}
+    )
     schedule = round_schedule(match)
     results = (
         ()
@@ -286,6 +313,8 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         **summarize(match, len(players)),
         "organizer": {"id": organizer.id, "name": organizer.name},
         "participants": players,
+        "allowed_controller_types": allowed,
+        "ready_team_ids": [player["id"] for player in players if player["id"] in ready],
         "my_role": role,
         "my_team_id": team_id,
         "minimum_players": MINIMUM_PLAYERS,
@@ -376,7 +405,13 @@ def create_match(
         )
     ).first()
     if previous is not None:
-        if any(getattr(previous, key) != value for key, value in options.items()):
+        if list(controller_types(previous)) != options[
+            "allowed_controller_types"
+        ] or any(
+            getattr(previous, key) != value
+            for key, value in options.items()
+            if key != "allowed_controller_types"
+        ):
             raise MatchError(
                 "request_id_reused",
                 "Эта попытка уже использована с другими настройками.",
@@ -607,6 +642,7 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
             match.board_size,
             match.map_draft,
             tick_limit=match_tick_limit(match),
+            allowed=controller_types(match),
         )
         if running:
             match.status = "countdown"
@@ -653,10 +689,14 @@ def change_version(
     if isinstance(data, SubmitVersion):
         previous = versions.find_request(db, data.match_id, team_id, key)
         if previous:
-            if previous.source != data.source:
+            link = db.get(NeuralVersion, previous.id)
+            if (
+                previous.source != (data.source or "")
+                or (link.model_id if link else None) != data.model_id
+            ):
                 raise MatchError(
                     "request_id_reused",
-                    "Эта попытка уже использована с другим исходником.",
+                    "Эта попытка уже использована с другим алгоритмом.",
                 )
             return False
     membership = db.get(MatchMembership, team_id)
@@ -671,7 +711,15 @@ def change_version(
     if match.status != "preparing" or pending is None or pending.next_at <= now:
         raise MatchError("preparation_ended", "Подготовка завершена.")
     if isinstance(data, SubmitVersion):
-        versions.submit(db, data.match_id, team_id, data.source, key, now)
+        require_controller_type(
+            match, "neural" if data.model_id is not None else "python"
+        )
+        model = None
+        if data.model_id is not None:
+            model = owned_model(db, team_id, data.model_id)
+            if model is None:
+                raise MatchError("model_not_found", "Модель не найдена.")
+        versions.submit(db, data.match_id, team_id, data.source or "", key, now, model)
         return True
     version = db.get(AlgorithmVersion, data.version_id)
     if (
@@ -683,6 +731,10 @@ def change_version(
     if isinstance(data, RenameVersion):
         version.name = data.name
     else:
+        require_controller_type(
+            match,
+            "neural" if db.get(NeuralVersion, version.id) is not None else "python",
+        )
         db.merge(
             AlgorithmSelection(
                 match_id=data.match_id, team_id=team_id, version_id=data.version_id
@@ -703,7 +755,7 @@ def load_online_turn(db: Session, match_id: int):
         return None
     state = decode_state(rd.game["state"])
     sources = {
-        s.id: db.get_one(AlgorithmVersion, rd.game["versions"][str(s.id)]).source
+        s.id: versions.version_controller(db, rd.game["versions"][str(s.id)])
         for s in state.snakes
         if s.alive
     }

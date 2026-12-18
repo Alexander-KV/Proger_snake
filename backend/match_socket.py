@@ -363,9 +363,9 @@ class MatchSocket:
                 "close_match",
             ):
                 self.schedule(value, next_at)
-            if message.type in ("submit_version", "select_version", "rename_version"):
+            if message.type == "rename_version":
                 await self.publish(value, include_list=False, team_id=peer.team_id)
-            elif message.type == "select_skin":
+            elif message.type in ("submit_version", "select_version", "select_skin"):
                 await self.publish(value, include_list=False)
             else:
                 await self.publish(value)

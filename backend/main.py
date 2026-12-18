@@ -30,6 +30,7 @@ from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
 from backend.matches import replay_frames, round_statistics
 from backend.models import AccountRole, AuthSession, Match, Team
+from backend.neural.api import make_neural_router
 from backend.training.api import make_router
 from backend.training.executor import Executor
 
@@ -123,6 +124,10 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 connection.execute(
                     text("ALTER TABLE matches ADD COLUMN round_schedule JSON")
                 )
+            if "allowed_controller_types" not in match_columns:
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN allowed_controller_types JSON")
+                )
             if "round_number" not in match_columns:
                 connection.execute(
                     text(
@@ -149,6 +154,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     executor = executor if executor is not None else Executor()
     matches = MatchSocket(engine, executor)
     app.include_router(make_router(engine, executor))
+    app.include_router(make_neural_router(engine, executor))
     app.include_router(matches.router)
 
     @app.middleware("http")

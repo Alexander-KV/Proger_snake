@@ -1,0 +1,43 @@
+.controller-switch,
+.neural-workspace,
+.neural-model-choice {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.controller-switch legend {
+  margin-bottom: 0.5rem;
+}
+
+.controller-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.controller-switch input {
+  accent-color: var(--color-accent);
+}
+
+.neural-upload {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  padding: 1rem;
+  border: 1px dashed #aa9fa3;
+  background: #f9f5f6;
+}
+
+.neural-model-choice select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem;
+  border: 1px solid #aa9fa3;
+  background: #fff;
+}
+
+.neural-remove {
+  justify-self: start;
+}

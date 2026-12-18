@@ -134,6 +134,28 @@
   background: white;
 }
 
+.match-controller-options {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.match-controller-options legend {
+  font-weight: 700;
+}
+
+.match-controller-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.6rem 0.2rem 0;
+  cursor: pointer;
+}
+
+.match-controller-options input {
+  accent-color: var(--color-accent);
+}
+
 .match-actions {
   display: flex;
   flex-wrap: wrap;

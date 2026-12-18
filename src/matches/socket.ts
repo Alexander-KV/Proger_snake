@@ -1,4 +1,5 @@
 import type { AlgorithmIssue, Arena, PreparedMap } from '../training/api'
+import type { ControllerType } from './controllerTypes'
 
 export type MatchRole = 'organizer' | 'participant' | 'spectator'
 
@@ -45,10 +46,11 @@ export type GameState = {
 export type AlgorithmVersion = {
   id: number
   name: string
-  source: string
   selected: boolean
   submitted_at: number
-}
+} & (
+  { source: string; model_id?: never } | { model_id: number; source?: never }
+)
 
 type RoundResult = Pick<
   MatchLobbyData,
@@ -64,6 +66,8 @@ type RoundResult = Pick<
 export type MatchLobbyData = MatchSummary & {
   organizer: TeamLabel
   participants: (TeamLabel & { invited?: boolean })[]
+  allowed_controller_types?: ControllerType[]
+  ready_team_ids?: number[]
   my_role: MatchRole
   my_team_id: number
   preparation_minutes: number

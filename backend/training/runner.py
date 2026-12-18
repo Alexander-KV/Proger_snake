@@ -7,6 +7,7 @@ import sys
 from time import monotonic
 
 from backend.training.bots import NAMES
+from backend.training.neural_policy import WIRE_SIZE
 from backend.training.protocol import (
     REQUEST_LIMIT,
     RESPONSE_LIMIT,
@@ -32,6 +33,7 @@ WORKER_ERRORS = frozenset(
         "result",
         "direction",
         "memory",
+        "model",
     }
 )
 
@@ -87,7 +89,7 @@ async def execute(job: dict):
                 status = await process.wait()
         except TimeoutError:
             return error("timeout", "Алгоритм не уложился в 100 мс.")
-        if status == -signal.SIGSYS:
+        if status and -status == getattr(signal, "SIGSYS", None):
             return error(
                 "restricted", "Алгоритм запросил недоступную системную операцию."
             )
@@ -171,10 +173,19 @@ class Runner:
             ):
                 return
             source = data.get("source")
+            neural_weights = data.get("neural_weights")
             if data.get("ping") is True:
                 reply = {"ready": True}
+            elif "neural_weights" in data and (
+                "source" in data
+                or "bot" in data
+                or type(neural_weights) is not str
+                or len(neural_weights) != WIRE_SIZE
+            ):
+                reply = error("model", "Параметры модели не соответствуют контракту.")
             elif (
-                data.get("bot") in NAMES
+                neural_weights is not None
+                or data.get("bot") in NAMES
                 or type(source) is str
                 and len(source.encode()) <= SOURCE_LIMIT
             ):

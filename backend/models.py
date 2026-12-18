@@ -39,6 +39,7 @@ class Match(SQLModel, table=True):
     preparation_minutes: int = 10
     tick_limit: int | None = None
     round_schedule: list | None = Field(default=None, sa_column=Column(JSON))
+    allowed_controller_types: list | None = Field(default=None, sa_column=Column(JSON))
     round_number: int = 1
     status: str = "waiting"
     created_at: float

@@ -7,6 +7,7 @@ from backend.training.bots import BotKind
 from backend.training.engine import advance
 from backend.training.executor import AlgorithmError, Executor, ExecutorUnavailable
 from backend.training.geometry import Direction
+from backend.training.neural_policy import NeuralController
 from backend.training.state import ArenaState, arena_view, build_observation
 
 
@@ -17,7 +18,11 @@ class OnlineDecisions:
         self.samples: dict[str, dict] = {}
 
     def start(
-        self, state: ArenaState, sources: dict[int, str], memories: dict, bots=None
+        self,
+        state: ArenaState,
+        sources: dict[int, str | NeuralController],
+        memories: dict,
+        bots=None,
     ):
         for snake in state.snakes:
             if snake.alive and snake.id not in self.pending:
@@ -85,7 +90,7 @@ class Run:
     id: str
     owner: int
     state: ArenaState
-    source: str
+    source: str | NeuralController
     bots: dict[int, BotKind]
     memories: dict = field(default_factory=dict)
     touched_at: float = field(default_factory=monotonic)

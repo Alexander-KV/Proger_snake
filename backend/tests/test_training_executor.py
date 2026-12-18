@@ -251,9 +251,11 @@ def test_online_worker_can_return_after_training_deadline(online, monkeypatch):
 
     worker = """import sys, time
 sys.stdin.buffer.readline()
-print('ready', flush=True)
+sys.stdout.buffer.write(b'ready\\n')
+sys.stdout.buffer.flush()
 time.sleep(0.2)
-print('{"direction":"UP","memory":null}', flush=True)
+sys.stdout.buffer.write(b'{"direction":"UP","memory":null}\\n')
+sys.stdout.buffer.flush()
 """
     monkeypatch.setattr("backend.training.runner.WORKER", worker)
     reply = asyncio.run(

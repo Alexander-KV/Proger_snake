@@ -11,6 +11,7 @@ import MatchStatistics from './MatchStatistics'
 import PreparationClock, { PausedPreparationClock } from './PreparationClock'
 import SnakeSkinMenu from './SnakeSkinMenu'
 import { MatchError, MatchSocket, type MatchLobbyData } from './socket'
+import { controllerLabels, defaultControllerTypes } from './controllerTypes'
 import useMatchSubscription from './useMatchSubscription'
 import useMatchPlayback from './useMatchPlayback'
 import '../training/training.css'
@@ -161,6 +162,13 @@ function MatchLobbyContent({
     completedRounds.at(-1)
   const organizerPreparing = isOrganizer && data.status === 'preparing'
   const paused = data.status === 'preparation_paused'
+  const readyTeams = new Set(data.ready_team_ids)
+  const showReadiness =
+    isOrganizer &&
+    (organizerPreparing || paused) &&
+    data.ready_team_ids !== undefined
+  const allowedControllers =
+    data.allowed_controller_types ?? defaultControllerTypes
   const setup = waiting || paused
   const myColor = data.snake_colors[data.my_team_id]
   const tick = data.arena?.tick ?? data.game?.tick
@@ -250,6 +258,20 @@ function MatchLobbyContent({
             </span>
           )}
         </div>
+        {(waiting || organizerPreparing || paused) && (
+          <p className="match-muted">
+            Способы управления ·{' '}
+            {allowedControllers
+              .map((kind) => controllerLabels[kind])
+              .join(', ')}
+          </p>
+        )}
+        {showReadiness && (
+          <p className="match-muted" role="status">
+            Алгоритмы отправили {readyTeams.size} из {data.participant_count}{' '}
+            команд.
+          </p>
+        )}
         {playback.arena ? (
           <>
             <ArenaResults
@@ -308,6 +330,19 @@ function MatchLobbyContent({
                 </span>
                 {data.organizer.id === team.id && (
                   <span className="match-muted">Организатор</span>
+                )}
+                {showReadiness && (
+                  <span
+                    className={
+                      readyTeams.has(team.id)
+                        ? 'algorithm-selected'
+                        : 'match-muted'
+                    }
+                  >
+                    {readyTeams.has(team.id)
+                      ? 'Алгоритм принят'
+                      : 'Ждём алгоритм'}
+                  </span>
                 )}
               </li>
             ))}
@@ -644,6 +679,20 @@ function MatchLobbyContent({
               пропустят раунд. Раунд состоится, если алгоритмы отправили хотя бы
               две команды.
             </p>
+            {showReadiness && (
+              <p
+                className={
+                  readyTeams.size < data.minimum_players
+                    ? 'match-error'
+                    : 'match-muted'
+                }
+              >
+                Сейчас готово команд: {readyTeams.size} из{' '}
+                {data.participant_count}.
+                {readyTeams.size < data.minimum_players &&
+                  ' При досрочном запуске раунд закончится без игры.'}
+              </p>
+            )}
             <div className="match-actions">
               <button
                 type="button"
