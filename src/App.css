@@ -23,10 +23,10 @@
 }
 @keyframes menu-blink {
   25% {
-    opacity: 0.96;
+    opacity: 0.62;
   }
   36% {
-    opacity: 0.96;
+    opacity: 0.62;
   }
 }
 .brand {
@@ -508,6 +508,8 @@ h1 > span:first-child {
 }
 .dialog-close {
   border: 0;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
   background: transparent;
   font-size: 30px;
   line-height: 1;
@@ -519,6 +521,11 @@ h1 > span:first-child {
 .auth-role legend {
   margin-bottom: 6px;
   font-weight: 700;
+}
+.auth-role-hint {
+  display: block;
+  margin-block-start: 0.5rem;
+  color: #555;
 }
 .auth-role-options {
   display: flex;

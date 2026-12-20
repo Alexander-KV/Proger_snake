@@ -98,6 +98,7 @@ function App() {
   const [authMode, setAuthMode] = useState<
     'login' | 'register' | 'required' | null
   >(null)
+  const [pendingSection, setPendingSection] = useState<number | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
   const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
   const [activeSection, setActiveSection] = useState<number | null>(null)
@@ -135,6 +136,16 @@ function App() {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
   const selected = activeSection === null ? null : sections[activeSection]
+  const suggestedRole =
+    pendingSection === 0 ||
+    matchRoute === 'new' ||
+    matchRoute === 'new-from-list'
+      ? 'organizer'
+      : pendingSection === 3 ||
+          pendingSection === 5 ||
+          matchRoute === 'training'
+        ? 'participant'
+        : undefined
 
   const visibleSections = sections
     .map((section, index) => ({ section, index }))
@@ -150,6 +161,7 @@ function App() {
   function openSection(index: number) {
     if (sessionLoading || transition) return
     if (!team && !sections[index].public) {
+      setPendingSection(index)
       setAuthMode('required')
       return
     }
@@ -270,11 +282,30 @@ function App() {
         <AuthDialog
           key={authMode}
           mode={authMode}
-          onClose={() => setAuthMode(null)}
+          suggestedRole={suggestedRole}
+          destination={
+            pendingSection === null ? undefined : sections[pendingSection].title
+          }
+          onClose={() => {
+            setAuthMode(null)
+            setPendingSection(null)
+            if (pendingSection !== null) {
+              requestAnimationFrame(() =>
+                buttonRefs.current[pendingSection]?.focus(),
+              )
+            }
+          }}
           onMode={setAuthMode}
           onSuccess={(value) => {
             setTeam(value)
             setAuthMode(null)
+            setPendingSection(null)
+            if (
+              pendingSection !== null &&
+              (pendingSection !== 3 || value.role === 'participant')
+            ) {
+              showSection(pendingSection)
+            }
           }}
         />
       )}

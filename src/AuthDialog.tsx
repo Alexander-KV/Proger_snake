@@ -9,6 +9,8 @@ const roles = [
 ] as const
 type Props = {
   mode: 'login' | 'register' | 'required'
+  suggestedRole?: AccountRole
+  destination?: string
   onClose: () => void
   onMode: (mode: Props['mode']) => void
   onSuccess: (team: Team) => void
@@ -16,11 +18,13 @@ type Props = {
 
 export default function AuthDialog({
   mode,
+  suggestedRole,
+  destination,
   onClose,
   onMode,
   onSuccess,
 }: Props) {
-  const [role, setRole] = useState<AccountRole>()
+  const [role, setRole] = useState<AccountRole | undefined>(suggestedRole)
   const [username, setUsername] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -34,7 +38,7 @@ export default function AuthDialog({
   const errors = {
     role: role ? '' : 'Выберите роль.',
     username: !username
-      ? 'Введите username.'
+      ? 'Введите имя для входа.'
       : !/^[A-Za-z0-9_]{1,30}$/.test(username)
         ? 'До 30 английских букв, цифр или знаков подчёркивания, без пробелов.'
         : '',
@@ -76,10 +80,10 @@ export default function AuthDialog({
       })
       if (!response.ok) {
         if (response.status === 409) {
-          setError('Этот username уже занят.')
+          setError('Это имя для входа уже занято.')
           document.getElementById('auth-username')?.focus()
         } else if (response.status === 401)
-          setError('Неверный username или пароль.')
+          setError('Неверное имя для входа или пароль.')
         else if (response.status === 429)
           setError('Слишком много попыток. Попробуйте через минуту.')
         else setError('Не удалось выполнить запрос. Попробуйте ещё раз.')
@@ -149,6 +153,7 @@ export default function AuthDialog({
     <dialog
       ref={dialog}
       className="auth-dialog"
+      aria-labelledby="auth-dialog-title"
       onCancel={(event) => {
         event.preventDefault()
         onClose()
@@ -158,9 +163,9 @@ export default function AuthDialog({
       }}
     >
       <div className="auth-dialog-header">
-        <h2>
+        <h2 id="auth-dialog-title">
           {mode === 'required'
-            ? 'Нужна регистрация'
+            ? 'Войдите, чтобы продолжить'
             : mode === 'login'
               ? 'Вход'
               : 'Регистрация'}
@@ -177,13 +182,27 @@ export default function AuthDialog({
       {mode === 'required' ? (
         <>
           <p>
-            Чтобы открыть этот раздел, зарегистрируйтесь или войдите в аккаунт.
+            {destination
+              ? `После входа откроется раздел «${destination}».`
+              : 'Войдите в свой аккаунт или зарегистрируйтесь.'}
           </p>
+          {suggestedRole && (
+            <p className="auth-role-hint">
+              {suggestedRole === 'participant'
+                ? 'Для этого раздела нужен аккаунт команды.'
+                : 'Для этого раздела нужен аккаунт организатора.'}
+            </p>
+          )}
           <div className="auth-actions">
-            <button className="auth-primary" onClick={() => onMode('register')}>
+            <button className="auth-primary" onClick={() => onMode('login')}>
+              Войти
+            </button>
+            <button
+              className="auth-secondary"
+              onClick={() => onMode('register')}
+            >
               Зарегистрироваться
             </button>
-            <button onClick={() => onMode('login')}>Войти</button>
           </div>
         </>
       ) : (
@@ -195,7 +214,7 @@ export default function AuthDialog({
                 touched.role && errors.role ? 'hint-role' : undefined
               }
             >
-              <legend>Зарегистрироваться как:</legend>
+              <legend>Роль аккаунта</legend>
               <div className="auth-role-options">
                 {roles.map(({ value, label }, index) => (
                   <label key={value}>
@@ -213,6 +232,13 @@ export default function AuthDialog({
                   </label>
                 ))}
               </div>
+              {role && (
+                <small className="auth-role-hint">
+                  {role === 'organizer'
+                    ? 'Организатор создаёт карты и проводит матчи.'
+                    : 'Команда пишет алгоритм, тренируется и участвует в матчах.'}
+                </small>
+              )}
               {touched.role && errors.role && (
                 <small className="field-error" id="hint-role">
                   {errors.role}
@@ -222,10 +248,10 @@ export default function AuthDialog({
           )}
           {field(
             'username',
-            'Username',
+            'Имя для входа',
             username,
             setUsername,
-            'Уникальное имя для входа: до 30 английских букв, цифр и _.',
+            'До 30 английских букв, цифр и знаков подчёркивания.',
           )}
           {mode === 'register' &&
             field(
@@ -258,12 +284,7 @@ export default function AuthDialog({
           <button
             className="auth-switch"
             type="button"
-            onClick={() => {
-              setRole(undefined)
-              setTouched({})
-              setError('')
-              onMode(mode === 'login' ? 'register' : 'login')
-            }}
+            onClick={() => onMode(mode === 'login' ? 'register' : 'login')}
           >
             {mode === 'login'
               ? 'Нет аккаунта? Зарегистрироваться'

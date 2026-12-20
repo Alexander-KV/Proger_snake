@@ -146,13 +146,15 @@ function VersionRow({
           >
             Переименовать
           </button>
-          <button
-            className="match-link"
-            disabled={disabled || version.selected}
-            onClick={onSelect}
-          >
-            Выбрать для матча
-          </button>
+          {!version.selected && (
+            <button
+              className="match-button is-primary"
+              disabled={disabled}
+              onClick={onSelect}
+            >
+              Выбрать для матча
+            </button>
+          )}
         </div>
       )}
     </li>
@@ -176,7 +178,9 @@ export default function AlgorithmWorkspace({
   roundHistory?: ReactNode
   statistics?: ReactNode
 }) {
-  const tabs = data ? workspaceTabs : workspaceTabs.slice(0, 1)
+  const tabs = roundHistory
+    ? workspaceTabs
+    : workspaceTabs.filter(({ id }) => id !== 'history')
   const key = data
     ? `snake-arena-draft-${data.my_team_id}-${data.id}`
     : `snake-arena-training-draft-${username}`
@@ -222,7 +226,12 @@ export default function AlgorithmWorkspace({
   const submission = useRef<{ id: string; source: string }>(undefined)
   const modelSubmission = useRef<{ id: string; modelId: number }>(undefined)
   const size = new TextEncoder().encode(source).length
-  const canSubmit = !!source.trim() && size <= 8000
+  const sourceIssue = !source.trim()
+    ? 'Напишите код Python, чтобы проверить алгоритм.'
+    : size > 8000
+      ? 'Сократите код до 8000 байт.'
+      : ''
+  const canSubmit = !sourceIssue
   const validation = checked?.source === source ? checked.result : undefined
 
   useEffect(() => {
@@ -326,48 +335,50 @@ export default function AlgorithmWorkspace({
   return (
     <div className="preparation-workspace">
       <div className="preparation-navigation">
-        <div
-          className="preparation-tabs"
-          role="tablist"
-          aria-label={data ? 'Подготовка к матчу' : 'Тренировка'}
-        >
-          {tabs.map(({ id, label }, index) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`preparation-tab-${id}`}
-              aria-selected={tab === id}
-              aria-controls={`preparation-panel-${id}`}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(event) => {
-                const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
-                if (!keys.includes(event.key)) return
-                event.preventDefault()
-                const last = tabs.length - 1
-                const next =
-                  event.key === 'Home'
-                    ? 0
-                    : event.key === 'End'
-                      ? last
-                      : (index +
-                          (event.key === 'ArrowLeft' ? -1 : 1) +
-                          tabs.length) %
-                        tabs.length
-                setTab(tabs[next].id)
-                document
-                  .getElementById(`preparation-tab-${tabs[next].id}`)
-                  ?.focus()
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {data && (
+          <div
+            className="preparation-tabs"
+            role="tablist"
+            aria-label="Подготовка к матчу"
+          >
+            {tabs.map(({ id, label }, index) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`preparation-tab-${id}`}
+                aria-selected={tab === id}
+                aria-controls={`preparation-panel-${id}`}
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+                onKeyDown={(event) => {
+                  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+                  if (!keys.includes(event.key)) return
+                  event.preventDefault()
+                  const last = tabs.length - 1
+                  const next =
+                    event.key === 'Home'
+                      ? 0
+                      : event.key === 'End'
+                        ? last
+                        : (index +
+                            (event.key === 'ArrowLeft' ? -1 : 1) +
+                            tabs.length) %
+                          tabs.length
+                  setTab(tabs[next].id)
+                  document
+                    .getElementById(`preparation-tab-${tabs[next].id}`)
+                    ?.focus()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
-          className="match-button"
+          className="match-button preparation-help-button"
           ref={helpButton}
           aria-haspopup="dialog"
           onClick={() => helpDialog.current?.showModal()}
@@ -384,17 +395,14 @@ export default function AlgorithmWorkspace({
         )}
       <div
         id="preparation-panel-editor"
-        role="tabpanel"
-        aria-labelledby="preparation-tab-editor"
+        role={data ? 'tabpanel' : undefined}
+        aria-labelledby={data ? 'preparation-tab-editor' : undefined}
         hidden={tab !== 'editor'}
         className={`algorithm-workspace${training ? ' has-training' : ''}`}
       >
         <section className="algorithm-panel" aria-labelledby="algorithm-title">
           <div className="training-heading">
             <h3 id="algorithm-title">Алгоритм команды</h3>
-            {controllerMode === 'python' && (
-              <span className="match-muted">Python · {size} / 8000 байт</span>
-            )}
           </div>
           {allowedControllers.length > 1 ? (
             <fieldset className="controller-switch">
@@ -458,13 +466,21 @@ export default function AlgorithmWorkspace({
                   }}
                 />
               ) : (
-                <AlgorithmEditor
-                  editorRef={editor}
-                  source={source}
-                  onChange={setSource}
-                />
+                <>
+                  <p className="match-muted">Python · {size} / 8000 байт</p>
+                  <AlgorithmEditor
+                    editorRef={editor}
+                    source={source}
+                    onChange={setSource}
+                  />
+                  {sourceIssue && (
+                    <p className="match-error" role="status">
+                      {sourceIssue}
+                    </p>
+                  )}
+                </>
               )}
-              <div className="match-actions">
+              <div className="match-actions algorithm-actions">
                 {controllerMode === 'python' && (
                   <button
                     className="match-button"
@@ -484,7 +500,7 @@ export default function AlgorithmWorkspace({
                     }
                     onClick={() => void submit()}
                   >
-                    Отправить версию
+                    {busy ? 'Отправляем…' : 'Отправить алгоритм'}
                   </button>
                 )}
               </div>
@@ -547,43 +563,49 @@ export default function AlgorithmWorkspace({
             className="algorithm-versions match-setup-panel"
           >
             {data.versions.length ? (
-              <ul>
-                {data.versions.map((version, index) => (
-                  <VersionRow
-                    key={version.id}
-                    version={version}
-                    disabled={busy || !online}
-                    implicit={
-                      index === data.versions.length - 1 && !selectedVersion
-                    }
-                    onOpen={() => {
-                      setTab('editor')
-                      if (version.blocks) {
-                        chooseController('blocks')
-                        setBlocks(assignRuleColors(version.blocks))
-                        setNotice(
-                          `Блоки «${version.name}» открыты в редакторе.`,
-                        )
-                      } else if (version.model_id !== undefined) {
-                        chooseController('neural')
-                        setTraining(false)
-                        setModelId(version.model_id)
-                      } else {
-                        chooseController('python')
-                        setSource(version.source)
-                        setNotice(`Код «${version.name}» открыт в редакторе.`)
-                        requestAnimationFrame(() => editor.current?.focus())
+              <>
+                <p className="match-muted">
+                  Выберите версию для ближайшего раунда. Пока выбор не сделан,
+                  используется последняя отправленная.
+                </p>
+                <ul>
+                  {data.versions.map((version, index) => (
+                    <VersionRow
+                      key={version.id}
+                      version={version}
+                      disabled={busy || !online}
+                      implicit={
+                        index === data.versions.length - 1 && !selectedVersion
                       }
-                    }}
-                    onSelect={() =>
-                      void act('select_version', { version_id: version.id })
-                    }
-                    onRename={(name) =>
-                      act('rename_version', { version_id: version.id, name })
-                    }
-                  />
-                ))}
-              </ul>
+                      onOpen={() => {
+                        setTab('editor')
+                        if (version.blocks) {
+                          chooseController('blocks')
+                          setBlocks(assignRuleColors(version.blocks))
+                          setNotice(
+                            `Блоки «${version.name}» открыты в редакторе.`,
+                          )
+                        } else if (version.model_id !== undefined) {
+                          chooseController('neural')
+                          setTraining(false)
+                          setModelId(version.model_id)
+                        } else {
+                          chooseController('python')
+                          setSource(version.source)
+                          setNotice(`Код «${version.name}» открыт в редакторе.`)
+                          requestAnimationFrame(() => editor.current?.focus())
+                        }
+                      }}
+                      onSelect={() =>
+                        void act('select_version', { version_id: version.id })
+                      }
+                      onRename={(name) =>
+                        act('rename_version', { version_id: version.id, name })
+                      }
+                    />
+                  ))}
+                </ul>
+              </>
             ) : (
               <p className="match-muted">
                 После отправки здесь появится первая версия.

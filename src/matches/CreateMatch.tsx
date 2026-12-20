@@ -142,7 +142,8 @@ export default function CreateMatch({
         ))}
       </ol>
       <section
-        className="match-setup-panel"
+        key={step}
+        className="match-setup-panel match-create-panel"
         aria-labelledby="match-create-step"
       >
         <h2 id="match-create-step" ref={heading} tabIndex={-1}>

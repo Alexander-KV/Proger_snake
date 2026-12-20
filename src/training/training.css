@@ -99,6 +99,14 @@
   margin-top: 0.25rem;
 }
 
+.algorithm-actions {
+  align-items: center;
+}
+
+.algorithm-versions > p + ul {
+  margin-block-start: 0.6rem;
+}
+
 .algorithm-version {
   border-bottom: 1px solid #d7d2d4;
   padding: 0.65rem 0;
@@ -463,6 +471,10 @@
   gap: 0.75rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid #d7d2d4;
+}
+
+.preparation-help-button {
+  margin-inline-start: auto;
 }
 
 .preparation-tabs {

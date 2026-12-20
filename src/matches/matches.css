@@ -227,8 +227,25 @@
   padding-left: 0.25rem;
 }
 
-.match-table tbody tr:hover {
+.match-table tbody tr:is(:hover, :focus-within) {
   background: #faf6f7;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .match-table tbody tr {
+    transition: background-color var(--ui-duration) var(--ui-easing);
+  }
+}
+
+@media (max-width: 650px) {
+  .match-table {
+    white-space: normal;
+  }
+
+  .match-table th,
+  .match-table td {
+    padding: 0.6rem 0.35rem;
+  }
 }
 
 .match-lobby {
@@ -502,7 +519,8 @@
 
 .match-create-steps {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
   margin-bottom: 1rem;
   color: #5e585c;
   font-size: 0.9rem;

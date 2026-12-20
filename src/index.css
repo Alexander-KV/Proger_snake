@@ -15,12 +15,14 @@
   -webkit-font-smoothing: antialiased;
   --motion-duration: 550ms;
   --motion-easing: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ui-duration: 200ms;
+  --ui-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
 }
 
 body {
   margin: 0;
-  min-width: 360px;
+  min-width: 320px;
 }
 button,
 a {
@@ -38,4 +40,45 @@ a:focus-visible {
 ::selection {
   background: var(--color-accent);
   color: white;
+}
+
+@keyframes ui-reveal {
+  from {
+    opacity: 0.45;
+    transform: translateY(0.35rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(
+    .match-screen,
+    .match-create-panel,
+    .rules-tab-panel:not([hidden]),
+    .preparation-workspace [role='tabpanel']:not([hidden]),
+    .map-editor-controls [role='tabpanel']:not([hidden]),
+    .training-settings-panel[open] > fieldset,
+    .auth-dialog[open]
+  ) {
+    animation: ui-reveal var(--ui-duration) var(--ui-easing);
+  }
+
+  :is(
+    .match-button,
+    .auth-primary,
+    .auth-actions button,
+    .dialog-close,
+    .preparation-tabs button
+  ) {
+    transition:
+      background-color var(--ui-duration) var(--ui-easing),
+      border-color var(--ui-duration) var(--ui-easing),
+      color var(--ui-duration) var(--ui-easing),
+      transform 120ms var(--ui-easing);
+  }
+
+  :is(.match-button, .auth-primary, .auth-actions button):active:not(
+      :disabled
+    ) {
+    transform: translateY(1px);
+  }
 }

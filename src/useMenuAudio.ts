@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const musicKey = 'snake-arena.music'
 const effectsKey = 'snake-arena.sound-effects'
-export const menuTransitionDuration = 1000
+export const menuTransitionDuration = 400
 
 function savedVolume(key: string, defaultVolume: number) {
   try {
