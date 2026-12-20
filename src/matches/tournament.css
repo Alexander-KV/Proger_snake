@@ -1,0 +1,112 @@
+.match-settings > p {
+  grid-column: 1/-1;
+  margin-top: -0.8rem;
+}
+.match-settings label {
+  align-content: start;
+}
+@media (max-width: 640px) {
+  .match-form .match-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.tournament-bar,
+.arena-broadcast header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.tournament-bar,
+.cup-table,
+.arena-notice {
+  grid-column: 1/-1;
+}
+.tournament-bar {
+  font-weight: 600;
+}
+.cup-table {
+  border-top: 2px solid var(--color-ink);
+  padding-block: 1rem;
+  min-width: 0;
+  overflow: auto;
+}
+.cup-table h2,
+.cup-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.cup-table table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.cup-table th,
+.cup-table td {
+  padding: 0.45rem;
+  border-bottom: 1px solid #ded8da;
+}
+.cup-table th:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cup-table strong,
+.cup-title,
+.phase {
+  color: var(--color-accent);
+}
+.arena-notice:not(:empty),
+.match-latency span[role='status']:not(:empty) {
+  background: #fff5f6;
+  color: var(--color-ink);
+  border-left: 3px solid var(--color-accent);
+  padding: 0.55rem 0.8rem;
+  display: block;
+}
+.arena-notice:empty {
+  display: none;
+}
+.arena-broadcast {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+  background: white;
+  padding: clamp(16px, 3vw, 56px);
+  font-size: clamp(16px, 1.4vw, 32px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes arena-enter {
+    from {
+      opacity: 0;
+      translate: 0 5px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+  @keyframes arena-glint {
+    to {
+      box-shadow: 0 0 10px 2px #edb72b88;
+    }
+  }
+  .phase,
+  .cup-title,
+  .arena-notice:not(:empty),
+  .match-form > .match-setup-panel,
+  .match-connection {
+    animation: arena-enter 0.22s var(--motion-easing);
+  }
+  .cup-table strong {
+    display: inline-block;
+    animation: arena-enter 0.3s var(--motion-easing);
+  }
+  .algorithm-board .arena-gold {
+    animation: arena-glint 1.5s ease-in-out infinite alternate;
+  }
+  .algorithm-board .arena-shield {
+    filter: drop-shadow(0 0 3px #377ac888);
+  }
+}

@@ -3,7 +3,7 @@ from typing import Literal
 from sqlalchemy import JSON, Column, Float, Integer, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
-AccountRole = Literal["team", "organizer"]
+AccountRole = Literal["participant", "organizer"]
 
 
 class Team(SQLModel, table=True):
@@ -15,9 +15,7 @@ class Team(SQLModel, table=True):
     )
     name: str
     password_hash: str
-    role: AccountRole = Field(
-        default="team", sa_column=Column(Text, nullable=False, server_default="team")
-    )
+    role: AccountRole = Field(sa_type=Text, nullable=False)
 
 
 class AuthSession(SQLModel, table=True):
@@ -37,6 +35,13 @@ class Match(SQLModel, table=True):
     organizer_role: str
     capacity: int
     board_size: int
+    map_draft: dict | None = Field(default=None, sa_column=Column(JSON))
+    preparation_minutes: int = 10
+    tick_limit: int | None = None
+    rules: dict | None = Field(default=None, sa_column=Column(JSON))
+    round_schedule: list | None = Field(default=None, sa_column=Column(JSON))
+    allowed_controller_types: list | None = Field(default=None, sa_column=Column(JSON))
+    round_number: int = 1
     status: str = "waiting"
     created_at: float
     request_id: str
@@ -48,13 +53,7 @@ class MatchMembership(SQLModel, table=True):
     team_id: int = Field(primary_key=True, foreign_key="teams.id")
     match_id: int = Field(foreign_key="matches.id", index=True)
     role: str
-
-
-class MatchBoard(SQLModel, table=True):
-    __tablename__ = "match_boards"
-
-    match_id: int = Field(primary_key=True, foreign_key="matches.id")
-    config: dict = Field(sa_column=Column(JSON, nullable=False))
+    invited: bool = False
 
 
 class MatchRound(SQLModel, table=True):
@@ -65,12 +64,20 @@ class MatchRound(SQLModel, table=True):
     game: dict = Field(sa_column=Column(JSON, nullable=False))
 
 
-class ChampionshipRound(SQLModel, table=True):
-    __tablename__ = "championship_rounds"
+class MatchRoundResult(SQLModel, table=True):
+    __tablename__ = "match_round_results"
 
     match_id: int = Field(primary_key=True, foreign_key="matches.id")
-    round_number: int = Field(primary_key=True)
+    number: int = Field(primary_key=True)
     game: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
+class MatchFrame(SQLModel, table=True):
+    __tablename__ = "match_frames"
+
+    match_id: int = Field(primary_key=True, foreign_key="matches.id")
+    tick: int = Field(primary_key=True)
+    arena: dict = Field(sa_column=Column(JSON, nullable=False))
 
 
 class TrainingMap(SQLModel, table=True):

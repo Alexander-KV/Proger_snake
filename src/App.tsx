@@ -6,53 +6,34 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import AuthDialog, {
-  type Account,
-  type AccountRole,
-  type AuthMode,
-} from './AuthDialog'
+import AuthDialog, { type Team } from './AuthDialog'
+import MyMaps from './maps/MapLibrary'
+import { RulesTabs } from './matches/MatchGuide'
 import MatchScreen from './matches/MatchScreen'
 import {
-  getRoute,
-  isPresentationRoute,
-  openRoute,
-  watchRoute,
-  type MatchRoute,
-} from './routes'
+  getMatchRoute,
+  openMatchRoute,
+  watchMatchRoute,
+} from './matches/routes'
 import './App.css'
 
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
-const MatchPresentation = lazy(() => import('./matches/MatchPresentation'))
-
-const sections: {
-  title: string
-  description: string
-  route?: MatchRoute | 'training'
-  detail?: string
-  public?: boolean
-  role?: AccountRole
-}[] = [
+const sections = [
   {
     title: 'Создать матч',
     description: 'Задай условия и собери команды.',
-    route: 'new',
-    role: 'organizer',
   },
   {
     title: 'Матчи',
-    description: 'Найди матч и присоединяйся.',
-    route: 'list',
+    description: 'Найди матч для игры или просмотра.',
   },
   {
-    title: 'Тренировка',
-    description: 'Проверь алгоритм против ботов.',
-    route: 'training',
-    role: 'team',
+    title: 'Мои карты',
+    description: 'Создавай карты для своих матчей.',
   },
   {
     title: 'Команды',
     description: 'Объединяйся, чтобы побеждать.',
-    role: 'team',
     detail:
       'Ваша учётная запись представляет команду. Редактор алгоритма открывается в лобби во время подготовки.',
   },
@@ -60,9 +41,8 @@ const sections: {
     title: 'Правила',
     public: true,
     description: 'Узнай, как устроено соревнование.',
-    detail:
-      'Ваша змейка получает направление от Python-алгоритма. Все змейки двигаются одновременно, собирают еду и избегают столкновений.',
   },
+  { title: 'Тренировка', description: 'Проверь алгоритм на карте с ботами.' },
 ]
 
 function ArenaVisual() {
@@ -111,28 +91,16 @@ function ArenaVisual() {
 }
 
 function App() {
-  const route = useSyncExternalStore(watchRoute, getRoute)
-  if (isPresentationRoute(route)) {
-    const id = Number(route.split('/')[2])
-    return (
-      <Suspense
-        fallback={<main className="match-screen">Открываем трансляцию…</main>}
-      >
-        <MatchPresentation key={id} matchId={id} />
-      </Suspense>
-    )
-  }
-  return <OrganizerApp route={route} />
-}
-
-function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
-  const [account, setAccount] = useState<Account | null>(null)
-  const [authMode, setAuthMode] = useState<AuthMode | null>(null)
+  const [team, setTeam] = useState<Team | null>(null)
+  const [authMode, setAuthMode] = useState<
+    'login' | 'register' | 'required' | null
+  >(null)
   const [sessionLoading, setSessionLoading] = useState(true)
+  const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
   useEffect(() => {
     fetch('/api/auth/me')
       .then(async (response) => {
-        if (response.ok) setAccount(await response.json())
+        if (response.ok) setTeam(await response.json())
       })
       .catch(() => {})
       .finally(() => setSessionLoading(false))
@@ -142,17 +110,33 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
   const selected = activeSection === null ? null : sections[activeSection]
 
+  const visibleSections = sections
+    .map((section, index) => ({ section, index }))
+    .filter(
+      ({ index }) =>
+        !(
+          (team?.role === 'participant' && index === 0) ||
+          (team?.role !== 'organizer' && index === 2) ||
+          (team?.role === 'organizer' && (index === 3 || index === 5))
+        ),
+    )
+
   function openSection(index: number) {
-    const section = sections[index]
-    if (sessionLoading && !section.public) return
-    const requiresAuth = !account && !section.public
-    if (requiresAuth) setAuthMode('required')
-    if (section.route && (!requiresAuth || section.route === 'training')) {
-      setActiveSection(null)
-      openRoute(section.route)
+    if (sessionLoading) return
+    if (!team && !sections[index].public) {
+      setAuthMode('required')
       return
     }
-    if (requiresAuth) return
+    if (index === 5) {
+      setActiveSection(null)
+      openMatchRoute('training')
+      return
+    }
+    if (index <= 2) {
+      setActiveSection(null)
+      openMatchRoute(index === 0 ? 'new' : index === 1 ? 'list' : 'maps')
+      return
+    }
     setActiveSection(index)
     requestAnimationFrame(() => headingRef.current?.focus())
   }
@@ -172,8 +156,8 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
         return
       }
       logoutDialog.current?.close()
-      setAccount(null)
-      openRoute(null)
+      setTeam(null)
+      openMatchRoute(null)
       setActiveSection(null)
       requestAnimationFrame(() => loginButton.current?.focus())
     } catch {
@@ -183,20 +167,18 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
     }
   }
 
-  const deniedRoute =
-    route === 'new' && account?.role === 'team'
-      ? 'Создавать матчи может только организатор.'
-      : route === 'training' && account?.role === 'organizer'
-        ? 'Тренировка доступна командам.'
-        : null
-
   function returnToMenu() {
-    const menuRoute = typeof route === 'number' ? 'list' : route
     const previous =
-      menuRoute === null
-        ? activeSection
-        : sections.findIndex((section) => section.route === menuRoute)
-    openRoute(null)
+      matchRoute === 'training'
+        ? 5
+        : matchRoute === 'new'
+          ? 0
+          : matchRoute === 'maps'
+            ? 2
+            : matchRoute !== null
+              ? 1
+              : activeSection
+    openMatchRoute(null)
     setActiveSection(null)
     requestAnimationFrame(() => {
       if (previous !== null)
@@ -213,7 +195,7 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
           onClose={() => setAuthMode(null)}
           onMode={setAuthMode}
           onSuccess={(value) => {
-            setAccount(value)
+            setTeam(value)
             setAuthMode(null)
           }}
         />
@@ -221,8 +203,15 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
       <header className="site-header flex items-center justify-between">
         <a
           className="brand flex items-center gap-3"
-          href="#main"
+          href={window.location.pathname + window.location.search}
           onClick={(event) => {
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return
             event.preventDefault()
             returnToMenu()
             window.scrollTo(0, 0)
@@ -247,11 +236,11 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
           </span>
         </a>
         <div className="header-auth">
-          {account ? (
+          {team ? (
             <>
               <span>
-                {account.role === 'organizer' ? 'Организатор' : 'Команда'}{' '}
-                {account.name}
+                {team.role === 'organizer' ? 'Организатор' : 'Команда'}{' '}
+                {team.name}
               </span>
               <button
                 onClick={() => {
@@ -310,35 +299,50 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
         </div>
       </dialog>
 
-      {route !== null ? (
-        account ? (
-          deniedRoute ? (
-            <main className="match-screen" id="main">
-              <button className="match-link match-back" onClick={returnToMenu}>
-                ← Главное меню
-              </button>
-              <p role="alert">{deniedRoute}</p>
-            </main>
-          ) : route === 'training' ? (
-            <Suspense
-              fallback={
-                <main className="match-screen" id="main">
-                  <p role="status">Загружаем тренировку…</p>
-                </main>
-              }
+      {matchRoute === 'maps' ? (
+        team?.role === 'organizer' ? (
+          <MyMaps key={team.username} onMenu={returnToMenu} />
+        ) : (
+          <main id="main" className="match-screen">
+            <p role="status">
+              {sessionLoading
+                ? 'Проверяем сессию…'
+                : 'Мои карты доступны организатору.'}
+            </p>
+            <button
+              type="button"
+              className="match-button"
+              onClick={returnToMenu}
             >
-              <SoloTraining
-                key={account.username}
-                username={account.username}
-                onMenu={returnToMenu}
-              />
-            </Suspense>
+              ← Главное меню
+            </button>
+          </main>
+        )
+      ) : matchRoute !== null ? (
+        team ? (
+          matchRoute === 'training' ? (
+            team.role !== 'participant' ? (
+              <main id="main" className="match-screen">
+                <p>Тренировка доступна только командам.</p>
+                <button className="match-link" onClick={returnToMenu}>
+                  ← Главное меню
+                </button>
+              </main>
+            ) : (
+              <Suspense fallback={<p role="status">Загружаем тренировку…</p>}>
+                <SoloTraining
+                  key={team.username}
+                  username={team.username}
+                  onMenu={returnToMenu}
+                />
+              </Suspense>
+            )
           ) : (
             <MatchScreen
-              route={route}
-              accountRole={account.role}
+              route={matchRoute}
+              role={team.role}
               onExpired={() => {
-                setAccount(null)
+                setTeam(null)
                 setAuthMode('login')
               }}
               onMenu={returnToMenu}
@@ -346,15 +350,10 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
           )
         ) : (
           <main className="match-screen" id="main">
-            {route === 'training' && (
-              <button className="match-link match-back" onClick={returnToMenu}>
-                ← Главное меню
-              </button>
-            )}
             <p role="status">
               {sessionLoading
                 ? 'Проверяем сессию…'
-                : route === 'training'
+                : matchRoute === 'training'
                   ? 'Войдите, чтобы открыть тренировку.'
                   : 'Войдите, чтобы открыть матчи.'}
             </p>
@@ -394,14 +393,10 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
                   {selected.title}
                 </h2>
                 <div className="fading-line" />
-                <p className="placeholder-copy">{selected.detail}</p>
-                {selected.public && (
-                  <p className="placeholder-copy">
-                    Обычная еда даёт 10 очков, золотая — 30. Вода замедляет
-                    движение, яд уменьшает длину, а щит защищает от обоих
-                    эффектов. В Survival побеждает последняя выжившая змейка. В
-                    Score Attack победителя определяют по очкам всех команд.
-                  </p>
+                {selected.public ? (
+                  <RulesTabs />
+                ) : (
+                  <p className="placeholder-copy">{selected.detail}</p>
                 )}
                 <button
                   className="fill-button back-button"
@@ -414,36 +409,27 @@ function OrganizerApp({ route }: { route: MatchRoute | 'training' | null }) {
               <>
                 <h2 className="panel-heading">Главное меню</h2>
                 <nav aria-label="Главное меню">
-                  {sections.map(
-                    (section, index) =>
-                      (!account ||
-                        !section.role ||
-                        account.role === section.role) && (
-                        <button
-                          key={section.title}
-                          ref={(element) => {
-                            buttonRefs.current[index] = element
-                          }}
-                          className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
-                          disabled={sessionLoading && !section.public}
-                          onClick={() => openSection(index)}
-                        >
-                          <span className="menu-number">0{index + 1}</span>
-                          <span className="menu-copy">
-                            <span className="menu-title">{section.title}</span>
-                            <span className="menu-description">
-                              {section.route === 'list' &&
-                              account?.role === 'organizer'
-                                ? 'Открой лобби и следи за ходом матча.'
-                                : section.description}
-                            </span>
-                          </span>
-                          <span className="menu-arrow" aria-hidden="true">
-                            ↗
-                          </span>
-                        </button>
-                      ),
-                  )}
+                  {visibleSections.map(({ section, index }, position) => (
+                    <button
+                      key={section.title}
+                      ref={(element) => {
+                        buttonRefs.current[index] = element
+                      }}
+                      className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                      onClick={() => openSection(index)}
+                    >
+                      <span className="menu-number">0{position + 1}</span>
+                      <span className="menu-copy">
+                        <span className="menu-title">{section.title}</span>
+                        <span className="menu-description">
+                          {section.description}
+                        </span>
+                      </span>
+                      <span className="menu-arrow" aria-hidden="true">
+                        ↗
+                      </span>
+                    </button>
+                  ))}
                 </nav>
               </>
             )}

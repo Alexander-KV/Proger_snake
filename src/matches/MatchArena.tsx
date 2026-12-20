@@ -1,5 +1,6 @@
-import { useEffect, useState, type CSSProperties } from 'react'
-import SnakeLayer, { type SnakePlayback } from '../arena/SnakeLayer'
+import type { CSSProperties, ReactNode } from 'react'
+import { SnakeSegment } from '../training/SnakeSegment'
+import MatchCountdown from './MatchCountdown'
 import type { Cell, MatchLobbyData } from './socket'
 
 const teamColors = ['#8ce65d', '#58b9ff', '#ff9f61', '#d8a8ff']
@@ -8,78 +9,57 @@ function position([x, y]: Cell): CSSProperties {
   return { gridColumn: x + 1, gridRow: y + 1 }
 }
 
-function Countdown({
-  startsAt,
-  serverTime,
-}: {
-  startsAt: number
-  serverTime: number
-}) {
-  const [deadline] = useState(
-    () => performance.now() + (startsAt - serverTime) * 1000,
-  )
-  const [seconds, setSeconds] = useState(() =>
-    Math.max(0, Math.ceil(startsAt - serverTime)),
-  )
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSeconds(Math.max(0, Math.ceil((deadline - performance.now()) / 1000)))
-    }, 100)
-    return () => window.clearInterval(timer)
-  }, [deadline])
-
-  return (
-    <div className="match-countdown" role="status">
-      {seconds > 0 ? `Старт через ${seconds} с` : 'Ожидаем старта…'}
-    </div>
-  )
-}
-
 export default function MatchArena({
   data,
-  ...playback
-}: { data: MatchLobbyData } & SnakePlayback) {
+  status,
+}: {
+  data: MatchLobbyData
+  status?: ReactNode
+}) {
   const game = data.game
 
   return (
     <section className="match-field" aria-labelledby="match-field-title">
       <div className="match-field-caption">
         <h2 id="match-field-title" tabIndex={-1}>
-          {data.status === 'waiting' ? 'Размер поля' : 'Игровое поле'}
+          {data.status === 'waiting' ? 'Размер карты' : 'Игровая карта'}
         </h2>
         <span>
-          {data.width} × {data.height}
+          {data.board_size} × {data.board_height ?? data.board_size}
+          {game && ` · Такт ${game.tick}`}
         </span>
       </div>
+      {status}
       <div className="match-arena">
         <div
           aria-hidden="true"
           className="match-board"
           style={
-            { '--columns': data.width, '--rows': data.height } as CSSProperties
+            {
+              '--board-size': data.board_size,
+            } as CSSProperties
           }
         >
           {game?.food && (
             <span className="match-food" style={position(game.food)} />
           )}
-          {game && (
-            <SnakeLayer
-              width={data.width}
-              height={data.height}
-              tick={game.tick}
-              snakes={game.snakes.map(({ team_id, body, alive }) => ({
-                id: team_id,
-                head: alive ? (body[0] ?? null) : null,
-                body,
-              }))}
-              colors={teamColors}
-              {...playback}
-            />
+          {game?.snakes.flatMap((snake, index) =>
+            snake.body.map((cell, segment) => (
+              <SnakeSegment
+                className={
+                  segment === 0 ? 'match-snake-head' : 'match-snake-body'
+                }
+                key={`${snake.team_id}-${segment}`}
+                cell={cell}
+                tick={game.tick}
+                duration={data.tick_duration_ms}
+                color={teamColors[index]}
+              />
+            )),
           )}
         </div>
         {data.starts_at !== null && (
-          <Countdown
+          <MatchCountdown
             key={data.starts_at}
             startsAt={data.starts_at}
             serverTime={data.server_time}
@@ -108,13 +88,21 @@ export function MatchScores({
     <>
       {finished && (
         <p className="match-result" role="status">
-          {game.winners.length === 1 ? 'Победитель' : 'Победители'} ·{' '}
-          {winnerNames}
+          {game.winners.length === 1 ? 'Победитель' : 'Ничья'} · {winnerNames}
         </p>
       )}
       <ul className="match-team-list" aria-label="Очки команд">
         {game.snakes.map((snake, index) => (
-          <li key={snake.team_id}>
+          <li
+            key={snake.team_id}
+            data-outcome={
+              finished && game.winners.length === 1
+                ? game.winners.includes(snake.team_id)
+                  ? 'winner'
+                  : 'loser'
+                : undefined
+            }
+          >
             <span>
               <span
                 className="match-team-color"

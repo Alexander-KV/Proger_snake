@@ -1,9 +1,3 @@
-import { defaultTickLimit, type mapObjects } from '../arena/mapSettings'
-import {
-  defaultMatchBoard,
-  type MatchBoardConfig,
-  type MatchMode,
-} from '../matches/settings'
 import type { Cell } from '../matches/socket'
 
 export type Bot = 'random' | 'hunter' | 'pathfinding' | 'survival'
@@ -14,17 +8,30 @@ export const botNames: Record<Bot, string> = {
   survival: 'Survival Bot',
 }
 
-export type Config = MatchBoardConfig & {
+export type Config = {
+  width: number
+  height: number
   snake_count: number
   tick_limit: number
+  obstacles: number
+  water: number
+  normal: number
+  gold: number
+  poison: number
+  shields: number
 }
 
 export const defaultConfig: Config = {
-  ...defaultMatchBoard,
   width: 16,
   height: 12,
   snake_count: 2,
-  tick_limit: defaultTickLimit,
+  tick_limit: 300,
+  obstacles: 6,
+  water: 12,
+  normal: 4,
+  gold: 1,
+  poison: 2,
+  shields: 1,
 }
 
 export type Result = {
@@ -39,7 +46,6 @@ export type Result = {
 export type Arena = {
   width: number
   height: number
-  mode: MatchMode
   tick: number
   tick_limit: number
   snakes: (Omit<Result, 'place'> & {
@@ -66,31 +72,43 @@ export type AlgorithmIssue = {
 }
 
 export type Validation = { ok: boolean; error: AlgorithmIssue | null }
-export type ObjectKind = (typeof mapObjects)[number]['marker']
-export type PlacedObject = { cell: Cell; kind: ObjectKind }
+export type MapObject =
+  'obstacle' | 'water' | 'normal' | 'gold' | 'poison' | 'shield'
+export type Placement = { cell: Cell; kind: MapObject }
 export type Draft = {
   config: Config
   seed: number
   cleared: boolean
-  objects?: PlacedObject[] | null
+  objects?: Placement[] | null
 }
 export type PreparedMap = {
-  id: number | null
-  name: string | null
+  id?: number
+  name?: string
   draft: Draft
   arena: Arena
-  bots?: Bot[] | null
-  reserved: Cell[]
+  reserved?: Cell[]
+  bots?: Bot[]
 }
 export type MapOption = { id: number; name: string }
-export type Run = { id: string; arena: Arena; error: AlgorithmIssue | null }
+export type Run = {
+  id: string
+  arena: Arena
+  error: AlgorithmIssue | null
+  sample?: import('./AlgorithmStatistics').AlgorithmSample | null
+}
 
 export async function trainingRequest<T>(
   path: string,
-  options: { method?: string; body?: object; acceptConflict?: boolean } = {},
+  options: {
+    method?: string
+    body?: object
+    acceptConflict?: boolean
+    signal?: AbortSignal
+  } = {},
 ): Promise<T> {
   const response = await fetch('/api/training' + path, {
     method: options.method,
+    signal: options.signal,
     headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
     body: options.body ? JSON.stringify(options.body) : undefined,
   })
@@ -104,7 +122,7 @@ export async function trainingRequest<T>(
       typeof detail === 'string'
         ? detail
         : response.status === 422
-          ? 'Проверьте настройки поля и размер исходного кода.'
+          ? 'Проверьте настройки карты и размер исходного кода.'
           : 'Не удалось выполнить запрос. Попробуйте ещё раз.',
     )
   }

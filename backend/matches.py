@@ -1,155 +1,130 @@
-from time import monotonic, time
+from random import sample
+from time import time
 from typing import Annotated, Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictInt,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
-from sqlalchemy import func, text
+from pydantic import BaseModel, Field, StrictInt, StringConstraints, field_validator
+from sqlalchemy import delete, func, text
 from sqlmodel import Session, select
 
 from backend import game
-from backend.championship import championship_standings
 from backend.models import (
     AlgorithmSelection,
     AlgorithmVersion,
-    ChampionshipRound,
     Match,
-    MatchBoard,
+    MatchFrame,
     MatchMembership,
     MatchPreparation,
     MatchRound,
+    MatchRoundResult,
     Team,
 )
-from backend.training import versions
-from backend.training.maps import (
-    BoardConfig,
-    MapDraft,
-    board_from_map,
-    map_object_counts,
-    materialize_map,
+from backend.neural.controller import (
+    DEFAULT_CONTROLLER_TYPES,
+    ControllerInput,
+    ControllerType,
 )
-from backend.training.protocol import SOURCE_LIMIT
-from backend.training.runs import update_decision_stats
-from backend.training.saved_maps import owned_map
+from backend.neural.storage import NeuralVersion, owned_model
+from backend.training import versions
+from backend.training.maps import MapDraft, materialize_map
 from backend.training.state import (
-    DEFAULT_TICK_LIMIT,
-    ArenaMode,
     ArenaState,
-    TickLimit,
+    MatchRules,
     arena_view,
     decode_state,
     encode_state,
 )
 
 MINIMUM_PLAYERS = 2
-TICK_INTERVALS_MS = (1000, 750, 500, 300)
-SPEED_FIELDS = {"tick_interval_ms", "min_tick_interval_ms", "acceleration_period_ticks"}
-CHAMPIONSHIP_FIELDS = {"round_count", "inter_round_minutes"}
+FRAME_STRIDE = 1001
+MAP_EDITABLE_STATUSES = ("break", "preparing", "preparation_paused")
+Minutes = Annotated[StrictInt, Field(ge=1, le=120)]
+
+
+class RoundScheduleEntry(BaseModel):
+    preparation_minutes: Minutes
+    break_before_minutes: Annotated[StrictInt, Field(ge=0, le=120)] | None = None
+
+
+def round_schedule(match: Match) -> list[dict]:
+    return match.round_schedule or [
+        {"preparation_minutes": match.preparation_minutes, "break_before_minutes": None}
+    ]
+
+
+def match_tick_limit(match: Match) -> int:
+    if match.tick_limit is not None:
+        return match.tick_limit
+    if match.map_draft is not None:
+        return match.map_draft["config"].get("tick_limit", game.MAX_TICKS)
+    return game.MAX_TICKS
+
 
 MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 
-class MatchRules(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    mode: ArenaMode = "survival"
-    speed_profile: Literal["constant", "accelerating"] = "constant"
-    tick_limit: TickLimit = DEFAULT_TICK_LIMIT
-    tick_interval_ms: int = 500
-    min_tick_interval_ms: int = 300
-    acceleration_period_ticks: Annotated[int, Field(ge=1, le=1000)] = 30
-    round_count: Annotated[int, Field(ge=1, le=5)] = 1
-    inter_round_minutes: Annotated[int, Field(ge=1, le=120)] = 5
+class CreateMatch(BaseModel):
+    rules: MatchRules | None = None
+    capacity: Literal[2, 3, 4]
+    board_size: Literal[16, 24, 32] | None = None
+    map_draft: MapDraft | None = None
+    preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
+    tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
+    allowed_controller_types: Annotated[
+        list[ControllerType],
+        Field(min_length=1, max_length=len(DEFAULT_CONTROLLER_TYPES)),
+    ] = Field(default_factory=lambda: list(DEFAULT_CONTROLLER_TYPES))
+    round_schedule: (
+        Annotated[list[RoundScheduleEntry], Field(min_length=1, max_length=20)] | None
+    ) = None
 
-    @field_validator("tick_interval_ms", "min_tick_interval_ms")
+    @field_validator("round_schedule")
     @classmethod
-    def supported_interval(cls, value):
-        if value not in TICK_INTERVALS_MS:
-            raise ValueError("Выберите интервал 1000, 750, 500 или 300 мс.")
+    def validate_schedule(cls, value):
+        if value and (
+            value[0].break_before_minutes is not None
+            or any(entry.break_before_minutes is None for entry in value[1:])
+        ):
+            raise ValueError("Укажите перерыв перед каждым раундом после первого.")
         return value
 
-    @model_validator(mode="after")
-    def acceleration_bounds(self):
-        if (
-            self.speed_profile == "accelerating"
-            and self.min_tick_interval_ms > self.tick_interval_ms
-        ):
-            raise ValueError("Минимальный интервал не может превышать начальный.")
-        return self
-
-    @property
-    def has_speed_settings(self):
-        return "tick_interval_ms" in self.model_fields_set
-
-    @property
-    def has_championship_settings(self):
-        return not self.model_fields_set.isdisjoint(CHAMPIONSHIP_FIELDS)
-
-    def interval_at(self, tick: int) -> int:
-        if not self.has_speed_settings:
-            return round(game.TICK_SECONDS * 1000)
-        if self.speed_profile == "constant":
-            return self.tick_interval_ms
-        initial = TICK_INTERVALS_MS.index(self.tick_interval_ms)
-        minimum = TICK_INTERVALS_MS.index(self.min_tick_interval_ms)
-        return TICK_INTERVALS_MS[
-            min(initial + tick // self.acceleration_period_ticks, minimum)
-        ]
+    @field_validator("allowed_controller_types")
+    @classmethod
+    def validate_controller_types(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("Укажите каждый способ управления один раз.")
+        return [kind for kind in DEFAULT_CONTROLLER_TYPES if kind in value]
 
 
-class CreateMatch(BaseModel):
-    capacity: Literal[2, 3, 4]
-    organizer_role: Literal["organizer_observer", "organizer_player"] = (
-        "organizer_observer"
-    )
-    rules: MatchRules = Field(default_factory=MatchRules)
-    board: BoardConfig | None = None
-    board_size: Literal[16, 24, 32] | None = None
-    map_id: MatchId | None = None
-    map_draft: MapDraft | None = None
+def controller_types(match: Match) -> tuple[ControllerType, ...]:
+    return tuple(match.allowed_controller_types or DEFAULT_CONTROLLER_TYPES)
 
-    @model_validator(mode="after")
-    def one_board_format(self):
-        if (
-            sum(
-                value is not None
-                for value in (self.board, self.board_size, self.map_id, self.map_draft)
-            )
-            > 1
-        ):
-            raise ValueError("Укажите один формат настроек поля.")
-        if self.map_draft is not None and "seed" not in self.map_draft.model_fields_set:
-            raise ValueError("Укажите seed карты.")
-        return self
 
-    def board_config(self) -> BoardConfig:
-        if self.board_size is not None:
-            return BoardConfig(width=self.board_size, height=self.board_size)
-        return self.board if self.board is not None else BoardConfig()
+def require_controller_type(match: Match, kind: ControllerType):
+    if kind not in controller_types(match):
+        raise MatchError(
+            "controller_type_not_allowed",
+            "Организатор не разрешил этот способ управления в матче.",
+        )
 
 
 class MatchTarget(BaseModel):
     match_id: MatchId
+    invited: bool = False
 
 
-class StartPreparation(MatchTarget):
-    preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)]
+class UpdateRoundSettings(MatchTarget):
+    map_draft: MapDraft | None
+    board_size: Literal[16, 24, 32] | None = None
+    tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
+    preparation_minutes: Minutes | None = None
 
 
-class SubmitVersion(MatchTarget):
-    source: str = Field(max_length=SOURCE_LIMIT)
+class SelectSkin(MatchTarget):
+    skin: Annotated[StrictInt, Field(ge=1, le=10)] | None
 
-    @field_validator("source")
-    @classmethod
-    def utf8(cls, value):
-        if not value.strip() or len(value.encode()) > SOURCE_LIMIT:
-            raise ValueError("Добавьте исходный код размером до 8000 байт.")
-        return value
+
+class SubmitVersion(MatchTarget, ControllerInput):
+    pass
 
 
 class SelectVersion(MatchTarget):
@@ -163,7 +138,7 @@ class RenameVersion(SelectVersion):
 
 
 class Subscription(BaseModel):
-    view: Literal["list", "lobby", "presentation"]
+    view: Literal["list", "lobby"]
     match_id: MatchId | None = None
 
 
@@ -199,74 +174,59 @@ def player_count(db: Session, match_id: int) -> int:
     ).one()
 
 
-def saved_board(match: Match, stored: MatchBoard | None) -> BoardConfig:
-    if stored is not None:
-        return BoardConfig.model_validate(stored.config.get("board", stored.config))
-    return BoardConfig(width=match.board_size, height=match.board_size)
-
-
-def saved_rules(stored: MatchBoard | None) -> MatchRules:
-    return MatchRules.model_validate(stored.config.get("rules", {}) if stored else {})
-
-
-def summarize(match: Match, count: int, board: BoardConfig) -> dict:
+def summarize(match: Match, count: int) -> dict:
     return {
         "id": match.id,
         "capacity": match.capacity,
         "board_size": match.board_size,
-        "width": board.width,
-        "height": board.height,
+        **(
+            {"board_height": match.map_draft["config"]["height"]}
+            if match.map_draft
+            else {}
+        ),
         "participant_count": count,
         "status": match.status,
     }
 
 
-def championship_view(
-    db: Session,
-    match: Match,
-    rules: MatchRules,
-    players: list[dict],
-    round_number: int,
-    team_id: int | None,
-) -> dict | None:
-    if rules.round_count == 1:
-        return None
-    rounds = []
-    for archived in db.exec(
-        select(ChampionshipRound)
-        .where(ChampionshipRound.match_id == match.id)
-        .order_by(ChampionshipRound.round_number)
-    ):
-        result = archived.game
-        row = {
-            "number": archived.round_number,
-            "winners": result["winners"],
-            "results": result["results"],
-            "skipped": result["skipped"],
-            "finish_reason": result["finish_reason"],
+def require_role(db: Session, team_id: int, role: Literal["organizer", "participant"]):
+    if db.get_one(Team, team_id).role != role:
+        raise MatchError("forbidden", "Действие недоступно для вашей роли.")
+
+
+def standings(players, rounds):
+    rows = {
+        p["id"]: {
+            "id": p["id"],
+            "name": p["name"],
+            "points": 0,
+            "score": 0,
+            "played": 0,
         }
-        if team_id is not None:
-            row.update(
-                {
-                    "version_names": result["version_names"],
-                    "algorithm_stats": result["decision_stats"].get(str(team_id)),
-                    "algorithm_error": result["errors"].get(str(team_id)),
-                }
-            )
-        rounds.append(row)
-    standings, leaders = championship_standings(players, rounds)
-    return {
-        "round_count": rules.round_count,
-        "round_number": round_number,
-        "inter_round_minutes": rules.inter_round_minutes,
-        "rounds": rounds,
-        "standings": standings,
-        "winners": leaders if match.status == "finished" else [],
+        for p in players
     }
+    for arena in rounds:
+        for snake in arena["snakes"]:
+            row = rows[snake["id"]]
+            row["played"] += 1
+            row["score"] += snake["score"]
+            row["points"] += 3 if snake["id"] in arena["winners"] else 1
+    table = sorted(
+        rows.values(), key=lambda row: (-row["points"], -row["score"], row["id"])
+    )
+    previous = None
+    for index, row in enumerate(table, 1):
+        key = row["points"], row["score"]
+        if key != previous:
+            place = index
+            previous = key
+        row["place"] = place
+    return table
 
 
 def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     membership = db.get(MatchMembership, team_id)
+    account = db.get_one(Team, team_id)
     if view.view == "list":
         counts = (
             select(MatchMembership.match_id, func.count().label("players"))
@@ -275,18 +235,30 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
             .subquery()
         )
         rows = db.exec(
-            select(Match, func.coalesce(counts.c.players, 0), MatchBoard)
+            select(
+                Match,
+                func.coalesce(
+                    counts.c.players,
+                    func.json_array_length(MatchPreparation.participants),
+                    func.json_array_length(MatchRound.game, "$.snakes"),
+                    0,
+                ),
+            )
             .outerjoin(counts, Match.id == counts.c.match_id)
-            .outerjoin(MatchBoard, Match.id == MatchBoard.match_id)
-            .where(Match.status.in_(("waiting", "preparing", "countdown", "running")))
+            .outerjoin(
+                MatchPreparation,
+                (MatchPreparation.match_id == Match.id) & (Match.status == "finished"),
+            )
+            .outerjoin(
+                MatchRound,
+                (MatchRound.match_id == Match.id) & (Match.status == "finished"),
+            )
+            .where(Match.status != "closed")
             .order_by(Match.created_at.desc(), Match.id.desc())
         )
         return {
             "current_match_id": membership.match_id if membership else None,
-            "matches": [
-                summarize(match, count, saved_board(match, stored))
-                for match, count, stored in rows
-            ],
+            "matches": [summarize(match, count) for match, count in rows],
         }
 
     if view.match_id is None:
@@ -308,112 +280,138 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
                 for snake in game_data["snakes"]
             ]
         )
-        if team_id == match.organizer_team_id:
-            role = match.organizer_role
-        elif any(player["id"] == team_id for player in players):
-            role = "participant"
-        else:
-            raise MatchError("forbidden", "Матч доступен организатору и участникам.")
-    elif membership is not None and membership.match_id == match.id:
-        role = membership.role
+    else:
         players = [
             {"id": player_id, "name": name}
             for player_id, name in participants(db, match.id)
         ]
-    else:
-        raise MatchError("forbidden", "Лобби доступно организатору и участникам.")
+
+    if match.status == "waiting":
+        invited_ids = set(
+            db.exec(
+                select(MatchMembership.team_id).where(
+                    MatchMembership.match_id == match.id,
+                    MatchMembership.invited,
+                )
+            )
+        )
+        for player in players:
+            player["invited"] = player["id"] in invited_ids
+
+    role = "spectator"
+    if account.role == "organizer" and team_id == match.organizer_team_id:
+        role = "organizer"
+    elif account.role == "participant" and any(
+        player["id"] == team_id for player in players
+    ):
+        role = "participant"
 
     organizer = db.get(Team, match.organizer_team_id)
     assert organizer is not None
-    stored = db.get(MatchBoard, match.id)
-    board = saved_board(match, stored)
-    rules = saved_rules(stored)
-    state = decode_state(game_data["state"]) if modern else None
-    timing = game_data.get("timing", {})
-    tempo = None
-    if state is not None:
-        tempo = {
-            "target_interval_ms": rules.interval_at(state.tick),
-            "actual_interval_ms": timing.get("actual_interval_ms"),
-            "overloaded": timing.get("overloaded", False),
-            "last_tick_at": timing.get("last_tick_at"),
-            "next_tick_at": round_data.next_at if match.status == "running" else None,
-        }
     preparing = match.status == "preparing" and round_data is not None
-    show_settings = modern or not game_data or preparing
-    excluded = set()
-    if not rules.has_speed_settings:
-        excluded.update(SPEED_FIELDS)
-    if not rules.has_championship_settings:
-        excluded.update(CHAMPIONSHIP_FIELDS)
-    public = {
-        **summarize(match, len(players), board),
+    allowed = controller_types(match)
+    ready = (
+        versions.round_versions(db, match.id, allowed)
+        if role == "organizer" and match.status in ("preparing", "preparation_paused")
+        else {}
+    )
+    schedule = round_schedule(match)
+    results = (
+        ()
+        if match.status in ("running", "countdown")
+        and not (match.rules and match.rules.get("championship"))
+        else db.exec(
+            select(MatchRoundResult)
+            .where(
+                MatchRoundResult.match_id == match.id,
+                MatchRoundResult.number < match.round_number,
+            )
+            .order_by(MatchRoundResult.number)
+        )
+    )
+    archived = [
+        {
+            "number": result.number,
+            "arena": arena_view(decode_state(result.game["state"])),
+            **{
+                key: result.game.get(key, default)
+                for key, default in (
+                    ("first_replay_tick", None),
+                    ("finish_reason", None),
+                    ("skipped", []),
+                    ("version_names", {}),
+                    ("snake_colors", {}),
+                    ("snake_skins", {}),
+                )
+            },
+        }
+        for result in results
+    ]
+    arena = arena_view(decode_state(game_data["state"])) if modern else None
+    rules = MatchRules.model_validate(match.rules or {})
+    completed = [entry["arena"] for entry in archived]
+    if arena and match.status in ("break", "finished"):
+        completed.append(arena)
+    return {
+        **summarize(match, len(players)),
+        "rules": rules.model_dump(),
+        "standings": standings(players, completed) if rules.championship else [],
+        "algorithm_sample": game_data.get("samples", {}).get(str(team_id))
+        if role == "participant"
+        else None,
+        "organizer": {"id": organizer.id, "name": organizer.name},
         "participants": players,
+        "allowed_controller_types": allowed,
+        "ready_team_ids": [player["id"] for player in players if player["id"] in ready],
+        "my_role": role,
+        "my_team_id": team_id,
+        "minimum_players": MINIMUM_PLAYERS,
         "starts_at": round_data.next_at
         if match.status == "countdown" and round_data
         else None,
         "server_time": time(),
-        "preparation_ends_at": round_data.next_at if preparing else None,
-        "arena": arena_view(state) if state is not None else None,
-    }
-    round_number = game_data.get("round_number", 1)
-    legacy_game = (
-        game_data if match.status in ("running", "finished") and not modern else None
-    )
-    if view.view == "presentation":
-        return {
-            **public,
-            "mode": rules.mode,
-            "tick_limit": game.MAX_TICKS
-            if legacy_game is not None
-            else rules.tick_limit,
-            "tick_interval_ms": max(
-                tempo["target_interval_ms"],
-                (tempo["actual_interval_ms"] or 0) if tempo["overloaded"] else 0,
-            )
-            if tempo
-            else None,
-            "championship": championship_view(
-                db, match, rules, players, round_number, None
+        "round_started_at": game_data.get("started_at"),
+        "tick_duration_ms": rules.duration(arena["tick"] if arena else 0)
+        if match.rules
+        else game.TICK_SECONDS * 1000,
+        "preparation_minutes": schedule[
+            match.round_number - (0 if match.status == "break" else 1)
+        ]["preparation_minutes"],
+        "round_number": match.round_number,
+        "round_schedule": schedule,
+        "round_results": archived,
+        "break_ends_at": round_data.next_at
+        if match.status == "break" and round_data
+        else None,
+        "editable_map": {
+            "draft": match.map_draft,
+            "arena": arena_view(
+                materialize_map(MapDraft.model_validate(match.map_draft))
             ),
-            "game": {
-                "tick": legacy_game["tick"],
-                "food": legacy_game["food"],
-                "winners": legacy_game["winners"],
-                "snakes": [
-                    {
-                        key: snake[key]
-                        for key in ("team_id", "name", "body", "alive", "score")
-                    }
-                    for snake in legacy_game["snakes"]
-                ],
-            }
-            if legacy_game is not None
-            else None,
         }
-    return {
-        **public,
-        "board": board.model_dump() if show_settings else None,
-        "rules": rules.model_dump(exclude=excluded) if show_settings else None,
-        "tempo": tempo,
-        "championship": championship_view(
-            db, match, rules, players, round_number, team_id
-        ),
-        "map_name": stored.config.get("map_name") if stored else None,
-        "organizer": {"id": organizer.id, "name": organizer.name},
-        "organizer_role": match.organizer_role,
-        "my_role": role,
-        "my_team_id": team_id,
-        "minimum_players": MINIMUM_PLAYERS,
+        if role == "organizer"
+        and match.status in MAP_EDITABLE_STATUSES
+        and match.map_draft
+        else None,
+        "tick_limit": match_tick_limit(match),
+        "preparation_remaining_seconds": game_data.get("preparation_remaining_seconds"),
+        "preparation_ends_at": round_data.next_at if preparing else None,
         "versions": versions.personal_versions(db, match.id, team_id)
-        if preparing and role != "organizer_observer"
+        if preparing and role == "participant"
         else [],
-        "game": legacy_game,
+        "game": game_data
+        if match.status in ("running", "finished") and not modern
+        else None,
+        "arena": arena,
+        "first_replay_tick": game_data.get("first_replay_tick"),
         "skipped": game_data.get("skipped", []),
         "finish_reason": game_data.get("finish_reason"),
         "version_names": game_data.get("version_names", {}),
+        "snake_colors": versions.round_colors(round_data, players)
+        if preparing
+        else game_data.get("snake_colors", {}),
+        "snake_skins": game_data.get("snake_skins", {}),
         "algorithm_error": game_data.get("errors", {}).get(str(team_id)),
-        "algorithm_stats": game_data.get("decision_stats", {}).get(str(team_id)),
     }
 
 
@@ -437,70 +435,41 @@ def require_available(membership: MatchMembership | None):
         )
 
 
-def initial_board(
-    db: Session, team_id: int, data: CreateMatch
-) -> tuple[BoardConfig, dict]:
-    try:
-        if data.map_id is not None:
-            row = owned_map(db, team_id, data.map_id)
-            if row is None:
-                raise MatchError("map_not_found", "Карта не найдена.")
-            state = decode_state(row.data["state"])
-            name = row.name
-        elif data.map_draft is not None:
-            state = materialize_map(data.map_draft)
-            name = "Карта из редактора"
-        else:
-            board = data.board_config()
-            map_object_counts(board, board.width * board.height - 3 * data.capacity)
-            return board, {"board": board.model_dump()}
-
-        board = board_from_map(state)
-        if len(state.snakes) < data.capacity:
-            raise ValueError(
-                f"На карте предусмотрено {len(state.snakes)} стартовых мест."
-            )
-        return board, {
-            "board": board.model_dump(),
-            "layout": encode_state(state),
-            "map_id": data.map_id,
-            "map_name": name,
-        }
-    except ValueError as exc:
-        raise MatchError("invalid_request", str(exc)) from exc
-
-
-def same_board_request(
-    match: Match, stored: MatchBoard | None, data: CreateMatch
-) -> bool:
-    config = stored.config if stored is not None else {}
-    if data.map_id is not None:
-        return config.get("map_id") == data.map_id
-    if data.map_draft is not None:
-        if config.get("map_id") is not None or "layout" not in config:
-            return False
-        try:
-            return materialize_map(data.map_draft) == decode_state(config["layout"])
-        except ValueError:
-            return False
-    return "layout" not in config and saved_board(match, stored) == data.board_config()
-
-
 def create_match(
     db: Session, team_id: int, data: CreateMatch, request_id: str
 ) -> tuple[int, bool]:
+    require_role(db, team_id, "organizer")
+    options = data.model_dump(mode="json")
+    if data.rules:
+        if data.rules.championship and len(data.round_schedule or []) > 5:
+            raise MatchError(
+                "invalid_rounds", "В чемпионате допускается до пяти раундов."
+            )
+        if data.rules.accelerating and data.rules.minimum_ms >= data.rules.interval_ms:
+            raise MatchError(
+                "invalid_speed", "Для ускорения уменьшите конечный интервал."
+            )
+    if data.map_draft is not None:
+        if data.map_draft.config.snake_count < data.capacity:
+            raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
+        try:
+            options["board_size"] = materialize_map(data.map_draft).width
+        except ValueError as exc:
+            raise MatchError("invalid_map", str(exc)) from exc
+    elif data.board_size is None:
+        raise MatchError("invalid_map", "Выберите карту для матча.")
     previous = db.exec(
         select(Match).where(
             Match.organizer_team_id == team_id, Match.request_id == request_id
         )
     ).first()
     if previous is not None:
-        stored = db.get(MatchBoard, previous.id)
-        if (
-            previous.capacity != data.capacity
-            or previous.organizer_role != data.organizer_role
-            or saved_rules(stored) != data.rules
-            or not same_board_request(previous, stored, data)
+        if list(controller_types(previous)) != options[
+            "allowed_controller_types"
+        ] or any(
+            getattr(previous, key) != value
+            for key, value in options.items()
+            if key != "allowed_controller_types"
         ):
             raise MatchError(
                 "request_id_reused",
@@ -509,30 +478,16 @@ def create_match(
         assert previous.id is not None
         return previous.id, False
 
-    if db.get_one(Team, team_id).role != "organizer":
-        raise MatchError("forbidden", "Создавать матчи может только организатор.")
-    if data.organizer_role != "organizer_observer":
-        raise MatchError("forbidden", "Организатор может только наблюдать за матчем.")
-    require_available(db.get(MatchMembership, team_id))
-    board, config = initial_board(db, team_id, data)
     match = Match(
-        capacity=data.capacity,
-        board_size=board.width,
-        organizer_role=data.organizer_role,
+        **options,
         organizer_team_id=team_id,
+        organizer_role="organizer_observer",
         request_id=request_id,
         created_at=time(),
     )
     db.add(match)
     db.flush()
     assert match.id is not None
-    rules = data.rules.model_dump(
-        exclude=None if data.rules.has_championship_settings else CHAMPIONSHIP_FIELDS
-    )
-    db.add(MatchBoard(match_id=match.id, config={**config, "rules": rules}))
-    db.add(
-        MatchMembership(team_id=team_id, match_id=match.id, role=data.organizer_role)
-    )
     return match.id, True
 
 
@@ -543,15 +498,21 @@ def update_match(db: Session, team_id: int, action: str, data: MatchTarget) -> b
     is_member = membership is not None and membership.match_id == match_id
 
     if action == "join_match":
-        if db.get_one(Team, team_id).role != "team":
-            raise MatchError("forbidden", "Место игрока может занять только команда.")
+        require_role(db, team_id, "participant")
         if is_member:
             return False
         require_waiting(match)
         require_available(membership)
         if player_count(db, match_id) >= match.capacity:
             raise MatchError("match_full", "Все места в этом лобби заняты.")
-        db.add(MatchMembership(team_id=team_id, match_id=match_id, role="participant"))
+        db.add(
+            MatchMembership(
+                team_id=team_id,
+                match_id=match_id,
+                role="participant",
+                invited=data.invited,
+            )
+        )
     elif action == "leave_match":
         if team_id == match.organizer_team_id:
             raise MatchError("forbidden", "Организатор может закрыть лобби.")
@@ -560,7 +521,7 @@ def update_match(db: Session, team_id: int, action: str, data: MatchTarget) -> b
         require_waiting(match)
         db.delete(membership)
     else:
-        return organize(db, team_id, match, action, data)
+        return organize(db, team_id, match, action)
     return True
 
 
@@ -571,13 +532,57 @@ def clear_memberships(db: Session, match_id: int):
         db.delete(member)
 
 
-def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTarget):
-    if team_id != match.organizer_team_id:
+def begin_next_round(match: Match, pending: MatchRound, now: float):
+    match.round_number += 1
+    match.status = "preparing"
+    pending.next_at = (
+        now + 60 * round_schedule(match)[match.round_number - 1]["preparation_minutes"]
+    )
+    pending.game = {
+        "snake_colors": pending.game.get("roster_colors", {}),
+        "snake_skins": pending.game.get("roster_skins", {}),
+    }
+
+
+def complete_round(db: Session, match: Match, pending: MatchRound, now: float):
+    schedule = round_schedule(match)
+    if match.round_number < len(schedule):
+        assert match.id is not None
+        db.add(
+            MatchRoundResult(
+                match_id=match.id, number=match.round_number, game=pending.game
+            )
+        )
+        break_minutes = schedule[match.round_number]["break_before_minutes"]
+        if break_minutes == 0:
+            begin_next_round(match, pending, now)
+        else:
+            match.status = "break"
+            pending.next_at = now + 60 * break_minutes
+        return pending.next_at
+    match.status = "finished"
+    clear_memberships(db, pending.match_id)
+    return None
+
+
+def organize(db: Session, team_id: int, match: Match, action: str):
+    if (
+        team_id != match.organizer_team_id
+        or db.get_one(Team, team_id).role != "organizer"
+    ):
         raise MatchError("forbidden", "Действие доступно только организатору.")
     assert match.id is not None
 
-    if action == "start_preparation":
-        assert isinstance(data, StartPreparation)
+    if action in ("next_round", "finish_match"):
+        if match.status != "break":
+            raise MatchError("no_break", "Действие доступно во время перерыва.")
+        pending = db.get_one(MatchRound, match.id)
+        if action == "next_round":
+            begin_next_round(match, pending, time())
+        else:
+            match.status = "finished"
+            clear_memberships(db, match.id)
+    elif action == "start_preparation":
         require_waiting(match)
         players = participants(db, match.id)
         if len(players) < MINIMUM_PLAYERS:
@@ -594,26 +599,56 @@ def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTa
         db.add(
             MatchRound(
                 match_id=match.id,
-                next_at=time() + 60 * data.preparation_minutes,
-                game={},
+                next_at=time() + 60 * round_schedule(match)[0]["preparation_minutes"],
+                game={
+                    "snake_colors": dict(
+                        zip(
+                            (str(id) for id, _ in players),
+                            sample(versions.TEAM_COLORS, len(players)),
+                        )
+                    )
+                },
             )
         )
-    elif action == "cancel_preparation":
+    elif action in ("pause_preparation", "start_match_early"):
         pending = db.get(MatchRound, match.id)
-        if match.status != "preparing" or pending is None or pending.next_at <= time():
+        now = time()
+        if match.status != "preparing" or pending is None or pending.next_at <= now:
             raise MatchError("no_preparation", "Сейчас нет активной подготовки.")
-        if pending.game.get("round_number", 1) > 1:
-            raise MatchError(
-                "championship_break",
-                "Для завершения чемпионата используйте отмену матча.",
-            )
-        match.status = "waiting"
-        db.delete(pending)
+        if action == "start_match_early":
+            pending.next_at = now
+        else:
+            match.status = "preparation_paused"
+            pending.game = {
+                **pending.game,
+                "preparation_remaining_seconds": pending.next_at - now,
+            }
+    elif action == "resume_preparation":
+        pending = db.get(MatchRound, match.id)
+        if match.status != "preparation_paused" or pending is None:
+            raise MatchError("no_paused_preparation", "Подготовка не на паузе.")
+        game_data = dict(pending.game)
+        pending.next_at = time() + game_data.pop("preparation_remaining_seconds")
+        pending.game = game_data
+        match.status = "preparing"
     elif action == "cancel_countdown":
         if match.status != "countdown":
             raise MatchError("no_countdown", "Сейчас нет активного отсчёта.")
-        match.status = "waiting"
-        db.delete(db.get_one(MatchRound, match.id))
+        pending = db.get_one(MatchRound, match.id)
+        if match.round_number == 1:
+            match.status = "waiting"
+            db.delete(pending)
+        else:
+            match.status = "preparing"
+            pending.next_at = (
+                time()
+                + 60
+                * round_schedule(match)[match.round_number - 1]["preparation_minutes"]
+            )
+            pending.game = {
+                "snake_colors": pending.game.get("roster_colors", {}),
+                "snake_skins": pending.game.get("roster_skins", {}),
+            }
     elif action == "close_match":
         if match.status == "closed":
             return False
@@ -623,6 +658,10 @@ def organize(db: Session, team_id: int, match: Match, action: str, data: MatchTa
         round_data = db.get(MatchRound, match.id)
         if round_data is not None:
             db.delete(round_data)
+        db.execute(delete(MatchFrame).where(MatchFrame.match_id == match.id))
+        db.execute(
+            delete(MatchRoundResult).where(MatchRoundResult.match_id == match.id)
+        )
         clear_memberships(db, match.id)
     return True
 
@@ -632,82 +671,59 @@ def active_rounds(db: Session) -> list[tuple[int, float]]:
         db.exec(
             select(MatchRound.match_id, MatchRound.next_at)
             .join(Match, Match.id == MatchRound.match_id)
-            .where(Match.status.in_(("countdown", "preparing", "running")))
+            .where(Match.status.in_(("countdown", "preparing", "running", "break")))
         )
     )
-
-
-def complete_round(
-    db: Session,
-    match: Match,
-    round_data: MatchRound,
-    rules: MatchRules,
-    now: float,
-    state: ArenaState | None = None,
-) -> float | None:
-    if rules.round_count > 1:
-        game_data = round_data.game
-        number = game_data.get("round_number", 1)
-        if state is None:
-            state = decode_state(game_data["state"])
-        db.add(
-            ChampionshipRound(
-                match_id=round_data.match_id,
-                round_number=number,
-                game={
-                    "winners": state.winners,
-                    "results": state.result_rows(),
-                    "skipped": game_data["skipped"],
-                    "versions": game_data["versions"],
-                    "version_names": game_data["version_names"],
-                    "finish_reason": game_data["finish_reason"],
-                    "decision_stats": game_data.get("decision_stats", {}),
-                    "errors": game_data["errors"],
-                },
-            )
-        )
-        if number < rules.round_count:
-            match.status = "preparing"
-            round_data.game = {"round_number": number + 1}
-            round_data.next_at = now + 60 * rules.inter_round_minutes
-            return round_data.next_at
-    match.status = "finished"
-    clear_memberships(db, round_data.match_id)
-    return None
 
 
 def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]:
     db.execute(text("BEGIN IMMEDIATE"))
     match = db.get_one(Match, match_id)
     round_data = db.get(MatchRound, match_id)
-    if round_data is None or match.status not in ("countdown", "preparing", "running"):
+    if round_data is None or match.status not in (
+        "countdown",
+        "preparing",
+        "running",
+        "break",
+    ):
         return None, False, False
     now = time()
     if round_data.next_at > now:
         return round_data.next_at, False, False
+    if match.status == "break":
+        begin_next_round(match, round_data, now)
+        db.commit()
+        return round_data.next_at, True, True
     if match.status == "preparing":
-        stored = db.get(MatchBoard, match_id)
-        board = saved_board(match, stored)
-        rules = saved_rules(stored)
-        layout = stored.config.get("layout") if stored else None
         running = versions.freeze(
             db,
             round_data,
-            board,
-            decode_state(layout) if layout is not None else None,
-            mode=rules.mode,
-            tick_limit=rules.tick_limit,
-            championship=rules.round_count > 1,
+            match.board_size,
+            match.map_draft,
+            tick_limit=match_tick_limit(match),
+            allowed=controller_types(match),
+            rules=match.rules,
         )
-        round_data.next_at = now
         if running:
-            match.status = "running"
-            next_at = now
+            match.status = "countdown"
+            round_data.next_at = next_at = now + 3
         else:
-            next_at = complete_round(db, match, round_data, rules, now)
+            next_at = complete_round(db, match, round_data, now)
         db.commit()
         return next_at, True, True
     if round_data.game.get("format") == versions.ROUND_FORMAT:
+        if match.status == "countdown":
+            match.status = "running"
+            state = decode_state(round_data.game["state"])
+            record_frame(db, match_id, state, match.round_number)
+            round_data.game = {
+                **round_data.game,
+                "started_at": now,
+                "first_replay_tick": state.tick,
+            }
+            round_data.next_at = now
+            db.commit()
+            return now, True, True
         return now + game.TICK_SECONDS, False, False
     status_changed = match.status == "countdown"
     if status_changed:
@@ -733,10 +749,14 @@ def change_version(
     if isinstance(data, SubmitVersion):
         previous = versions.find_request(db, data.match_id, team_id, key)
         if previous:
-            if previous.source != data.source:
+            link = db.get(NeuralVersion, previous.id)
+            if (
+                previous.source != (data.source or "")
+                or (link.model_id if link else None) != data.model_id
+            ):
                 raise MatchError(
                     "request_id_reused",
-                    "Эта попытка уже использована с другим исходником.",
+                    "Эта попытка уже использована с другим алгоритмом.",
                 )
             return False
     membership = db.get(MatchMembership, team_id)
@@ -745,13 +765,21 @@ def change_version(
         or membership.match_id != data.match_id
         or membership.role == "organizer_observer"
     ):
-        raise MatchError("forbidden", "Действие доступно только команде-участнице.")
+        raise MatchError("forbidden", "Действие доступно только командам этого матча.")
     pending = db.get(MatchRound, data.match_id)
     now = time()
     if match.status != "preparing" or pending is None or pending.next_at <= now:
         raise MatchError("preparation_ended", "Подготовка завершена.")
     if isinstance(data, SubmitVersion):
-        versions.submit(db, data.match_id, team_id, data.source, key, now)
+        require_controller_type(
+            match, "neural" if data.model_id is not None else "python"
+        )
+        model = None
+        if data.model_id is not None:
+            model = owned_model(db, team_id, data.model_id)
+            if model is None:
+                raise MatchError("model_not_found", "Модель не найдена.")
+        versions.submit(db, data.match_id, team_id, data.source or "", key, now, model)
         return True
     version = db.get(AlgorithmVersion, data.version_id)
     if (
@@ -763,6 +791,10 @@ def change_version(
     if isinstance(data, RenameVersion):
         version.name = data.name
     else:
+        require_controller_type(
+            match,
+            "neural" if db.get(NeuralVersion, version.id) is not None else "python",
+        )
         db.merge(
             AlgorithmSelection(
                 match_id=data.match_id, team_id=team_id, version_id=data.version_id
@@ -771,7 +803,7 @@ def change_version(
     return True
 
 
-def load_online_turn(db: Session, match_id: int, *, include_round_number: bool = False):
+def load_online_turn(db: Session, match_id: int):
     match = db.get_one(Match, match_id)
     rd = db.get(MatchRound, match_id)
     if (
@@ -783,24 +815,62 @@ def load_online_turn(db: Session, match_id: int, *, include_round_number: bool =
         return None
     state = decode_state(rd.game["state"])
     sources = {
-        s.id: db.get_one(AlgorithmVersion, rd.game["versions"][str(s.id)]).source
+        s.id: versions.version_controller(db, rd.game["versions"][str(s.id)])
         for s in state.snakes
         if s.alive
     }
-    job = (state, sources, rd.game["memories"])
-    return (*job, rd.game.get("round_number", 1)) if include_round_number else job
+    return state, sources, rd.game["memories"]
+
+
+def record_frame(
+    db: Session, match_id: int, state: ArenaState, round_number: int, samples=None
+):
+    tick = (round_number - 1) * FRAME_STRIDE + state.tick
+    arena = arena_view(state)
+    if samples:
+        arena["algorithm_samples"] = samples
+    db.add(MatchFrame(match_id=match_id, tick=tick, arena=arena))
+
+
+def replay_frames(
+    db: Session, match_id: int, start: int, limit: int, round_number: int = 1
+) -> list[dict]:
+    offset = (round_number - 1) * FRAME_STRIDE
+    if start >= FRAME_STRIDE:
+        return []
+    statement = (
+        select(MatchFrame.arena)
+        .where(
+            MatchFrame.match_id == match_id,
+            MatchFrame.tick >= offset + start,
+            MatchFrame.tick < offset + FRAME_STRIDE,
+        )
+        .order_by(MatchFrame.tick)
+        .limit(limit)
+    )
+    return [
+        {key: value for key, value in frame.items() if key != "algorithm_samples"}
+        for frame in db.exec(statement)
+    ]
+
+
+def round_statistics(db: Session, match_id: int, round_number: int, team_id: int):
+    offset = (round_number - 1) * FRAME_STRIDE
+    sample = MatchFrame.arena["algorithm_samples"][str(team_id)]
+    statement = (
+        select(sample)
+        .where(
+            MatchFrame.match_id == match_id,
+            MatchFrame.tick >= offset,
+            MatchFrame.tick < offset + FRAME_STRIDE,
+        )
+        .order_by(MatchFrame.tick)
+    )
+    return [entry for entry in db.exec(statement) if entry is not None]
 
 
 def save_online_turn(
-    db: Session,
-    match_id: int,
-    previous_tick: int,
-    turn,
-    *,
-    started_at: float | None = None,
-    previous_completed_at: float | None = None,
-    durations: dict[str, float] | None = None,
-    round_number: int | None = None,
+    db: Session, match_id: int, previous_tick: int, turn, deadline: float
 ):
     db.execute(text("BEGIN IMMEDIATE"))
     match = db.get_one(Match, match_id)
@@ -811,81 +881,152 @@ def save_online_turn(
         or rd.game.get("format") != versions.ROUND_FORMAT
     ):
         return None, False, False
-    if rd.game["state"]["tick"] != previous_tick or (
-        round_number is not None and rd.game.get("round_number", 1) != round_number
-    ):
+    if rd.game["state"]["tick"] != previous_tick:
         return rd.next_at, False, False
-    state, memories, errors = turn
-    rules = saved_rules(db.get(MatchBoard, match_id))
-    next_interval = rules.interval_at(state.tick)
-    previous_interval = rules.interval_at(previous_tick)
-    decision_stats = update_decision_stats(
-        rd.game.get("decision_stats", {}),
-        memories,
-        errors,
-        durations or {},
-        previous_tick,
-    )
-    encoded_state = encode_state(state)
-    now = time()
-    completed_at = monotonic()
-    elapsed = 0 if started_at is None else completed_at - started_at
-    actual_ms = (
-        None
-        if previous_completed_at is None
-        else round((completed_at - previous_completed_at) * 1000, 1)
-    )
-    # Замер относится к прежней цели. Смена скорости сама по себе не означает отставание.
-    overloaded = elapsed * 1000 > next_interval or (
-        actual_ms is not None and actual_ms > previous_interval * 1.1
-    )
-    delay = (
-        max(0, next_interval / 1000 - elapsed)
-        if rules.has_speed_settings
-        else game.TICK_SECONDS
+    state, memories, errors, *samples = turn
+    replay_start = rd.game.get("first_replay_tick")
+    if replay_start is None:
+        record_frame(db, match_id, decode_state(rd.game["state"]), match.round_number)
+        replay_start = previous_tick
+    record_frame(
+        db, match_id, state, match.round_number, samples[0] if samples else None
     )
     rd.game = {
         **rd.game,
-        "state": encoded_state,
+        "first_replay_tick": replay_start,
+        "state": encode_state(state),
         "memories": memories,
+        "samples": samples[0] if samples else {},
         "errors": {**rd.game["errors"], **errors},
-        "decision_stats": decision_stats,
-        "timing": {
-            "actual_interval_ms": actual_ms,
-            "overloaded": overloaded,
-            "last_tick_at": now,
-        },
     }
-    rd.next_at = now + delay
-    next_at = (
-        complete_round(db, match, rd, rules, now, state)
-        if state.finished
-        else rd.next_at
-    )
+    now = time()
+    if state.finished:
+        next_at = complete_round(db, match, rd, now)
+    else:
+        rd.next_at = next_at = (
+            deadline
+            if now - deadline
+            < (
+                state.rules.duration(previous_tick) / 1000
+                if state.rules
+                else game.TICK_SECONDS
+            )
+            else now
+        )
     db.commit()
     return next_at, True, state.finished
+
+
+def select_skin(db: Session, team_id: int, data: SelectSkin) -> bool:
+    match = require_match(db, data.match_id)
+    round_data = db.get(MatchRound, match.id)
+    if (
+        match.status != "preparing"
+        or round_data is None
+        or round_data.next_at <= time()
+    ):
+        raise MatchError(
+            "preparation_ended", "Скин можно менять только во время подготовки."
+        )
+    membership = db.get(MatchMembership, team_id)
+    if (
+        membership is None
+        or membership.match_id != match.id
+        or membership.role == "organizer_observer"
+    ):
+        raise MatchError("forbidden", "Действие доступно только командам этого матча.")
+    team = str(team_id)
+    skins = dict(round_data.game.get("snake_skins", {}))
+    if skins.get(team) == data.skin:
+        return False
+    if data.skin is None:
+        skins.pop(team)
+    else:
+        skins[team] = data.skin
+    round_data.game = {**round_data.game, "snake_skins": skins}
+    return True
 
 
 def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
     model = {
         "create_match": CreateMatch,
-        "start_preparation": StartPreparation,
         "submit_version": SubmitVersion,
         "select_version": SelectVersion,
+        "select_skin": SelectSkin,
         "rename_version": RenameVersion,
+        "update_round_settings": UpdateRoundSettings,
     }.get(action, MatchTarget)
     data = model.model_validate(payload)
     db.execute(text("BEGIN IMMEDIATE"))
+    if isinstance(data, (SubmitVersion, SelectVersion, SelectSkin)):
+        require_role(db, team_id, "participant")
     if isinstance(data, CreateMatch):
         match_id, changed = create_match(db, team_id, data, key)
     else:
         match_id = data.match_id
         if isinstance(data, (SubmitVersion, SelectVersion)):
             changed = change_version(db, team_id, data, key)
+        elif isinstance(data, UpdateRoundSettings):
+            match = require_match(db, match_id)
+            if (
+                team_id != match.organizer_team_id
+                or db.get_one(Team, team_id).role != "organizer"
+            ):
+                raise MatchError("forbidden", "Настройки доступны только организатору.")
+            if match.status not in MAP_EDITABLE_STATUSES or (
+                match.status != "preparation_paused"
+                and db.get_one(MatchRound, match_id).next_at <= time()
+            ):
+                raise MatchError(
+                    "round_settings_closed",
+                    "Карту можно менять во время перерыва или подготовки.",
+                )
+            if match.status != "break" and (
+                data.tick_limit is not None or data.preparation_minutes is not None
+            ):
+                raise MatchError(
+                    "no_break",
+                    "Лимит тиков и время подготовки можно менять во время перерыва.",
+                )
+            if data.map_draft is not None:
+                if data.map_draft.config.snake_count < match.capacity:
+                    raise MatchError(
+                        "invalid_map", "На карте не хватает стартовых позиций."
+                    )
+                try:
+                    match.board_size = materialize_map(data.map_draft).width
+                except ValueError as exc:
+                    raise MatchError("invalid_map", str(exc)) from exc
+            elif data.board_size is not None:
+                match.board_size = data.board_size
+            else:
+                raise MatchError("invalid_map", "Выберите карту для матча.")
+            match.map_draft = (
+                data.map_draft.model_dump(mode="json") if data.map_draft else None
+            )
+            if data.tick_limit is not None:
+                match.tick_limit = data.tick_limit
+            if data.preparation_minutes is not None:
+                schedule = [dict(entry) for entry in round_schedule(match)]
+                schedule[match.round_number]["preparation_minutes"] = (
+                    data.preparation_minutes
+                )
+                match.round_schedule = schedule
+            changed = True
+        elif isinstance(data, SelectSkin):
+            changed = select_skin(db, team_id, data)
         else:
             changed = update_match(db, team_id, action, data)
     next_at = None
-    if action == "start_preparation":
+    if action in (
+        "start_preparation",
+        "start_match_early",
+        "resume_preparation",
+        "next_round",
+    ) or (
+        action == "cancel_countdown"
+        and db.get_one(Match, match_id).status == "preparing"
+    ):
         next_at = db.get_one(MatchRound, match_id).next_at
     db.commit()
     return match_id, changed, next_at

@@ -10,35 +10,27 @@ export default function useMatchSubscription(
   socket: MatchSocket,
   view: MatchView,
 ) {
-  const [snapshot, setSnapshot] = useState<{
-    data: MatchSnapshot
-    subscriptionId: string
-    receivedAt: number
-  }>()
+  const [data, setData] = useState<MatchSnapshot>()
   const [error, setError] = useState<MatchError>()
   const [attempt, setAttempt] = useState(0)
-  const kind = view.view
-  const matchId = view.view === 'list' ? undefined : view.match_id
+  const matchId = view.view === 'lobby' ? view.match_id : undefined
 
   useEffect(
     () =>
       socket.subscribe(
         matchId === undefined
           ? { view: 'list' }
-          : {
-              view: kind === 'presentation' ? 'presentation' : 'lobby',
-              match_id: matchId,
-            },
-        (data, subscriptionId) => {
-          setSnapshot({ data, subscriptionId, receivedAt: performance.now() })
+          : { view: 'lobby', match_id: matchId },
+        (snapshot) => {
+          setData(snapshot)
           setError(undefined)
         },
         (failure) => {
-          setSnapshot(undefined)
+          setData(undefined)
           setError(failure)
         },
       ),
-    [socket, kind, matchId, attempt],
+    [socket, matchId, attempt],
   )
 
   function retry() {
@@ -46,5 +38,5 @@ export default function useMatchSubscription(
     setAttempt((previous) => previous + 1)
   }
 
-  return { ...snapshot, error, retry }
+  return { data, error, retry }
 }

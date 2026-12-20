@@ -1,14 +1,10 @@
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.training.geometry import OPPOSITE, VECTORS, Cell, Direction
 
 FoodKind = Literal["normal", "gold"]
-FoodRefillTicks = Annotated[int, Field(ge=0, le=300)]
-ArenaMode = Literal["survival", "score_attack"]
-DEFAULT_TICK_LIMIT = 300
-TickLimit = Annotated[int, Field(ge=1, le=1000)]
 SHIELD_TICKS = 10
 
 
@@ -42,14 +38,30 @@ class Snake(BaseModel):
         return self.shield_until > tick
 
 
+class MatchRules(BaseModel):
+    championship: bool = False
+    mode: Literal["survival", "score_attack"] = "survival"
+    interval_ms: Literal[1000, 750, 500, 300, 250] = 250
+    accelerating: bool = False
+    period: int = Field(default=30, strict=True, ge=1, le=1000)
+    minimum_ms: Literal[750, 500, 300, 250] = 250
+
+    def duration(self, tick: int) -> int:
+        if not self.accelerating:
+            return self.interval_ms
+        steps = (1000, 750, 500, 300, 250)
+        index = steps.index(self.interval_ms) + tick // self.period
+        return steps[min(index, steps.index(self.minimum_ms))]
+
+
 class ArenaState(BaseModel):
+    rules: MatchRules | None = None
     model_config = ConfigDict(frozen=True)
     width: int
     height: int
     snakes: tuple[Snake, ...]
-    mode: ArenaMode = "survival"
     tick: int = 0
-    tick_limit: int = DEFAULT_TICK_LIMIT
+    tick_limit: int = 300
     obstacles: frozenset[Cell] = frozenset()
     water: frozenset[Cell] = frozenset()
     food: dict[Cell, FoodKind] = Field(default_factory=dict)
@@ -57,40 +69,40 @@ class ArenaState(BaseModel):
     shields: frozenset[Cell] = frozenset()
     seed: int = 0
     food_targets: dict[FoodKind, int] = Field(default_factory=dict)
-    food_refill_ticks: dict[FoodKind, FoodRefillTicks] = Field(default_factory=dict)
 
     def inside(self, cell: Cell) -> bool:
         return 0 <= cell[0] < self.width and 0 <= cell[1] < self.height
 
     @property
     def finished(self) -> bool:
-        survivors_at_finish = 1 if self.mode == "survival" else 0
-        return (
-            self.tick >= self.tick_limit
-            or sum(snake.alive for snake in self.snakes) <= survivors_at_finish
+        return self.tick >= self.tick_limit or sum(s.alive for s in self.snakes) <= (
+            0 if self.score_attack else 1
         )
 
     @property
+    def score_attack(self) -> bool:
+        return self.rules is not None and self.rules.mode == "score_attack"
+
+    @property
     def winners(self) -> list[int]:
-        eligible = [
-            snake for snake in self.snakes if self.mode == "score_attack" or snake.alive
-        ]
-        if not self.finished or not eligible:
+        alive = [s for s in self.snakes if self.score_attack or s.alive]
+        if not self.finished or not alive:
             return []
-        score = max(snake.score for snake in eligible)
-        return sorted(snake.id for snake in eligible if snake.score == score)
+        score = max(s.score for s in alive)
+        return sorted(s.id for s in alive if s.score == score)
 
     def result_rows(self) -> list[dict]:
-        def rank(snake: Snake):
-            return self.mode == "survival" and not snake.alive, -snake.score
-
         rows = []
         previous = None
         place = 0
         for index, snake in enumerate(
-            sorted(self.snakes, key=lambda snake: (*rank(snake), snake.id)), 1
+            sorted(
+                self.snakes,
+                key=lambda s: (not self.score_attack and not s.alive, -s.score, s.id),
+            ),
+            1,
         ):
-            key = rank(snake)
+            key = (self.score_attack or snake.alive, snake.score)
             if key != previous:
                 place = index
                 previous = key
@@ -186,7 +198,6 @@ def arena_view(state: ArenaState) -> dict:
     return dict(
         width=state.width,
         height=state.height,
-        mode=state.mode,
         tick=state.tick,
         tick_limit=state.tick_limit,
         snakes=[snake_view(state, s) for s in state.snakes],

@@ -1,23 +1,22 @@
-import type { AlgorithmIssue, Arena, Draft, Result } from '../training/api'
-import type {
-  ChampionshipRules,
-  MatchBoardConfig,
-  MatchMode,
-  MatchRules,
-  MatchTiming,
-} from './settings'
+import type { AlgorithmIssue, Arena, PreparedMap } from '../training/api'
+import type { ControllerType } from './controllerTypes'
 
-export type OrganizerRole = 'organizer_observer' | 'organizer_player'
-export type MatchRole = OrganizerRole | 'participant'
+export type MatchRole = 'organizer' | 'participant' | 'spectator'
 
 type MatchStatus =
-  'waiting' | 'preparing' | 'countdown' | 'running' | 'finished'
+  | 'waiting'
+  | 'preparing'
+  | 'preparation_paused'
+  | 'countdown'
+  | 'running'
+  | 'break'
+  | 'finished'
 
 export type MatchSummary = {
   id: number
   capacity: number
-  width: number
-  height: number
+  board_size: number
+  board_height?: number
   participant_count: number
   status: MatchStatus
 }
@@ -27,7 +26,7 @@ export type MatchListData = {
   matches: MatchSummary[]
 }
 
-export type TeamLabel = { id: number; name: string }
+type TeamLabel = { id: number; name: string }
 
 export type Cell = [number, number]
 
@@ -47,116 +46,84 @@ export type GameState = {
 export type AlgorithmVersion = {
   id: number
   name: string
-  source: string
   selected: boolean
   submitted_at: number
+} & (
+  { source: string; model_id?: never } | { model_id: number; source?: never }
+)
+
+export type RoundResult = Pick<
+  MatchLobbyData,
+  | 'arena'
+  | 'first_replay_tick'
+  | 'skipped'
+  | 'finish_reason'
+  | 'version_names'
+  | 'snake_colors'
+  | 'snake_skins'
+> & { number: number }
+
+export type MatchRules = {
+  championship: boolean
+  mode: 'survival' | 'score_attack'
+  interval_ms: number
+  accelerating: boolean
+  minimum_ms: number
+  period: number
 }
-
-export type MatchTempo = {
-  target_interval_ms: number
-  actual_interval_ms: number | null
-  overloaded: boolean
-  last_tick_at: number | null
-  next_tick_at: number | null
-}
-
-export type AlgorithmStats = {
-  decisions: number
-  missed: number
-  timeouts: number
-  errors: number
-  slow: number
-  sampled: number
-  last_ms: number | null
-  avg_ms: number | null
-  max_ms: number | null
-  last_slow_tick: number | null
-  budget_ms: number
-}
-
-type FinishReason = 'not_enough_algorithms' | null
-
-type ChampionshipRound = {
-  number: number
-  winners: number[]
-  results: Result[]
-  skipped: TeamLabel[]
-  version_names: Record<number, string>
-  finish_reason: FinishReason
-  algorithm_stats: AlgorithmStats | null
-  algorithm_error: AlgorithmIssue | null
-}
-
-type ChampionshipStanding = TeamLabel & {
-  place: number | null
-  points: number
-  score: number
-  wins: number
-  eliminations: number
-  skipped: number
-}
-
-export type ChampionshipData = ChampionshipRules & {
-  round_number: number
-  rounds: ChampionshipRound[]
-  standings: ChampionshipStanding[]
-  winners: number[]
-}
-
 export type MatchLobbyData = MatchSummary & {
-  board: MatchBoardConfig | null
-  rules: (MatchRules & Partial<MatchTiming & ChampionshipRules>) | null
-  tempo: MatchTempo | null
-  championship: ChampionshipData | null
-  map_name: string | null
   organizer: TeamLabel
-  organizer_role: OrganizerRole
-  participants: TeamLabel[]
+  participants: (TeamLabel & { invited?: boolean })[]
+  allowed_controller_types?: ControllerType[]
+  ready_team_ids?: number[]
   my_role: MatchRole
   my_team_id: number
+  preparation_minutes: number
+  rules: MatchRules
+  standings: (TeamLabel & {
+    points: number
+    score: number
+    place: number
+    played: number
+  })[]
+  algorithm_sample:
+    import('../training/AlgorithmStatistics').AlgorithmSample | null
+  round_number: number
+  round_schedule: {
+    preparation_minutes: number
+    break_before_minutes: number | null
+  }[]
+  round_results: RoundResult[]
+  break_ends_at: number | null
+  editable_map: PreparedMap | null
+  tick_limit: number
+  preparation_remaining_seconds: number | null
   preparation_ends_at: number | null
   versions: AlgorithmVersion[]
   arena: Arena | null
+  first_replay_tick: number | null
   skipped: TeamLabel[]
-  finish_reason: FinishReason
+  finish_reason: 'not_enough_algorithms' | null
+  snake_colors: Record<number, string>
+  snake_skins: Record<number, number>
   version_names: Record<number, string>
   algorithm_error: AlgorithmIssue | null
-  algorithm_stats: AlgorithmStats | null
   runner_waiting: boolean
   minimum_players: number
   starts_at: number | null
+  round_started_at: number | null
   server_time: number
+  tick_duration_ms: number
   game: GameState | null
-}
-
-export type PresentationData = MatchSummary & {
-  mode: MatchMode
-  tick_limit: number
-  tick_interval_ms: number | null
-  participants: TeamLabel[]
-  starts_at: number | null
-  server_time: number
-  preparation_ends_at: number | null
-  arena: Arena | null
-  game: GameState | null
-  championship:
-    | (Pick<
-        ChampionshipData,
-        'round_count' | 'round_number' | 'standings' | 'winners'
-      > & {
-        rounds: Pick<ChampionshipRound, 'number' | 'winners' | 'results'>[]
-      })
-    | null
 }
 
 export type CreateMatchInput = {
   capacity: number
-  organizer_role: OrganizerRole
-  rules: MatchRules & MatchTiming & ChampionshipRules
-} & ({ board: MatchBoardConfig } | { map_id: number } | { map_draft: Draft })
+  board_size: number
+  board_height?: number
+}
 
-export type MatchView =
-  { view: 'list' } | { view: 'lobby' | 'presentation'; match_id: number }
+export type MatchView = { view: 'list' } | { view: 'lobby'; match_id: number }
 export type Connection = 'connecting' | 'online' | 'offline'
 
 export class MatchError extends Error {
@@ -170,7 +137,7 @@ export class MatchError extends Error {
   }
 }
 
-export type MatchSnapshot = MatchListData | MatchLobbyData | PresentationData
+export type MatchSnapshot = MatchListData | MatchLobbyData
 
 type ServerMessage =
   | { type: 'result'; request_id: string; payload: { id: number } }
@@ -198,7 +165,7 @@ type Pending = {
 type Subscription = {
   id?: string
   view: MatchView
-  onSnapshot: (value: MatchSnapshot, subscriptionId: string) => void
+  onSnapshot: (value: MatchSnapshot) => void
   onError: (error: MatchError) => void
 }
 
@@ -223,23 +190,17 @@ export class MatchSocket {
   private retryDelay = 500
   private readonly onConnection: (state: Connection) => void
   private readonly onExpired: () => void
-  private readonly readOnly: boolean
 
   constructor(
     onConnection: (state: Connection) => void,
     onExpired: () => void,
-    readOnly = false,
   ) {
     this.onConnection = onConnection
     this.onExpired = onExpired
-    this.readOnly = readOnly
   }
 
   open() {
-    const url = new URL(
-      this.readOnly ? '/api/ws/presentation' : '/api/ws',
-      window.location.href,
-    )
+    const url = new URL('/api/ws', window.location.href)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(url)
     this.socket = socket
@@ -281,8 +242,7 @@ export class MatchSocket {
     if (message.type === 'snapshot' || message.type === 'subscription_end') {
       const subscription = this.subscription
       if (subscription?.id !== message.subscription_id) return
-      if (message.type === 'snapshot')
-        subscription.onSnapshot(message.payload, message.subscription_id)
+      if (message.type === 'snapshot') subscription.onSnapshot(message.payload)
       else subscription.onError(new MatchError(message.message, message.code))
       return
     }
@@ -336,14 +296,6 @@ export class MatchSocket {
     payload: object,
     key = requestId(),
   ): Promise<{ id: number }> {
-    if (this.readOnly && type !== 'subscribe' && type !== 'unsubscribe') {
-      return Promise.reject(
-        new MatchError(
-          'Трансляция доступна только для просмотра.',
-          'forbidden',
-        ),
-      )
-    }
     const socket = this.socket
     if (!socket || socket.readyState !== WebSocket.OPEN)
       return Promise.reject(connectionError())

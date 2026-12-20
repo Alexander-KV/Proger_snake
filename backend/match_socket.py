@@ -1,7 +1,7 @@
 import asyncio
 import json
 from dataclasses import dataclass, field
-from time import monotonic, time
+from time import time
 from typing import Literal
 
 from anyio import CancelScope, create_task_group
@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
+from backend import game
 from backend.auth import find_session, session_key
 from backend.matches import (
     MatchError,
@@ -24,22 +25,29 @@ from backend.matches import (
     snapshot,
 )
 from backend.training.executor import ExecutorUnavailable
-from backend.training.runs import make_turn
+from backend.training.runs import OnlineDecisions
 
 
 class Message(BaseModel):
     type: Literal[
         "subscribe",
         "unsubscribe",
+        "ping",
         "create_match",
+        "next_round",
+        "finish_match",
+        "update_round_settings",
         "join_match",
         "leave_match",
         "close_match",
         "start_preparation",
-        "cancel_preparation",
+        "start_match_early",
+        "pause_preparation",
+        "resume_preparation",
         "submit_version",
         "rename_version",
         "select_version",
+        "select_skin",
         "cancel_countdown",
     ]
     request_id: str = Field(pattern=r"^[a-fA-F0-9]{32}$")
@@ -51,7 +59,6 @@ class Peer:
     team_id: int
     key: str
     expires: float
-    read_only: bool = False
     view: Subscription | None = None
     subscription_id: str | None = None
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=32))
@@ -80,9 +87,6 @@ class MatchSocket:
         self.executor = executor
         self.router = APIRouter()
         self.router.add_api_websocket_route("/api/ws", self.connect)
-        self.router.add_api_websocket_route(
-            "/api/ws/presentation", self.connect_presentation
-        )
         self.peers: set[Peer] = set()
         self.lock = asyncio.Lock()
         self.rounds: dict[int, asyncio.Task] = {}
@@ -113,37 +117,35 @@ class MatchSocket:
                 self.run_round(match_id, next_at)
             )
 
-    def in_db(self, operation, *args, **kwargs):
+    def in_db(self, operation, *args):
         with Session(self.engine) as db:
-            return operation(db, *args, **kwargs)
+            return operation(db, *args)
 
     async def run_round(self, match_id: int, next_at: float):
-        previous_completed_at = None
+        decisions = OnlineDecisions(self.executor)
         try:
             while next_at is not None:
                 await asyncio.sleep(max(0, next_at - time()))
+                now = time()
                 try:
-                    started_at = monotonic()
                     job = await run_in_threadpool(
-                        self.in_db,
-                        load_online_turn,
-                        match_id,
-                        include_round_number=True,
+                        self.in_db, load_online_turn, match_id
                     )
-                    turn = None
-                    durations: dict[str, float] = {}
                     if job is not None:
-                        state, sources, memories, round_number = job
-                        turn = await make_turn(
-                            self.executor,
-                            state,
-                            sources,
-                            memories,
-                            online=True,
-                            durations=durations,
+                        state, sources, memories = job
+                        interval = (
+                            state.rules.duration(state.tick) / 1000
+                            if state.rules
+                            else game.TICK_SECONDS
                         )
+                        deadline = (
+                            next_at if now - next_at < interval else now
+                        ) + interval
+                        decisions.start(state, sources, memories)
+                        await asyncio.sleep(max(0, deadline - time()))
+                        turn, consumed = decisions.resolve(state, memories)
                     async with self.lock:
-                        if turn is None:
+                        if job is None:
                             outcome = await run_in_threadpool(
                                 self.in_db, advance_round, match_id
                             )
@@ -153,19 +155,15 @@ class MatchSocket:
                                 save_online_turn,
                                 match_id,
                                 state.tick,
-                                turn,
-                                started_at=started_at,
-                                previous_completed_at=previous_completed_at,
-                                durations=durations,
-                                round_number=round_number,
+                                (*turn, decisions.samples),
+                                deadline,
                             )
                         next_at, changed, status_changed = outcome
                         if changed:
-                            previous_completed_at = (
-                                monotonic()
-                                if turn is not None and not status_changed
-                                else None
-                            )
+                            if job is not None:
+                                await decisions.commit(turn[0], consumed)
+                                if status_changed:
+                                    await decisions.close()
                             self.runner_waiting.discard(match_id)
                             await self.publish(match_id, include_list=status_changed)
                 except ExecutorUnavailable:
@@ -177,6 +175,7 @@ class MatchSocket:
                 except OperationalError:
                     next_at = time() + 1
         finally:
+            await decisions.close()
             if self.rounds.get(match_id) is asyncio.current_task():
                 del self.rounds[match_id]
                 self.runner_waiting.discard(match_id)
@@ -196,10 +195,7 @@ class MatchSocket:
                 if peer.key == key:
                     peer.close(1008)
 
-    async def connect_presentation(self, socket: WebSocket):
-        await self.connect(socket, read_only=True)
-
-    async def connect(self, socket: WebSocket, *, read_only: bool = False):
+    async def connect(self, socket: WebSocket):
         scheme = "https" if socket.url.scheme == "wss" else "http"
         origin = f"{scheme}://{socket.headers.get('host')}"
         token = socket.cookies.get("session")
@@ -218,7 +214,6 @@ class MatchSocket:
                 # Клиенту нужен код закрытия, чтобы открыть форму входа.
                 await socket.close(code=1008)
                 return
-            peer.read_only = read_only
             self.peers.add(peer)
 
         try:
@@ -276,6 +271,12 @@ class MatchSocket:
                 )
                 continue
 
+            if message.type == "ping":
+                peer.send(
+                    {"type": "result", "request_id": message.request_id, "payload": {}}
+                )
+                continue
+
             async with self.lock:
                 if not peer.closing:
                     with CancelScope(shield=True):
@@ -293,15 +294,9 @@ class MatchSocket:
                 return None
             if message.type == "subscribe":
                 view = Subscription.model_validate(message.payload)
-                if peer.read_only != (view.view == "presentation"):
-                    raise MatchError("forbidden", "Подписка недоступна на этом экране.")
                 return self.view(db, peer.team_id, view), view, None
             if message.type == "unsubscribe":
                 return {}, None, None
-            if peer.read_only:
-                raise MatchError(
-                    "forbidden", "Трансляция доступна только для просмотра."
-                )
             return mutate(
                 db, peer.team_id, message.type, message.payload, message.request_id
             )
@@ -365,13 +360,19 @@ class MatchSocket:
         if detail:
             if message.type in (
                 "start_preparation",
-                "cancel_preparation",
+                "next_round",
+                "start_match_early",
+                "pause_preparation",
+                "resume_preparation",
                 "cancel_countdown",
+                "finish_match",
                 "close_match",
             ):
                 self.schedule(value, next_at)
-            if message.type in ("submit_version", "select_version", "rename_version"):
+            if message.type == "rename_version":
                 await self.publish(value, include_list=False, team_id=peer.team_id)
+            elif message.type in ("submit_version", "select_version", "select_skin"):
+                await self.publish(value, include_list=False)
             else:
                 await self.publish(value)
 

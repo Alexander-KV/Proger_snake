@@ -7,8 +7,8 @@ import sys
 from time import monotonic
 
 from backend.training.bots import NAMES
+from backend.training.neural_policy import WIRE_SIZE
 from backend.training.protocol import (
-    DECISION_BUDGET_MS,
     REQUEST_LIMIT,
     RESPONSE_LIMIT,
     SOURCE_LIMIT,
@@ -17,8 +17,9 @@ from backend.training.protocol import (
     validate_result,
 )
 
-TIMEOUT = DECISION_BUDGET_MS / 1000
+TIMEOUT = 0.100
 UNAVAILABLE = error("unavailable", "Исполнитель Python занят или недоступен.")
+ONLINE_BUSY = error("busy", "Очередь исполнителя Python заполнена.")
 WORKER = "import sys; sys.path.insert(0, '/app'); from backend.training.worker import main; main()"
 
 
@@ -32,6 +33,7 @@ WORKER_ERRORS = frozenset(
         "result",
         "direction",
         "memory",
+        "model",
     }
 )
 
@@ -71,40 +73,39 @@ async def execute(job: dict):
         limit=RESPONSE_LIMIT,
         env={"PYTHONUTF8": "1"},
     )
-    duration_ms = None
     try:
         async with asyncio.timeout(1):
             process.stdin.write(data + b"\n")
             await process.stdin.drain()
             process.stdin.close()
-            if await process.stdout.readline() != b"ready\n":
+            if await process.stdout.readline() not in (b"ready\n", b"ready\r\n"):
                 return UNAVAILABLE
         started_at = monotonic()
         try:
-            async with asyncio.timeout(TIMEOUT):
+            timeout = None if job.get("online") is True else TIMEOUT
+            async with asyncio.timeout(timeout):
                 response = await process.stdout.readline()
+                elapsed_ms = round((monotonic() - started_at) * 1000, 3)
                 status = await process.wait()
-        finally:
-            duration_ms = (monotonic() - started_at) * 1000
-        if status == -signal.SIGSYS:
-            result = error(
+        except TimeoutError:
+            return error("timeout", "Алгоритм не уложился в 100 мс.")
+        if status and -status == getattr(signal, "SIGSYS", None):
+            return error(
                 "restricted", "Алгоритм запросил недоступную системную операцию."
             )
-        elif status != 0 or not response:
-            result = error("runtime", "Выполнение алгоритма прервано.")
-        else:
-            result = parse_worker_response(
-                response, job["state"]["self"]["allowed_directions"]
-            )
+        if status != 0 or not response:
+            return error("runtime", "Выполнение алгоритма прервано.")
+        result = parse_worker_response(
+            response, job["state"]["self"]["allowed_directions"]
+        )
+        if job.get("measure") is True:
+            result = {**result, "elapsed_ms": elapsed_ms}
+        return result
     except (ValueError, RecursionError, BrokenPipeError):
-        result = error(
+        return error(
             "resource", "Алгоритм вернул слишком большой или некорректный результат."
         )
-    except TimeoutError:
-        if duration_ms is None:
-            return UNAVAILABLE
-        result = error("timeout", f"Алгоритм не уложился в {DECISION_BUDGET_MS} мс.")
-    except OSError:
+    except (TimeoutError, OSError):
         return UNAVAILABLE
     finally:
         if process.returncode is None:
@@ -112,12 +113,10 @@ async def execute(job: dict):
                 process.kill()
             except ProcessLookupError:
                 pass
-        # Ограничиваем чтение после остановки, даже при переполненном stdout.
-        await process.stdout.read()
+        # Освобождаем буфер после остановки, не накапливая весь вывод.
+        while await process.stdout.read(RESPONSE_LIMIT):
+            pass
         await process.wait()
-    if job.get("measure_duration") is True and duration_ms is not None:
-        result["duration_ms"] = duration_ms
-    return result
 
 
 class Runner:
@@ -129,22 +128,40 @@ class Runner:
         self.pending_training = 0
 
     async def decide(self, job: dict, online: bool):
-        if self.pending >= 32 or (not online and self.pending_training >= 8):
-            return UNAVAILABLE
+        priority = online and job.get("training") is not True
+        if self.pending >= 32 or (not priority and self.pending_training >= 8):
+            return ONLINE_BUSY if online else UNAVAILABLE
         self.pending += 1
-        self.pending_training += not online
+        self.pending_training += not priority
         try:
-            async with asyncio.timeout(2):
-                if online:
-                    async with self.total:
-                        return await execute(job)
+            if priority:
+                async with self.total:
+                    return await execute(job)
+            if online:
                 async with self.training, self.total:
                     return await execute(job)
+            async with asyncio.timeout(2), self.training, self.total:
+                return await execute(job)
         except (TimeoutError, OSError):
             return UNAVAILABLE
         finally:
             self.pending -= 1
-            self.pending_training -= not online
+            self.pending_training -= not priority
+
+    async def online_decision(self, job, reader, writer):
+        writer.write(b'{"accepted":true}\n')
+        await writer.drain()
+        decision = asyncio.create_task(self.decide(job, online=True))
+        disconnect = asyncio.create_task(reader.read(1))
+        try:
+            done, _ = await asyncio.wait(
+                (decision, disconnect), return_when=asyncio.FIRST_COMPLETED
+            )
+            return decision.result() if decision in done else None
+        finally:
+            decision.cancel()
+            disconnect.cancel()
+            await asyncio.gather(decision, disconnect, return_exceptions=True)
 
     async def handle(self, reader, writer):
         try:
@@ -156,14 +173,28 @@ class Runner:
             ):
                 return
             source = data.get("source")
+            neural_weights = data.get("neural_weights")
             if data.get("ping") is True:
                 reply = {"ready": True}
+            elif "neural_weights" in data and (
+                "source" in data
+                or "bot" in data
+                or type(neural_weights) is not str
+                or len(neural_weights) != WIRE_SIZE
+            ):
+                reply = error("model", "Параметры модели не соответствуют контракту.")
             elif (
-                data.get("bot") in NAMES
+                neural_weights is not None
+                or data.get("bot") in NAMES
                 or type(source) is str
                 and len(source.encode()) <= SOURCE_LIMIT
             ):
-                reply = await self.decide(data, data.get("online") is True)
+                if data.get("online") is True:
+                    reply = await self.online_decision(data, reader, writer)
+                    if reply is None:
+                        return
+                else:
+                    reply = await self.decide(data, online=False)
             else:
                 reply = error("source", "Исходный код должен занимать до 8000 байт.")
             writer.write(encode(reply) + b"\n")

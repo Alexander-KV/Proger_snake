@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import AlgorithmWorkspace from './AlgorithmWorkspace'
+import MatchPageHeader, { MatchBackButton } from '../matches/MatchPageHeader'
 import './training.css'
-
 export default function SoloTraining({
   username,
   onMenu,
@@ -9,22 +9,15 @@ export default function SoloTraining({
   username: string
   onMenu: () => void
 }) {
-  const heading = useRef<HTMLHeadingElement>(null)
+  const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    heading.current?.focus()
+    title.current?.focus()
   }, [])
-
   return (
-    <main className="match-screen" id="main">
-      <button className="match-link match-back" onClick={onMenu}>
-        ← Главное меню
-      </button>
-      <header className="match-header">
-        <h1 ref={heading} tabIndex={-1}>
-          Тренировка
-        </h1>
-      </header>
-      <AlgorithmWorkspace draftKey={`snake-arena-training-draft-${username}`} />
+    <main id="main" className="match-screen">
+      <MatchBackButton onBack={onMenu} />
+      <MatchPageHeader headingRef={title} title="Тренировка" />
+      <AlgorithmWorkspace username={username} />
     </main>
   )
 }

@@ -5,106 +5,84 @@ from time import monotonic
 
 from backend.training.bots import BotKind
 from backend.training.engine import advance
-from backend.training.executor import AlgorithmError, Executor
-from backend.training.protocol import DECISION_BUDGET_MS
+from backend.training.executor import AlgorithmError, Executor, ExecutorUnavailable
+from backend.training.geometry import Direction
+from backend.training.neural_policy import NeuralController
 from backend.training.state import ArenaState, arena_view, build_observation
 
-SLOW_DECISION_MS = 80
 
+class OnlineDecisions:
+    def __init__(self, executor: Executor):
+        self.executor = executor
+        self.pending: dict[int, asyncio.Task] = {}
+        self.samples: dict[str, dict] = {}
 
-def update_decision_stats(
-    previous: dict,
-    decisions: Iterable[str],
-    errors: dict,
-    durations: dict[str, float],
-    tick: int,
-) -> dict:
-    stats = previous.copy()
-    for team in decisions:
-        prior = stats.get(team, {})
-        error = errors.get(team)
-        timeout = error is not None and error["code"] == "timeout"
-        duration = durations.get(team)
-        slow = timeout or (duration is not None and duration >= SLOW_DECISION_MS)
-        sampled = prior.get("sampled", 0)
-        avg_ms = prior.get("avg_ms")
-        max_ms = prior.get("max_ms")
-        if duration is not None:
-            sampled += 1
-            avg_ms = (
-                duration if avg_ms is None else avg_ms + (duration - avg_ms) / sampled
-            )
-            max_ms = duration if max_ms is None else max(max_ms, duration)
-        stats[team] = {
-            "decisions": prior.get("decisions", 0) + 1,
-            "missed": prior.get("missed", 0) + (error is not None),
-            "timeouts": prior.get("timeouts", 0) + timeout,
-            "errors": prior.get("errors", 0) + (error is not None and not timeout),
-            "slow": prior.get("slow", 0) + slow,
-            "sampled": sampled,
-            "last_ms": duration,
-            "avg_ms": avg_ms,
-            "max_ms": max_ms,
-            "last_slow_tick": tick if slow else prior.get("last_slow_tick"),
-            "budget_ms": DECISION_BUDGET_MS,
-        }
-    return stats
-
-
-async def make_turn(
-    executor: Executor,
-    state: ArenaState,
-    sources: dict[int, str],
-    memories: dict,
-    bots: dict[int, BotKind] | None = None,
-    *,
-    online=False,
-    durations: dict[str, float] | None = None,
-):
-    decide_timed = (
-        getattr(executor, "decide_timed", None) if durations is not None else None
-    )
-
-    async def decide(snake):
-        obs = build_observation(state, snake.id)
-        memory = memories.get(str(snake.id))
-        try:
-            if bots and snake.id in bots:
-                direction = await executor.bot(bots[snake.id], obs, state.seed)
-                return snake.id, direction, None, None, None
-            if decide_timed is not None:
-                direction, memory, duration = await decide_timed(
-                    sources[snake.id], obs, memory, online=online
+    def start(
+        self,
+        state: ArenaState,
+        sources: dict[int, str | NeuralController],
+        memories: dict,
+        bots=None,
+    ):
+        for snake in state.snakes:
+            if snake.alive and snake.id not in self.pending:
+                self.pending[snake.id] = asyncio.create_task(
+                    self.decide(state, snake.id, sources, memories, bots)
                 )
-                return snake.id, direction, memory, None, duration
-            direction, memory = await executor.decide(
-                sources[snake.id], obs, memory, online=online
-            )
-            return snake.id, direction, memory, None, None
-        except AlgorithmError as exc:
-            return snake.id, snake.direction, memory, exc.detail(), exc.duration_ms
 
-    decisions = await asyncio.gather(
-        *(decide(snake) for snake in state.snakes if snake.alive),
-        return_exceptions=True,
-    )
-    directions, next_memories, errors = {}, {}, {}
-    samples = {}
-    for decision in decisions:
-        if isinstance(decision, BaseException):
-            raise decision
-        id, direction, memory, error, duration = decision
-        team = str(id)
-        directions[id] = direction
-        next_memories[team] = memory
-        if error is not None:
-            errors[team] = {**error, "tick": state.tick}
-        if duration is not None:
-            samples[team] = duration
-    next_state = advance(state, directions)
-    if durations is not None:
-        durations.update(samples)
-    return next_state, next_memories, errors
+    async def decide(self, state, id, sources, memories, bots):
+        observation = build_observation(state, id)
+        if bots is not None and id in bots:
+            return await self.executor.bot(bots[id], observation, state.seed), None
+        options = {"online": True}
+        if bots is not None:
+            options["training"] = True
+        decide = getattr(self.executor, "decide_measured", self.executor.decide)
+        return await decide(sources[id], observation, memories.get(str(id)), **options)
+
+    def resolve(self, state: ArenaState, memories: dict):
+        directions: dict[int, Direction] = {}
+        next_memories = memories.copy()
+        errors: dict = {}
+        consumed = set()
+        samples = {}
+        for id, task in self.pending.items():
+            if not task.done():
+                samples[str(id)] = {"tick": state.tick + 1, "pending": True}
+                continue
+            try:
+                direction, memory, *timing = task.result()
+                if timing and timing[0] is not None:
+                    samples[str(id)] = {"tick": state.tick + 1, "elapsed_ms": timing[0]}
+                directions[id] = direction
+                next_memories[str(id)] = memory
+            except ExecutorUnavailable:
+                del self.pending[id]
+                raise
+            except AlgorithmError as exc:
+                errors[str(id)] = {**exc.detail(), "tick": state.tick}
+                samples[str(id)] = {
+                    "tick": state.tick + 1,
+                    "error": exc.code,
+                    "elapsed_ms": exc.elapsed_ms,
+                }
+            consumed.add(id)
+        self.samples = samples
+        return (advance(state, directions), next_memories, errors), consumed
+
+    async def commit(self, state: ArenaState, consumed: set[int]):
+        for id in consumed:
+            del self.pending[id]
+        await self.cancel(snake.id for snake in state.snakes if not snake.alive)
+
+    async def cancel(self, ids: Iterable[int]):
+        tasks = [self.pending.pop(id) for id in ids if id in self.pending]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def close(self):
+        await self.cancel(tuple(self.pending))
 
 
 @dataclass
@@ -112,7 +90,7 @@ class Run:
     id: str
     owner: int
     state: ArenaState
-    source: str
+    source: str | NeuralController
     bots: dict[int, BotKind]
     memories: dict = field(default_factory=dict)
     touched_at: float = field(default_factory=monotonic)
@@ -120,12 +98,63 @@ class Run:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def view(self):
-        return {"id": self.id, "arena": arena_view(self.state), "error": self.error}
+        return {
+            "id": self.id,
+            "arena": arena_view(self.state),
+            "error": self.error,
+            "sample": self.sample,
+        }
 
-    async def step(self, executor):
-        self.state, self.memories, errors = await make_turn(
-            executor, self.state, {1: self.source}, self.memories, self.bots
-        )
+    sample: dict | None = None
+
+    decisions: OnlineDecisions | None = None
+    closed: bool = False
+    started_at: float = 0
+
+    def begin(self, executor):
+        if self.decisions is None:
+            self.decisions = OnlineDecisions(executor)
+        self.started_at = monotonic()
+        self.decisions.start(self.state, {1: self.source}, self.memories, self.bots)
+
+    async def close(self):
+        self.closed = True
+        if self.decisions:
+            await self.decisions.close()
+
+    async def step(
+        self, executor, duration_ms: int | None, halted: asyncio.Event | None = None
+    ):
+        if self.decisions is None:
+            self.begin(executor)
+        decisions = self.decisions
+        assert decisions is not None
+        if duration_ms is None:
+            if decisions.pending:
+                await asyncio.wait(tuple(decisions.pending.values()))
+        else:
+            remaining = max(0, self.started_at + duration_ms / 1000 - monotonic())
+            if halted is None:
+                await asyncio.sleep(remaining)
+            elif remaining:
+                try:
+                    await asyncio.wait_for(halted.wait(), remaining)
+                except TimeoutError:
+                    pass
+        if self.closed or (halted is not None and halted.is_set()):
+            return None
+        try:
+            turn, consumed = decisions.resolve(self.state, self.memories)
+        except ExecutorUnavailable:
+            self.begin(executor)
+            raise
+        self.state, self.memories, errors = turn
+        self.sample = decisions.samples.get("1")
+        await decisions.commit(self.state, consumed)
         if "1" in errors:
             self.error = errors["1"]
-        return self.view()
+        if self.closed or self.state.finished:
+            await decisions.close()
+        else:
+            self.begin(executor)
+        return None if self.closed else self.view()

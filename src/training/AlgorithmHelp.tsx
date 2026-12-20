@@ -1,9 +1,6 @@
-import { matchModes } from '../matches/settings'
-
 export default function AlgorithmHelp() {
   return (
-    <details className="algorithm-help">
-      <summary>Справка по Python и правилам</summary>
+    <div className="algorithm-documentation">
       <p>
         <code>decide(state, memory)</code> получает снимок перед ходом. Верните
         словарь с <code>direction</code> из{' '}
@@ -12,7 +9,7 @@ export default function AlgorithmHelp() {
         тактами как JSON до 16 КиБ.
       </p>
       <dl>
-        <dt>Поле и время</dt>
+        <dt>Карта и время</dt>
         <dd>
           <code>width</code>, <code>height</code>, <code>tick</code>,{' '}
           <code>ticks_remaining</code>. Координаты <code>[x, y]</code>{' '}
@@ -52,13 +49,15 @@ export default function AlgorithmHelp() {
       </p>
       <p>
         Шаг в воду занимает два такта. Поворот возможен только из целой клетки.
-        Обычная и золотая еда дают 10 и 30 очков и добавляют сегмент. Яд
-        отнимает сегмент. При длине 2 яд смертелен. Щит на 10 тактов убирает
-        замедление водой и поглощает один яд.
+        Обычная и золотая еда дают 10 и 30 очков соответственно. Любая еда
+        удлиняет змейку на одну клетку. Яд укорачивает её на одну клетку. Для
+        змейки длиной в две клетки яд смертелен без щита. Щит на 10 тактов
+        убирает замедление водой и поглощает один яд.
       </p>
       <p>
-        Тестовый матч проходит в режиме Survival.{' '}
-        {matchModes.survival.description}
+        Матч выигрывает единственная выжившая змейка. По лимиту тактов
+        сравниваются очки выживших, при равенстве объявляется ничья. Если
+        погибли все, победителя нет.
       </p>
       <p>
         На решение отводится 100 мс. Доступны <code>collections</code>,{' '}
@@ -67,6 +66,6 @@ export default function AlgorithmHelp() {
         ошибке змейка продолжает движение в текущем направлении с прежней
         памятью.
       </p>
-    </details>
+    </div>
   )
 }

@@ -1,39 +1,23 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import {
-  boardDimensions,
-  defaultTickLimit,
-  mapObjects,
-  maxObjectCount,
-  tickLimits,
-  type MapObject,
-} from '../arena/mapSettings'
-import MapEditor from '../training/MapEditor'
+import RuleFields from './RuleFields'
+import { ruleSummary, defaultRules } from './rules'
+import NumberField from '../components/NumberField'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { MapLibrary } from '../maps/MapLibrary'
+import MapEditor, { SelectedMap } from '../maps/MapEditor'
 import type { PreparedMap } from '../training/api'
-import useMapEditor from '../training/useMapEditor'
+import { MatchError, MatchSocket, requestId } from './socket'
 import {
-  accelerationPeriod,
-  championshipRounds,
-  championshipScoring,
-  defaultMatchBoard,
-  defaultMatchRules,
-  matchModes,
-  maxFoodRefillTicks,
-  preparationMinutes,
-  speedProfiles,
-  tickIntervals,
-  type MatchBoardConfig,
-  type MatchRules,
-} from './settings'
-import {
-  MatchError,
-  MatchSocket,
-  requestId,
-  type CreateMatchInput,
-} from './socket'
+  controllerLabels,
+  defaultControllerTypes,
+  type ControllerType,
+} from './controllerTypes'
 
-function validNumber(value: number, min: number, max: number) {
-  return Number.isInteger(value) && value >= min && value <= max
-}
+const steps = [
+  'Настройки матча',
+  'Настройка карты',
+  'Раунды',
+  'Проверка настроек',
+] as const
 
 export default function CreateMatch({
   socket,
@@ -46,159 +30,97 @@ export default function CreateMatch({
   onCreated: (id: number) => void
   onCancel: () => void
 }) {
+  const [step, setStep] = useState(0)
+  const [rules, setRules] = useState(defaultRules)
   const [capacity, setCapacity] = useState(2)
-  const [board, setBoard] = useState(defaultMatchBoard)
-  const [rules, setRules] = useState(defaultMatchRules)
-  const [disabledObjects, setDisabledObjects] = useState<
-    Partial<Record<MapObject, boolean>>
-  >({})
-  const [customMap, setCustomMap] = useState(false)
-  const editor = useMapEditor()
+  const [allowedControllers, setAllowedControllers] = useState<
+    ControllerType[]
+  >(defaultControllerTypes)
+  const [rounds, setRounds] = useState([
+    {
+      id: 1,
+      preparation: 10 as number | '',
+      pause: null as number | '' | null,
+    },
+  ])
+  const nextRoundId = useRef(2)
+  const roundPlan = useRef<HTMLDivElement>(null)
+  const showAddedRound = useRef(false)
+  const [tickLimit, setTickLimit] = useState<number | ''>(300)
+  const [boardSize, setBoardSize] = useState(24)
+  const [custom, setCustom] = useState<PreparedMap>()
+  const [mapPanel, setMapPanel] = useState<'library' | 'new' | 'edit'>()
   const [error, setError] = useState<MatchError>()
   const [busy, setBusy] = useState(false)
-  const key = useRef<{ payload: string; id: string }>(undefined)
+  const key = useRef<string | undefined>(undefined)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusStep = useRef(false)
 
-  const config = { ...board }
-  for (const object of mapObjects) {
-    if (disabledObjects[object.key]) {
-      config[object.key] = 0
-      if ('refill' in object) config[object.refill] = 0
+  useLayoutEffect(() => {
+    if (focusStep.current) {
+      focusStep.current = false
+      heading.current?.focus()
     }
-  }
-  const dimensionsValid = [board.width, board.height].every((value) =>
-    validNumber(value, boardDimensions.min, boardDimensions.max),
-  )
-  const countsValid = mapObjects.every(
-    ({ key }) =>
-      disabledObjects[key] || validNumber(config[key], 1, maxObjectCount),
-  )
-  const refillValid = [
-    config.normal_refill_ticks,
-    config.gold_refill_ticks,
-  ].every((value) => validNumber(value, 0, maxFoodRefillTicks))
-  const total = mapObjects.reduce((sum, { key }) => sum + config[key], 0)
-  const available = board.width * board.height - 3 * capacity
-  const fits = total <= available
-  const configValid = dimensionsValid && countsValid && refillValid
-  const selectedMap = customMap ? editor.map : undefined
-  const changed =
-    !!selectedMap &&
-    (capacity > selectedMap.arena.snakes.length ||
-      (Object.keys(config) as (keyof MatchBoardConfig)[]).some((key) => {
-        if (
-          (key === 'normal_refill_ticks' && config.normal === 0) ||
-          (key === 'gold_refill_ticks' && config.gold === 0)
-        )
-          return false
-        return config[key] !== selectedMap.draft.config[key]
-      }))
-  const tickLimitValid = validNumber(
-    rules.tick_limit,
-    tickLimits.min,
-    tickLimits.max,
-  )
-  const accelerating = rules.speed_profile === 'accelerating'
-  const speedValid =
-    !accelerating ||
-    (rules.min_tick_interval_ms <= rules.tick_interval_ms &&
-      validNumber(
-        rules.acceleration_period_ticks,
-        accelerationPeriod.min,
-        accelerationPeriod.max,
-      ))
-  const championship = rules.round_count > 1
-  const roundCountValid = validNumber(
-    rules.round_count,
-    championshipRounds.min,
-    championshipRounds.max,
-  )
-  const preparationValid =
-    !championship ||
-    validNumber(
-      rules.inter_round_minutes,
-      preparationMinutes.min,
-      preparationMinutes.max,
-    )
-  const valid =
-    tickLimitValid &&
-    speedValid &&
-    roundCountValid &&
-    preparationValid &&
-    configValid &&
-    (selectedMap ? !changed : fits)
-  const preparingMap = customMap && editor.busy
+  }, [step])
 
-  function loadSettings(saved: PreparedMap) {
-    const next = { ...defaultMatchBoard }
-    for (const key of Object.keys(next) as (keyof MatchBoardConfig)[]) {
-      next[key] = saved.draft.config[key]
+  useLayoutEffect(() => {
+    if (showAddedRound.current && roundPlan.current) {
+      showAddedRound.current = false
+      roundPlan.current.scrollLeft = roundPlan.current.scrollWidth
     }
-    setBoard(next)
-    setCapacity(saved.arena.snakes.length)
-    setDisabledObjects(
-      Object.fromEntries(mapObjects.map(({ key }) => [key, next[key] === 0])),
-    )
-    setError(undefined)
+  }, [rounds.length])
+
+  const editing = mapPanel === 'new' || mapPanel === 'edit'
+  const compatible = !custom || custom.arena.snakes.length >= capacity
+
+  function selectMap(value: PreparedMap | undefined) {
+    setCustom(value)
+    setMapPanel(undefined)
+    optionsChanged()
   }
 
-  function numberInput(
-    key: keyof MatchBoardConfig,
-    min: number,
-    max: number,
-    disabled = false,
-  ) {
-    const value = board[key]
-    return {
-      type: 'number',
-      min,
-      max,
-      step: 1,
-      required: !disabled,
-      disabled,
-      value: disabled ? 0 : Number.isNaN(value) ? '' : value,
-      'aria-invalid': !disabled && !validNumber(value, min, max),
-      onChange: (event: ChangeEvent<HTMLInputElement>) => {
-        const next = event.target.valueAsNumber
-        setBoard((previous) => ({ ...previous, [key]: next }))
-      },
-    }
+  function navigate(next: number) {
+    focusStep.current = true
+    setStep(next)
   }
 
   function optionsChanged() {
+    key.current = undefined
     setError(undefined)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || preparingMap || !online || !valid) return
+    if (
+      busy ||
+      !allowedControllers.length ||
+      (step === 1 && (mapPanel || !compatible))
+    )
+      return
+    if (step < steps.length - 1) {
+      navigate(step + 1)
+      return
+    }
+    if (!online || tickLimit === '') return
     setBusy(true)
     setError(undefined)
     try {
-      const input: CreateMatchInput = {
-        capacity,
-        organizer_role: 'organizer_observer',
-        rules: {
-          ...rules,
-          min_tick_interval_ms: accelerating
-            ? rules.min_tick_interval_ms
-            : defaultMatchRules.min_tick_interval_ms,
-          acceleration_period_ticks: accelerating
-            ? rules.acceleration_period_ticks
-            : defaultMatchRules.acceleration_period_ticks,
-          inter_round_minutes: championship
-            ? rules.inter_round_minutes
-            : defaultMatchRules.inter_round_minutes,
+      key.current ??= requestId()
+      const result = await socket.send(
+        'create_match',
+        {
+          capacity,
+          allowed_controller_types: allowedControllers,
+          rules,
+          ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
+          round_schedule: rounds.map(({ preparation, pause }) => ({
+            preparation_minutes: preparation,
+            break_before_minutes: pause,
+          })),
+          tick_limit: tickLimit,
         },
-        ...(selectedMap
-          ? selectedMap.id === null
-            ? { map_draft: selectedMap.draft }
-            : { map_id: selectedMap.id }
-          : { board: config }),
-      }
-      const payload = JSON.stringify(input)
-      if (key.current?.payload !== payload)
-        key.current = { payload, id: requestId() }
-      const result = await socket.send('create_match', input, key.current.id)
+        key.current,
+      )
       onCreated(result.id)
     } catch (failure) {
       if (failure instanceof MatchError) setError(failure)
@@ -208,440 +130,363 @@ export default function CreateMatch({
   }
 
   return (
-    <form className="match-form" onSubmit={submit}>
-      <fieldset
-        disabled={busy}
-        className="match-settings"
-        onChange={optionsChanged}
+    <form
+      className={`match-form${(step === 1 && editing) || step === 2 ? ' match-form-wide' : ''}`}
+      onSubmit={submit}
+    >
+      <ol className="match-create-steps" aria-label="Этапы создания матча">
+        {steps.map((title, index) => (
+          <li key={title} aria-current={index === step ? 'step' : undefined}>
+            {title}
+          </li>
+        ))}
+      </ol>
+      <section
+        className="match-setup-panel"
+        aria-labelledby="match-create-step"
       >
-        <legend className="sr-only">Настройки матча</legend>
-        <fieldset
-          className="match-settings-group"
-          aria-describedby="match-dimension-limits"
-        >
-          <legend>Поле</legend>
-          <div className="match-dimensions">
-            <label>
-              <span>Ширина</span>
-              <input
-                {...numberInput(
-                  'width',
-                  boardDimensions.min,
-                  boardDimensions.max,
-                )}
-              />
-            </label>
-            <label>
-              <span>Высота</span>
-              <input
-                {...numberInput(
-                  'height',
-                  boardDimensions.min,
-                  boardDimensions.max,
-                )}
-              />
-            </label>
-          </div>
-          <p id="match-dimension-limits" className="match-muted">
-            От 8 до 32 клеток по каждой стороне.
-          </p>
-        </fieldset>
-        <fieldset className="match-settings-group">
-          <legend>Участники</legend>
-          <label>
-            <span>Количество команд</span>
-            <select
-              value={capacity}
-              onChange={(event) => setCapacity(Number(event.target.value))}
+        <h2 id="match-create-step" ref={heading} tabIndex={-1}>
+          {steps[step]}
+        </h2>
+        {step === 0 ? (
+          <>
+            <fieldset
+              disabled={busy}
+              className="match-settings"
+              onChange={optionsChanged}
             >
-              {[2, 3, 4].map((count) => (
-                <option key={count}>{count}</option>
-              ))}
-            </select>
-          </label>
-          <p className="match-muted">Организатор наблюдает за игрой.</p>
-        </fieldset>
-        <fieldset className="match-settings-group match-round-settings">
-          <legend>Правила раунда</legend>
-          <div className="match-rule-fields">
-            <label>
-              <span>Режим</span>
-              <select
-                value={rules.mode}
-                aria-describedby="match-mode-rules"
-                onChange={(event) =>
-                  setRules({
-                    ...rules,
-                    mode: event.target.value as MatchRules['mode'],
-                  })
-                }
-              >
-                {Object.entries(matchModes).map(([value, { label }]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Лимит тактов</span>
-              <input
-                type="number"
-                min={tickLimits.min}
-                max={tickLimits.max}
-                step={1}
-                required
-                value={Number.isNaN(rules.tick_limit) ? '' : rules.tick_limit}
-                aria-invalid={!tickLimitValid}
-                onChange={(event) =>
-                  setRules({ ...rules, tick_limit: event.target.valueAsNumber })
-                }
-              />
-            </label>
-            <label>
-              <span>Профиль скорости</span>
-              <select
-                value={rules.speed_profile}
-                onChange={(event) =>
-                  setRules({
-                    ...rules,
-                    speed_profile: event.target
-                      .value as MatchRules['speed_profile'],
-                  })
-                }
-              >
-                {Object.entries(speedProfiles).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p id="match-mode-rules" className="match-muted" aria-live="polite">
-            {matchModes[rules.mode].description}
-          </p>
-          {!tickLimitValid && (
-            <p className="match-error" role="status">
-              Лимит должен быть целым числом от {tickLimits.min} до{' '}
-              {tickLimits.max}.
-            </p>
-          )}
-          <div className="match-rule-fields match-speed-fields">
-            <label>
-              <span>
-                {accelerating ? 'Начальный интервал' : 'Интервал такта'}
-              </span>
-              <select
-                name="tick_interval_ms"
-                value={rules.tick_interval_ms}
-                onChange={(event) => {
-                  const interval = Number(event.target.value)
-                  setRules({
-                    ...rules,
-                    tick_interval_ms: interval,
-                    min_tick_interval_ms: Math.min(
-                      rules.min_tick_interval_ms,
-                      interval,
-                    ),
-                  })
+              <label>
+                <span>Количество команд</span>
+                <select
+                  value={capacity}
+                  onChange={(event) => setCapacity(Number(event.target.value))}
+                >
+                  {[2, 3, 4].map((count) => (
+                    <option key={count}>{count}</option>
+                  ))}
+                </select>
+              </label>
+              <RuleFields
+                rules={rules}
+                onChange={(next) => {
+                  setRules(next)
+                  optionsChanged()
                 }}
-              >
-                {tickIntervals.map((interval) => (
-                  <option key={interval} value={interval}>
-                    {interval} мс
-                  </option>
+                rounds={rounds.length}
+              />
+              <NumberField
+                label="Лимит тиков"
+                min={1}
+                max={1000}
+                required
+                value={tickLimit}
+                onValueChange={(value) => {
+                  setTickLimit(value)
+                  optionsChanged()
+                }}
+              />
+            </fieldset>
+            <fieldset className="match-controller-options" disabled={busy}>
+              <legend>Доступные способы управления</legend>
+              <p id="match-controller-help" className="match-muted">
+                С одним способом все команды используют его. С двумя команды
+                выбирают сами.
+              </p>
+              <div className="match-actions">
+                {defaultControllerTypes.map((kind) => (
+                  <label key={kind}>
+                    <input
+                      type="checkbox"
+                      checked={allowedControllers.includes(kind)}
+                      aria-describedby="match-controller-help"
+                      onChange={(event) => {
+                        setAllowedControllers(
+                          event.target.checked
+                            ? [...allowedControllers, kind]
+                            : allowedControllers.filter(
+                                (value) => value !== kind,
+                              ),
+                        )
+                        optionsChanged()
+                      }}
+                    />
+                    {controllerLabels[kind]}
+                  </label>
                 ))}
-              </select>
-            </label>
-            {accelerating && (
+              </div>
+              {!allowedControllers.length && (
+                <p className="match-error" role="alert">
+                  Выберите хотя бы один способ управления.
+                </p>
+              )}
+            </fieldset>
+          </>
+        ) : step === 1 ? (
+          <div className="match-map-step">
+            {!editing && (
+              <div
+                className="map-toolbar"
+                role="group"
+                aria-label="Источник карты"
+              >
+                <button
+                  type="button"
+                  className="match-button"
+                  aria-pressed={!custom && !mapPanel}
+                  onClick={() => selectMap(undefined)}
+                >
+                  Стандартная карта
+                </button>
+                <button
+                  type="button"
+                  className="match-button"
+                  aria-pressed={mapPanel === 'library'}
+                  onClick={() => setMapPanel('library')}
+                >
+                  Мои карты
+                </button>
+                <button
+                  type="button"
+                  className="match-button"
+                  onClick={() => setMapPanel('new')}
+                >
+                  Создать карту
+                </button>
+              </div>
+            )}
+            {mapPanel === 'library' ? (
               <>
+                <MapLibrary capacity={capacity} onSelect={selectMap} />
+                <button
+                  type="button"
+                  className="match-button"
+                  onClick={() => setMapPanel(undefined)}
+                >
+                  К настройке карты
+                </button>
+              </>
+            ) : editing ? (
+              <MapEditor
+                mode="match"
+                initial={mapPanel === 'edit' ? custom : undefined}
+                capacity={capacity}
+                onApply={selectMap}
+                onCancel={() => setMapPanel(undefined)}
+              />
+            ) : custom ? (
+              <>
+                <SelectedMap map={custom} />
+                {compatible && (
+                  <button
+                    type="button"
+                    className="match-button"
+                    onClick={() => setMapPanel('edit')}
+                  >
+                    Редактировать карту
+                  </button>
+                )}
+                {!compatible && (
+                  <p className="match-error" role="alert">
+                    На карте не хватает стартовых позиций для выбранного числа
+                    команд.
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="match-settings" onChange={optionsChanged}>
                 <label>
-                  <span>Минимальный интервал</span>
+                  <span>Размер карты</span>
                   <select
-                    name="min_tick_interval_ms"
-                    value={rules.min_tick_interval_ms}
+                    value={boardSize}
                     onChange={(event) =>
-                      setRules({
-                        ...rules,
-                        min_tick_interval_ms: Number(event.target.value),
-                      })
+                      setBoardSize(Number(event.target.value))
                     }
                   >
-                    {tickIntervals
-                      .filter((interval) => interval <= rules.tick_interval_ms)
-                      .map((interval) => (
-                        <option key={interval} value={interval}>
-                          {interval} мс
-                        </option>
-                      ))}
+                    {[16, 24, 32].map((size) => (
+                      <option key={size} value={size}>
+                        {size} × {size}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label>
-                  <span>Период ускорения, тактов</span>
-                  <input
-                    name="acceleration_period_ticks"
-                    type="number"
-                    {...accelerationPeriod}
-                    step={1}
-                    required
-                    aria-invalid={!speedValid}
-                    value={
-                      Number.isNaN(rules.acceleration_period_ticks)
-                        ? ''
-                        : rules.acceleration_period_ticks
-                    }
-                    onChange={(event) =>
-                      setRules({
-                        ...rules,
-                        acceleration_period_ticks: event.target.valueAsNumber,
-                      })
-                    }
-                  />
-                </label>
-              </>
+              </div>
             )}
           </div>
-          {accelerating && (
-            <p className="match-muted">
-              После каждого периода интервал сокращается на одну ступень до
-              выбранного минимума.
-            </p>
-          )}
-          {!speedValid && (
-            <p className="match-error" role="status">
-              Укажите период от {accelerationPeriod.min} до{' '}
-              {accelerationPeriod.max} тактов.
-            </p>
-          )}
-        </fieldset>
-        <fieldset className="match-settings-group match-round-settings">
-          <legend>Раунды</legend>
-          <div className="match-rule-fields">
-            <label>
-              <span>Количество раундов</span>
-              <input
-                name="round_count"
-                type="number"
-                {...championshipRounds}
-                step={1}
-                required
-                aria-describedby="match-round-count-hint"
-                aria-invalid={!roundCountValid}
-                value={Number.isNaN(rules.round_count) ? '' : rules.round_count}
-                onChange={(event) =>
-                  setRules({
-                    ...rules,
-                    round_count: event.target.valueAsNumber,
-                  })
-                }
-              />
-            </label>
-            {championship && (
-              <label>
-                <span>Подготовка между раундами, мин.</span>
-                <input
-                  name="inter_round_minutes"
-                  type="number"
-                  {...preparationMinutes}
-                  step={1}
-                  required
-                  aria-describedby="match-round-preparation-hint"
-                  aria-invalid={!preparationValid}
-                  value={
-                    Number.isNaN(rules.inter_round_minutes)
-                      ? ''
-                      : rules.inter_round_minutes
-                  }
-                  onChange={(event) =>
-                    setRules({
-                      ...rules,
-                      inter_round_minutes: event.target.valueAsNumber,
-                    })
-                  }
-                />
-              </label>
-            )}
-          </div>
-          <p
-            id="match-round-count-hint"
-            className={roundCountValid ? 'match-muted' : 'match-error'}
-          >
-            Выберите от {championshipRounds.min} до {championshipRounds.max}{' '}
-            раундов. При одном раунде проводится обычный матч.
-          </p>
-          {championship && (
-            <>
-              <p
-                id="match-round-preparation-hint"
-                className={preparationValid ? 'match-muted' : 'match-error'}
-              >
-                От {preparationMinutes.min} до {preparationMinutes.max} минут на
-                обновление алгоритма перед следующим раундом.
+        ) : step === 2 ? (
+          <>
+            {rules.championship && (
+              <p>
+                Чемпионат · до 5 раундов. Для автоматической подготовки без
+                перерыва укажите 0 минут.
               </p>
-              <p className="match-muted">{championshipScoring}</p>
-            </>
-          )}
-        </fieldset>
-        <fieldset
-          className="match-settings-group match-object-settings"
-          aria-describedby="match-refill-help"
-        >
-          <legend>Игровые объекты</legend>
-          <table className="match-objects">
-            <thead>
-              <tr>
-                <th scope="col">Объект</th>
-                <th scope="col">Количество на старте</th>
-                <th scope="col">Интервал, тактов</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mapObjects.map((object) => {
-                const disabled = !!disabledObjects[object.key]
-                return (
-                  <tr key={object.key}>
-                    <th scope="row">
-                      <label className="match-object-toggle">
-                        <input
-                          type="checkbox"
-                          checked={!disabled}
-                          onChange={(event) => {
-                            const disabled = !event.target.checked
-                            setDisabledObjects((previous) => ({
-                              ...previous,
-                              [object.key]: disabled,
-                            }))
-                          }}
-                        />
-                        <span
-                          className={`match-object-marker arena-${object.marker}`}
-                          aria-hidden="true"
-                        />
-                        {object.label}
-                      </label>
-                    </th>
-                    <td>
-                      <input
-                        {...numberInput(
-                          object.key,
-                          1,
-                          maxObjectCount,
-                          disabled,
-                        )}
-                        aria-label={`Количество — ${object.label}`}
+            )}
+            <div className="match-round-plan" ref={roundPlan}>
+              {rounds.map((round, index) => (
+                <div className="match-round-plan-entry" key={round.id}>
+                  {round.pause !== null && (
+                    <fieldset className="match-round-card">
+                      <legend>Перерыв</legend>
+                      <NumberField
+                        label="Отдых, мин."
+                        min={0}
+                        max={120}
+                        required
+                        value={round.pause}
+                        onValueChange={(pause) => {
+                          setRounds(
+                            rounds.map((entry) =>
+                              entry.id === round.id
+                                ? { ...entry, pause }
+                                : entry,
+                            ),
+                          )
+                          optionsChanged()
+                        }}
                       />
-                    </td>
-                    <td>
-                      {'refill' in object ? (
-                        <input
-                          {...numberInput(
-                            object.refill,
-                            0,
-                            maxFoodRefillTicks,
-                            disabled,
-                          )}
-                          aria-label={`Интервал пополнения — ${object.label}`}
-                          aria-describedby="match-refill-help"
-                        />
-                      ) : (
-                        <span className="match-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          <p id="match-refill-help" className="match-muted">
-            Еда пополняется до заданного количества каждые N тактов. Интервал 0
-            отключает пополнение.
-          </p>
-          <div className="match-object-budget" role="status">
-            {!countsValid ? (
-              <p className="match-error">
-                Укажите целое количество для всех включённых объектов.
-              </p>
-            ) : !refillValid ? (
-              <p className="match-error">
-                Интервал должен быть целым числом от 0 до 300.
-              </p>
-            ) : (
-              dimensionsValid &&
-              (!selectedMap || changed) && (
-                <p className={fits ? 'match-muted' : 'match-error'}>
-                  {fits
-                    ? `Занято ${total} из ${available} клеток для объектов.`
-                    : `Выбрано ${total} объектов. Поместится ${available}. Уменьшите количество или увеличьте поле.`}
-                </p>
-              )
-            )}
-          </div>
-        </fieldset>
-        <fieldset className="match-settings-group match-object-settings">
-          <legend>Карта</legend>
-          <div className="match-actions">
+                    </fieldset>
+                  )}
+                  <fieldset className="match-round-card">
+                    <legend>Раунд {index + 1}</legend>
+                    <NumberField
+                      label={
+                        index === 0
+                          ? 'Написание алгоритмов, мин.'
+                          : 'Доработка алгоритмов, мин.'
+                      }
+                      min={1}
+                      max={120}
+                      required
+                      value={round.preparation}
+                      onValueChange={(preparation) => {
+                        setRounds(
+                          rounds.map((entry) =>
+                            entry.id === round.id
+                              ? { ...entry, preparation }
+                              : entry,
+                          ),
+                        )
+                        optionsChanged()
+                      }}
+                    />
+                    {rounds.length > 1 && (
+                      <button
+                        type="button"
+                        className="match-button"
+                        onClick={() => {
+                          setRounds(
+                            rounds
+                              .filter((entry) => entry.id !== round.id)
+                              .map((entry, position) =>
+                                position === 0
+                                  ? { ...entry, pause: null }
+                                  : entry,
+                              ),
+                          )
+                          optionsChanged()
+                        }}
+                      >
+                        Удалить раунд
+                      </button>
+                    )}
+                  </fieldset>
+                </div>
+              ))}
+            </div>
             <button
               type="button"
               className="match-button"
-              aria-expanded={customMap}
+              disabled={rounds.length >= (rules.championship ? 5 : 20)}
               onClick={() => {
+                showAddedRound.current = true
+                setRounds([
+                  ...rounds,
+                  { id: nextRoundId.current++, preparation: 10, pause: 5 },
+                ])
                 optionsChanged()
-                setCustomMap((open) => !open)
               }}
             >
-              {customMap
-                ? 'Использовать случайную карту'
-                : 'Редактировать или загрузить карту'}
+              Добавить раунд
             </button>
-          </div>
-          {customMap && (
-            <MapEditor
-              editor={editor}
-              config={{
-                ...config,
-                snake_count: capacity,
-                tick_limit: defaultTickLimit,
-              }}
-              configValid={configValid}
-              changed={changed}
-              disabled={busy}
-              onLoad={loadSettings}
-            />
-          )}
-        </fieldset>
-      </fieldset>
+          </>
+        ) : (
+          <dl className="match-setting-summary">
+            <div>
+              <dt>Количество команд</dt>
+              <dd>{capacity}</dd>
+            </div>
+            <div>
+              <dt>Доступные способы управления</dt>
+              <dd>
+                {allowedControllers
+                  .map((kind) => controllerLabels[kind])
+                  .join(', ')}
+              </dd>
+            </div>
+            <div>
+              <dt>Правила</dt>
+              <dd>{ruleSummary(rules)}</dd>
+            </div>
+            <div>
+              <dt>Количество раундов</dt>
+              <dd>{rounds.length}</dd>
+            </div>
+            <div>
+              <dt>Лимит тиков</dt>
+              <dd>{tickLimit}</dd>
+            </div>
+            {rounds.map((round, index) => (
+              <div key={round.id}>
+                <dt>Раунд {index + 1}</dt>
+                <dd>
+                  {round.pause !== null && `Перерыв — ${round.pause} мин. · `}
+                  Подготовка — {round.preparation} мин.
+                </dd>
+              </div>
+            ))}
+            <div>
+              <dt>Размер карты</dt>
+              <dd>
+                {custom
+                  ? `${custom.name} · ${custom.arena.width} × ${custom.arena.height}`
+                  : `${boardSize} × ${boardSize}`}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </section>
       {error && (
         <p role="alert" className="match-error">
           {error.message}
         </p>
       )}
-      <div className="match-actions">
-        {error?.matchId === undefined ? (
-          <button
-            className="match-button is-primary"
-            disabled={busy || preparingMap || !online || !valid}
-          >
-            {busy ? 'Создаём…' : 'Создать'}
-          </button>
-        ) : (
+      {!(step === 1 && mapPanel) && (
+        <div className="match-actions">
           <button
             type="button"
-            className="match-button is-primary"
-            onClick={() => onCreated(error.matchId!)}
+            className="match-button"
+            onClick={step ? () => navigate(step - 1) : onCancel}
+            disabled={busy}
           >
-            Открыть текущий матч
+            {step ? 'Назад' : 'Отмена'}
           </button>
-        )}
-        <button
-          type="button"
-          className="match-button"
-          onClick={onCancel}
-          disabled={busy}
-        >
-          Отмена
-        </button>
-      </div>
+          <button
+            type="submit"
+            className="match-button is-primary"
+            disabled={
+              busy ||
+              !allowedControllers.length ||
+              (step === 1 && !compatible) ||
+              (step === steps.length - 1 && !online)
+            }
+          >
+            {step < steps.length - 1
+              ? 'Далее'
+              : busy
+                ? 'Создаём…'
+                : 'Создать матч'}
+          </button>
+        </div>
+      )}
     </form>
   )
 }

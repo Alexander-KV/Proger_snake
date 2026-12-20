@@ -1,12 +1,9 @@
-import type { CSSProperties } from 'react'
-import SnakeLayer, { type SnakePlayback } from '../arena/SnakeLayer'
-import type { MatchMode } from '../matches/settings'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Cell } from '../matches/socket'
-import type { Arena, PlacedObject, Result } from './api'
-import { arenaObjects } from './mapDraft'
-import MapPaint, { type MapPaintOptions } from './MapPaint'
+import type { Arena } from './api'
 
-const colors = ['#377a44', '#265e9d', '#ae510b', '#784594']
+import { arenaColors } from './arenaColors'
+import { SnakeSegment } from './SnakeSegment'
 const legend = {
   normal: 'Обычная еда',
   gold: 'Золотая еда',
@@ -18,14 +15,27 @@ const legend = {
 
 export function ArenaBoard({
   arena,
-  layout,
-  paint,
-  ...playback
+  snakeColors,
+  snakeSkins,
+  motionDuration,
+  lastTick,
+  status,
+  controls,
+  overlay,
+  effects,
+  highlightedSnakeId,
 }: {
   arena: Arena
-  layout?: PlacedObject[] | null
-  paint?: MapPaintOptions
-} & SnakePlayback) {
+  snakeColors?: Record<number, string>
+  snakeSkins?: Record<number, number>
+  motionDuration: number
+  lastTick?: number
+  status?: ReactNode
+  controls?: ReactNode
+  overlay?: ReactNode
+  effects?: ReactNode
+  highlightedSnakeId?: number
+}) {
   function position([x, y]: Cell): CSSProperties {
     return {
       left: `${(x / arena.width) * 100}%`,
@@ -33,48 +43,82 @@ export function ArenaBoard({
     }
   }
 
-  const objects = layout ?? arenaObjects(arena)
+  const objects = [
+    ...arena.water.map((cell) => ({ cell, kind: 'water' })),
+    ...arena.obstacles.map((cell) => ({ cell, kind: 'obstacle' })),
+    ...arena.food,
+    ...arena.poison.map((cell) => ({ cell, kind: 'poison' })),
+    ...arena.powerups,
+  ]
 
   return (
-    <section className="algorithm-field" aria-label="Игровое поле">
+    <section className="algorithm-field" aria-label="Игровая карта">
       <div className="match-field-caption">
-        <h2>Игровое поле</h2>
+        <h2>Игровая карта</h2>
         <span>
-          {arena.width} × {arena.height} · Такт {arena.tick}/{arena.tick_limit}
+          {arena.width} × {arena.height} · Такт {arena.tick}/
+          {lastTick ?? arena.tick_limit}
         </span>
       </div>
-      <div
-        aria-hidden={paint ? undefined : true}
-        className="algorithm-board"
-        style={
-          { '--columns': arena.width, '--rows': arena.height } as CSSProperties
-        }
-      >
-        {objects.map(({ cell, kind }) => (
-          <span
-            key={cell.join(',')}
-            className={`arena-cell arena-${kind}`}
-            style={position(cell)}
-          />
-        ))}
-        <SnakeLayer
-          width={arena.width}
-          height={arena.height}
-          tick={arena.tick}
-          snakes={arena.snakes}
-          colors={colors}
-          {...playback}
-        />
-        {paint && (
-          <MapPaint
-            key={`${arena.width}:${arena.height}`}
-            width={arena.width}
-            height={arena.height}
-            {...paint}
-          />
-        )}
+      {status}
+      <div className="match-arena">
+        <div
+          aria-hidden="true"
+          className="algorithm-board"
+          style={
+            {
+              '--columns': arena.width,
+              '--rows': arena.height,
+            } as CSSProperties
+          }
+        >
+          {objects.map(({ cell, kind }) => (
+            <span
+              key={cell.join(',')}
+              className={`arena-cell arena-${kind}`}
+              style={position(cell)}
+            />
+          ))}
+          {arena.snakes.map(
+            (snake, index) =>
+              snake.head && (
+                <div
+                  key={snake.id}
+                  data-highlighted={
+                    snake.id === highlightedSnakeId || undefined
+                  }
+                  data-skin={snakeSkins?.[snake.id]}
+                  style={
+                    {
+                      '--snake': snakeColors?.[snake.id] ?? arenaColors[index],
+                    } as CSSProperties
+                  }
+                >
+                  {snake.body.map((cell, segment) =>
+                    segment > 0 || snake.movement?.progress ? (
+                      <SnakeSegment
+                        key={segment}
+                        className="arena-cell arena-body"
+                        cell={cell}
+                        tick={arena.tick}
+                        duration={motionDuration}
+                      />
+                    ) : null,
+                  )}
+                  <SnakeSegment
+                    className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
+                    cell={snake.head}
+                    tick={arena.tick}
+                    duration={motionDuration}
+                  />
+                </div>
+              ),
+          )}
+          {effects}
+        </div>
+        {overlay}
       </div>
-      <ul className="arena-legend" aria-label="Обозначения поля">
+      <ul className="arena-legend" aria-label="Обозначения карты">
         {Object.entries(legend).map(([kind, name]) => (
           <li key={kind}>
             <span aria-hidden="true" className={`arena-${kind}`} />
@@ -82,28 +126,35 @@ export function ArenaBoard({
           </li>
         ))}
       </ul>
+      {controls}
     </section>
   )
 }
 
 export function ArenaResults({
   arena,
-  versionNames = {},
-  label,
+  training = false,
+  snakeColors,
 }: {
   arena: Arena
-  versionNames?: Record<number, string>
-  label?: string
+  training?: boolean
+  snakeColors?: Record<number, string>
 }) {
   if (!arena.finished) {
     return (
-      <ul className="match-team-list" aria-label="Очки участников">
+      <ul
+        className="match-team-list"
+        aria-label={training ? 'Очки змеек' : 'Очки команд'}
+      >
         {arena.snakes.map((snake, index) => (
           <li key={snake.id}>
             <span>
               <span
                 className="match-team-color"
-                style={{ backgroundColor: colors[index] }}
+                style={{
+                  backgroundColor:
+                    snakeColors?.[snake.id] ?? arenaColors[index],
+                }}
               />
               {snake.name}
             </span>
@@ -122,63 +173,64 @@ export function ArenaResults({
       </ul>
     )
   }
-  return (
-    <RoundResults
-      mode={arena.mode}
-      winners={arena.winners}
-      results={arena.results}
-      versionNames={versionNames}
-      label={label}
-    />
+  const colors = new Map(
+    arena.snakes.map((snake, index) => [
+      snake.id,
+      snakeColors?.[snake.id] ?? arenaColors[index],
+    ]),
   )
-}
-
-export function RoundResults({
-  mode,
-  winners,
-  results,
-  versionNames,
-  label = 'Результаты матча',
-}: {
-  mode: MatchMode
-  winners: number[]
-  results: Result[]
-  versionNames: Record<number, string>
-  label?: string
-}) {
-  const winnerNames = results
-    .filter((row) => winners.includes(row.id))
-    .map((row) => row.name)
-  const outcome = winnerNames.length > 1 ? 'Ничья' : 'Победитель'
-  const criterion = mode === 'score_attack' ? ' по очкам' : ''
+  const winnerId = arena.winners.length === 1 ? arena.winners[0] : undefined
+  const winnerNames = arena.snakes
+    .filter((snake) => arena.winners.includes(snake.id))
+    .map((snake) => snake.name)
   return (
     <div className="match-table-wrap">
       <p className="match-result" role="status">
         {winnerNames.length === 0
           ? 'Победителя нет'
-          : `${outcome}${criterion} · ${winnerNames.join(', ')}`}
+          : `${winnerNames.length > 1 ? 'Ничья' : 'Победитель'} · ${winnerNames.join(', ')}`}
       </p>
-      {results.length > 0 && (
-        <table className="match-table match-results-table" aria-label={label}>
+      {arena.results.length > 0 && (
+        <table
+          className={
+            training ? 'match-table' : 'match-table match-results-table'
+          }
+          aria-label="Результаты матча"
+        >
           <thead>
             <tr>
               <th scope="col">Место</th>
-              <th scope="col">Участник</th>
+              <th scope="col">{training ? 'Змейка' : 'Команда'}</th>
               <th scope="col">Очки</th>
               <th scope="col">Длина</th>
               <th scope="col">Статус</th>
             </tr>
           </thead>
           <tbody>
-            {results.map((row) => (
-              <tr key={row.id}>
+            {arena.results.map((row) => (
+              <tr
+                key={row.id}
+                data-outcome={
+                  winnerId === undefined
+                    ? undefined
+                    : row.id === winnerId
+                      ? 'winner'
+                      : 'loser'
+                }
+              >
                 <td>{row.place}</td>
                 <th scope="row">
-                  {row.name}
-                  {versionNames[row.id] && (
-                    <small className="arena-version">
-                      {versionNames[row.id]}
-                    </small>
+                  {training ? (
+                    row.name
+                  ) : (
+                    <span className="match-result-team">
+                      <span
+                        aria-hidden="true"
+                        className="match-team-color"
+                        style={{ backgroundColor: colors.get(row.id) }}
+                      />
+                      {row.name}
+                    </span>
                   )}
                 </th>
                 <td>{row.score}</td>

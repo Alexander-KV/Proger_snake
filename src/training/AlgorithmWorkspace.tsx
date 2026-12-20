@@ -1,5 +1,12 @@
 import { EditorView } from '@codemirror/view'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import {
   requestId,
   type AlgorithmVersion,
@@ -8,8 +15,25 @@ import {
 } from '../matches/socket'
 import { AlgorithmEditor, template } from './AlgorithmEditor'
 import AlgorithmHelp from './AlgorithmHelp'
+import { MatchRules } from '../matches/MatchGuide'
+import {
+  controllerLabels,
+  defaultControllerTypes,
+  type ControllerType,
+} from '../matches/controllerTypes'
+import NeuralWorkspace from '../neural/NeuralWorkspace'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
+
+const workspaceTabs = [
+  { id: 'editor', label: 'Алгоритм' },
+  { id: 'versions', label: 'Версии' },
+  { id: 'match', label: 'Матч' },
+  { id: 'history', label: 'История раундов' },
+  { id: 'statistics', label: 'Статистика' },
+] as const
+
+type WorkspaceTab = (typeof workspaceTabs)[number]['id']
 
 const timeFormat = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'short',
@@ -32,20 +56,37 @@ function VersionRow({
   implicit: boolean
 }) {
   const [edit, setEdit] = useState<string>()
+  const renameButton = useRef<HTMLButtonElement>(null)
+
+  function closeRename() {
+    setEdit(undefined)
+    requestAnimationFrame(() => renameButton.current?.focus())
+  }
+
+  const focusName = useCallback((input: HTMLInputElement | null) => {
+    input?.focus()
+    input?.select()
+  }, [])
   async function rename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (edit?.trim() && (await onRename(edit))) setEdit(undefined)
+    if (edit?.trim() && (await onRename(edit))) closeRename()
   }
   return (
-    <li
-      className={`algorithm-version${version.selected ? ' is-selected' : ''}`}
-    >
-      <div className="algorithm-version-info">
+    <li className="algorithm-version">
+      <div>
         <strong>{version.name}</strong>
+        <span className="match-muted">
+          {version.model_id === undefined ? 'Python' : 'Нейросеть'}
+        </span>
         <time dateTime={new Date(version.submitted_at * 1000).toISOString()}>
           {timeFormat.format(version.submitted_at * 1000)}
         </time>
-        {implicit && <span className="match-muted">По умолчанию</span>}
+        {version.selected && (
+          <span className="algorithm-selected">Выбрана для матча</span>
+        )}
+        {implicit && (
+          <span className="match-muted">Используется по умолчанию</span>
+        )}
       </div>
       {edit !== undefined ? (
         <form
@@ -53,51 +94,52 @@ function VersionRow({
           className="algorithm-rename"
         >
           <label>
-            Имя версии{' '}
+            Имя версии
             <input
+              ref={focusName}
               value={edit}
               maxLength={80}
               required
               onChange={(event) => setEdit(event.target.value)}
             />
           </label>
-          <button className="match-button" disabled={disabled || !edit.trim()}>
-            Сохранить имя
-          </button>
-          <button
-            type="button"
-            className="match-link"
-            onClick={() => setEdit(undefined)}
-          >
-            Отмена
-          </button>
-        </form>
-      ) : (
-        <div className="algorithm-version-actions">
-          <button
-            type="button"
-            className={`match-button algorithm-version-select${version.selected ? '' : ' is-primary'}`}
-            aria-disabled={disabled || version.selected}
-            aria-label={`${version.selected ? 'Выбрана для матча' : 'Выбрать для матча'} — ${version.name}`}
-            onClick={() => {
-              if (!disabled && !version.selected) onSelect()
-            }}
-          >
-            {version.selected ? '✓ Выбрана для матча' : 'Выбрать для матча'}
-          </button>
           <div className="match-actions">
-            <button type="button" className="match-link" onClick={onOpen}>
-              Открыть код
-            </button>
             <button
               type="button"
-              className="match-link"
+              className="match-button"
               disabled={disabled}
-              onClick={() => setEdit(version.name)}
+              onClick={closeRename}
             >
-              Переименовать
+              Отмена
+            </button>
+            <button
+              className="match-button is-primary"
+              disabled={disabled || !edit.trim()}
+            >
+              Сохранить имя
             </button>
           </div>
+        </form>
+      ) : (
+        <div className="match-actions">
+          <button className="match-link" onClick={onOpen}>
+            {version.model_id === undefined ? 'Открыть код' : 'Открыть модель'}
+          </button>
+          <button
+            className="match-link"
+            disabled={disabled}
+            ref={renameButton}
+            onClick={() => setEdit(version.name)}
+          >
+            Переименовать
+          </button>
+          <button
+            className="match-link"
+            disabled={disabled || version.selected}
+            onClick={onSelect}
+          >
+            Выбрать для матча
+          </button>
         </div>
       )}
     </li>
@@ -105,24 +147,55 @@ function VersionRow({
 }
 
 export default function AlgorithmWorkspace({
-  draftKey,
-  match,
+  data,
+  socket,
+  online = false,
+  matchDetails,
+  roundHistory,
+  statistics,
+  username,
 }: {
-  draftKey: string
-  match?: {
-    data: MatchLobbyData
-    socket: MatchSocket
-    online: boolean
-  }
+  username?: string
+  data?: MatchLobbyData
+  socket?: MatchSocket
+  online?: boolean
+  matchDetails?: ReactNode
+  roundHistory?: ReactNode
+  statistics?: ReactNode
 }) {
+  const tabs = data ? workspaceTabs : workspaceTabs.slice(0, 1)
+  const key = data
+    ? `snake-arena-draft-${data.my_team_id}-${data.id}`
+    : `snake-arena-training-draft-${username}`
   const [source, setSource] = useState(() => {
     try {
-      return localStorage.getItem(draftKey) ?? template
+      return localStorage.getItem(key) ?? template
     } catch {
       return template
     }
   })
-  const [training, setTraining] = useState(!match)
+  const [tab, setTab] = useState<WorkspaceTab>('editor')
+  const [helpTab, setHelpTab] = useState<'docs' | 'rules'>('docs')
+  const helpButton = useRef<HTMLButtonElement>(null)
+  const helpDialog = useRef<HTMLDialogElement>(null)
+  const helpTabs = useRef<HTMLDivElement>(null)
+  const [training, setTraining] = useState(!data)
+  const allowedControllers =
+    data?.allowed_controller_types ?? defaultControllerTypes
+  const selectedVersion = data?.versions.find((item) => item.selected)
+  const matchVersion = selectedVersion ?? data?.versions.at(-1)
+  const teamName = data?.participants.find(
+    (team) => team.id === data.my_team_id,
+  )?.name
+  const [preferredController, setControllerMode] = useState<ControllerType>(
+    matchVersion?.model_id === undefined ? 'python' : 'neural',
+  )
+  const controllerMode = data
+    ? allowedControllers.includes(preferredController)
+      ? preferredController
+      : allowedControllers[0]
+    : 'python'
+  const [modelId, setModelId] = useState(matchVersion?.model_id)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -132,27 +205,22 @@ export default function AlgorithmWorkspace({
     result: Validation
   }>()
   const editor = useRef<EditorView>(null)
-  const versionsHeading = useRef<HTMLHeadingElement>(null)
   const submission = useRef<{ id: string; source: string }>(undefined)
+  const modelSubmission = useRef<{ id: string; modelId: number }>(undefined)
   const size = new TextEncoder().encode(source).length
-  const validSource = !!source.trim() && size <= 8000
+  const canSubmit = !!source.trim() && size <= 8000
   const validation = checked?.source === source ? checked.result : undefined
-  const versions = match?.data.versions
-  const explicitSelection = versions?.find((item) => item.selected)
-  const effectiveVersion = explicitSelection ?? versions?.at(-1)
-  const matchActionsDisabled = busy || !match?.online
 
   useEffect(() => {
     try {
-      localStorage.setItem(draftKey, source)
+      localStorage.setItem(key, source)
     } catch {
       // Черновик остаётся доступен в редакторе.
     }
-  }, [draftKey, source])
+  }, [key, source])
 
   async function act(action: string, payload: object, id?: string) {
-    if (!match) return false
-    const { data, socket } = match
+    if (!socket || !data) return false
     setBusy(true)
     setNotice('')
     setActionError('')
@@ -176,12 +244,27 @@ export default function AlgorithmWorkspace({
       submission.current = { id: requestId(), source }
     if (await act('submit_version', { source }, submission.current.id)) {
       submission.current = undefined
-      setNotice(
-        explicitSelection
-          ? 'Версия отправлена. Чтобы сыграть с ней, нажмите «Выбрать для матча» в списке ниже.'
-          : 'Версия отправлена. Последняя отправка используется автоматически.',
-      )
+      setNotice('Версия отправлена.')
     }
+  }
+
+  async function submitModel(modelId: number) {
+    if (modelSubmission.current?.modelId !== modelId)
+      modelSubmission.current = { id: requestId(), modelId }
+    const saved = await act(
+      'submit_version',
+      { model_id: modelId },
+      modelSubmission.current.id,
+    )
+    if (saved) modelSubmission.current = undefined
+    return saved
+  }
+
+  function chooseController(mode: ControllerType) {
+    if (controllerMode === mode) return
+    setControllerMode(mode)
+    setTraining(false)
+    setActionError('')
   }
 
   async function check() {
@@ -216,129 +299,234 @@ export default function AlgorithmWorkspace({
   }
 
   return (
-    <div className={`algorithm-workspace${training ? ' has-training' : ''}`}>
-      <section className="algorithm-panel" aria-labelledby="algorithm-title">
-        <div className="training-heading">
-          <h3 id="algorithm-title">Алгоритм команды</h3>
-          <span className="match-muted">Python · {size} / 8000 байт</span>
+    <div className="preparation-workspace">
+      <div className="preparation-navigation">
+        <div
+          className="preparation-tabs"
+          role="tablist"
+          aria-label={data ? 'Подготовка к матчу' : 'Тренировка'}
+        >
+          {tabs.map(({ id, label }, index) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`preparation-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`preparation-panel-${id}`}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+                if (!keys.includes(event.key)) return
+                event.preventDefault()
+                const last = tabs.length - 1
+                const next =
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? last
+                      : (index +
+                          (event.key === 'ArrowLeft' ? -1 : 1) +
+                          tabs.length) %
+                        tabs.length
+                setTab(tabs[next].id)
+                document
+                  .getElementById(`preparation-tab-${tabs[next].id}`)
+                  ?.focus()
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-        {match && (
-          <div className="algorithm-match-code">
-            <div role="status">
-              <strong>Код для матча</strong>
-              <p>
-                {effectiveVersion ? (
-                  <>
-                    В матч пойдёт <b>«{effectiveVersion.name}»</b>
-                    {explicitSelection
-                      ? '.'
-                      : ' — последняя отправленная версия.'}
-                  </>
-                ) : (
-                  'Отправьте версию, чтобы участвовать в матче.'
-                )}
-              </p>
-            </div>
-            {effectiveVersion && (
-              <button
-                type="button"
-                className="match-button"
-                onClick={() => {
-                  versionsHeading.current?.focus({ preventScroll: true })
-                  versionsHeading.current?.scrollIntoView({ block: 'center' })
-                }}
-              >
-                К списку версий
-              </button>
-            )}
-          </div>
-        )}
-        <AlgorithmEditor
-          editorRef={editor}
-          source={source}
-          onChange={setSource}
-        />
-        <div className="match-actions">
-          <button
-            className="match-button"
-            disabled={checking || !validSource}
-            onClick={() => void check()}
-          >
-            {checking ? 'Проверяем…' : 'Проверить код'}
-          </button>
-          {match && (
-            <>
-              <button
-                className="match-button is-primary"
-                disabled={matchActionsDisabled || !validSource}
-                onClick={() => void submit()}
-              >
-                Отправить версию
-              </button>
-              <button
-                className="match-button"
-                aria-expanded={training}
-                onClick={() => setTraining(!training)}
-              >
-                {training ? 'Закрыть тестовое поле' : 'Открыть тестовое поле'}
-              </button>
-            </>
-          )}
-        </div>
-        {actionError && (
+        <button
+          type="button"
+          className="match-button"
+          ref={helpButton}
+          aria-haspopup="dialog"
+          onClick={() => helpDialog.current?.showModal()}
+        >
+          Справка
+        </button>
+      </div>
+      {(tab === 'versions' ||
+        (tab === 'editor' && controllerMode === 'python')) &&
+        actionError && (
           <p className="match-error" role="alert">
             {actionError}
           </p>
         )}
-        {notice && (
-          <p role="status" className="match-muted">
-            {notice}
-          </p>
-        )}
-        {validation?.ok && (
-          <p role="status">На контрольном снимке решение корректно.</p>
-        )}
-        {validation?.error && (
-          <div className="match-error" role="alert">
-            {validation.error.message}
-            {validation.error.line && (
-              <button
-                className="match-link"
-                onClick={() => jumpTo(validation.error!.line!)}
-              >
-                Строка {validation.error.line}
-              </button>
+      <div
+        id="preparation-panel-editor"
+        role="tabpanel"
+        aria-labelledby="preparation-tab-editor"
+        hidden={tab !== 'editor'}
+        className={`algorithm-workspace${training ? ' has-training' : ''}`}
+      >
+        <section className="algorithm-panel" aria-labelledby="algorithm-title">
+          <div className="training-heading">
+            <h3 id="algorithm-title">Алгоритм команды</h3>
+            {controllerMode === 'python' && (
+              <span className="match-muted">Python · {size} / 8000 байт</span>
             )}
           </div>
-        )}
-        {versions && (
-          <section
-            aria-labelledby="versions-title"
-            className="algorithm-versions"
-          >
-            <h3 id="versions-title" ref={versionsHeading} tabIndex={-1}>
-              Отправленные версии
-            </h3>
-            {match?.data.championship && (
+          {data &&
+            (allowedControllers.length > 1 ? (
+              <fieldset className="controller-switch">
+                <legend>Способ управления</legend>
+                <div className="match-actions">
+                  {allowedControllers.map((kind) => (
+                    <label key={kind}>
+                      <input
+                        type="radio"
+                        name="controller-mode"
+                        checked={controllerMode === kind}
+                        onChange={() => chooseController(kind)}
+                      />
+                      {controllerLabels[kind]}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : (
               <p className="match-muted">
-                Выбор действует и в следующих раундах. Сменить версию можно во
-                время подготовки.
+                Способ управления для всех команд ·{' '}
+                {controllerLabels[controllerMode]}
               </p>
-            )}
-            {versions.length ? (
+            ))}
+          {data && (
+            <p
+              role="status"
+              className={matchVersion ? 'algorithm-selected' : 'match-muted'}
+            >
+              {teamName && <strong>Команда {teamName} · </strong>}
+              {matchVersion
+                ? `К раунду готова версия «${matchVersion.name}» (${controllerLabels[matchVersion.model_id === undefined ? 'python' : 'neural']})`
+                : 'Алгоритм для раунда ещё не отправлен'}
+            </p>
+          )}
+          {data && controllerMode === 'neural' ? (
+            <NeuralWorkspace
+              key={data.my_team_id}
+              teamId={data.my_team_id}
+              modelId={modelId}
+              onChoose={(id) => {
+                setModelId(id)
+                setTraining(false)
+                setActionError('')
+              }}
+              selectedModelId={selectedVersion?.model_id}
+              canSubmit={online && !busy}
+              submitError={actionError}
+              onSubmit={submitModel}
+              training={training}
+              onTraining={() => setTraining(!training)}
+            />
+          ) : (
+            <>
+              <AlgorithmEditor
+                editorRef={editor}
+                source={source}
+                onChange={setSource}
+              />
+              <div className="match-actions">
+                <button
+                  className="match-button"
+                  disabled={checking || !canSubmit}
+                  onClick={() => void check()}
+                >
+                  {checking ? 'Проверяем…' : 'Проверить код'}
+                </button>
+                {data && (
+                  <button
+                    className="match-button is-primary"
+                    disabled={busy || !online || !canSubmit}
+                    onClick={() => void submit()}
+                  >
+                    Отправить версию
+                  </button>
+                )}
+              </div>
+              {data && (
+                <div className="preparation-editor-tools">
+                  <button
+                    type="button"
+                    className="match-button"
+                    aria-expanded={training}
+                    onClick={() => setTraining(!training)}
+                  >
+                    {training
+                      ? 'Закрыть тестовую карту'
+                      : 'Открыть тестовую карту'}
+                  </button>
+                </div>
+              )}
+              {notice && (
+                <p role="status" className="match-muted">
+                  {notice}
+                </p>
+              )}
+              {validation?.ok && (
+                <p role="status">На контрольном снимке решение корректно.</p>
+              )}
+              {validation?.error && (
+                <div className="match-error" role="alert">
+                  {validation.error.message}
+                  {validation.error.line && (
+                    <button
+                      className="match-link"
+                      onClick={() => jumpTo(validation.error!.line!)}
+                    >
+                      Строка {validation.error.line}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+        {training && (
+          <TrainingScreen
+            source={controllerMode === 'python' ? source : undefined}
+            modelId={controllerMode === 'neural' ? modelId : undefined}
+            teamId={data?.my_team_id ?? `solo-${username}`}
+            snakeColor={data?.snake_colors[data.my_team_id]}
+            snakeSkin={data?.snake_skins[data.my_team_id]}
+          />
+        )}
+      </div>
+      {data && (
+        <>
+          <section
+            id="preparation-panel-versions"
+            role="tabpanel"
+            aria-labelledby="preparation-tab-versions"
+            hidden={tab !== 'versions'}
+            className="algorithm-versions match-setup-panel"
+          >
+            {data.versions.length ? (
               <ul>
-                {versions.toReversed().map((version) => (
+                {data.versions.map((version, index) => (
                   <VersionRow
                     key={version.id}
                     version={version}
-                    disabled={matchActionsDisabled}
+                    disabled={busy || !online}
                     implicit={
-                      version.id === effectiveVersion?.id && !explicitSelection
+                      index === data.versions.length - 1 && !selectedVersion
                     }
                     onOpen={() => {
-                      setSource(version.source)
-                      setNotice(`Код «${version.name}» открыт в редакторе.`)
-                      editor.current?.focus()
+                      setTab('editor')
+                      if (version.model_id !== undefined) {
+                        chooseController('neural')
+                        setTraining(false)
+                        setModelId(version.model_id)
+                      } else {
+                        chooseController('python')
+                        setSource(version.source)
+                        setNotice(`Код «${version.name}» открыт в редакторе.`)
+                        requestAnimationFrame(() => editor.current?.focus())
+                      }
                     }}
                     onSelect={() =>
                       void act('select_version', { version_id: version.id })
@@ -355,10 +543,107 @@ export default function AlgorithmWorkspace({
               </p>
             )}
           </section>
-        )}
-        <AlgorithmHelp />
-      </section>
-      {training && <TrainingScreen source={source} />}
+          <div
+            id="preparation-panel-match"
+            role="tabpanel"
+            aria-labelledby="preparation-tab-match"
+            className="preparation-match-details"
+            hidden={tab !== 'match'}
+          >
+            {matchDetails}
+          </div>
+          {roundHistory && (
+            <section
+              id="preparation-panel-history"
+              role="tabpanel"
+              aria-labelledby="preparation-tab-history"
+              className="match-setup-panel"
+              hidden={tab !== 'history'}
+            >
+              {tab === 'history' && roundHistory}
+            </section>
+          )}
+          <section
+            id="preparation-panel-statistics"
+            role="tabpanel"
+            aria-labelledby="preparation-tab-statistics"
+            className="match-setup-panel"
+            hidden={tab !== 'statistics'}
+          >
+            {tab === 'statistics' && statistics}
+          </section>
+        </>
+      )}
+      <dialog
+        ref={helpDialog}
+        onClose={() => helpButton.current?.focus()}
+        className="auth-dialog preparation-help-dialog"
+        aria-labelledby="preparation-help-title"
+      >
+        <h2 id="preparation-help-title">Справка</h2>
+        <div
+          ref={helpTabs}
+          className="preparation-tabs"
+          role="tablist"
+          aria-label="Разделы справки"
+        >
+          {(['docs', 'rules'] as const).map((id) => (
+            <button
+              type="button"
+              key={id}
+              role="tab"
+              id={`help-tab-${id}`}
+              aria-selected={helpTab === id}
+              aria-controls={`help-panel-${id}`}
+              tabIndex={helpTab === id ? 0 : -1}
+              onClick={() => setHelpTab(id)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+                  return
+                event.preventDefault()
+                const next = id === 'docs' ? 'rules' : 'docs'
+                setHelpTab(next)
+                helpTabs.current
+                  ?.querySelector<HTMLButtonElement>(`#help-tab-${next}`)
+                  ?.focus()
+              }}
+            >
+              {id === 'docs'
+                ? 'Документация по написанию алгоритмов'
+                : 'Правила'}
+            </button>
+          ))}
+        </div>
+        <div
+          className="preparation-help-content"
+          role="tabpanel"
+          id="help-panel-docs"
+          aria-labelledby="help-tab-docs"
+          hidden={helpTab !== 'docs'}
+          tabIndex={0}
+        >
+          <AlgorithmHelp />
+        </div>
+        <div
+          className="preparation-help-content"
+          role="tabpanel"
+          id="help-panel-rules"
+          aria-labelledby="help-tab-rules"
+          hidden={helpTab !== 'rules'}
+          tabIndex={0}
+        >
+          <MatchRules />
+        </div>
+        <div className="match-actions">
+          <button
+            type="button"
+            className="match-button"
+            onClick={() => helpDialog.current?.close()}
+          >
+            Закрыть
+          </button>
+        </div>
+      </dialog>
     </div>
   )
 }

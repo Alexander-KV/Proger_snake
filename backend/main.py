@@ -9,7 +9,17 @@ from urllib.parse import urlparse
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
+from fastapi import (
+    BackgroundTasks,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
+from fastapi import (
+    Path as PathParam,
+)
 from pydantic import BaseModel, field_validator
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import URL
@@ -18,7 +28,9 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
-from backend.models import AccountRole, AuthSession, Team
+from backend.matches import replay_frames, round_statistics
+from backend.models import AccountRole, AuthSession, Match, Team
+from backend.neural.api import make_neural_router
 from backend.training.api import make_router
 from backend.training.executor import Executor
 
@@ -30,12 +42,12 @@ class Login(BaseModel):
 
 class Registration(Login):
     name: str
-    role: AccountRole = "team"
+    role: AccountRole
 
     @field_validator("username")
     @classmethod
     def valid_username(cls, value):
-        if not re.fullmatch(r"[A-Za-z0-9_]{1,15}", value):
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,30}", value):
             raise ValueError("Некорректный username")
         return value
 
@@ -43,9 +55,9 @@ class Registration(Login):
     @classmethod
     def valid_name(cls, value):
         value = value.strip()
-        if not re.fullmatch(r"[A-Za-zА-Яа-яЁё0-9_ ]{1,15}", value):
+        if not re.fullmatch(r"[A-Za-zА-Яа-яЁё0-9_ ]{1,50}", value):
             raise ValueError(
-                "Название должно содержать до 15 русских или английских букв, цифр, пробелов и знаков подчёркивания"
+                "Название должно содержать до 50 русских или английских букв, цифр, пробелов и знаков подчёркивания"
             )
         return value
 
@@ -70,16 +82,67 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     @asynccontextmanager
     async def lifespan(_app):
         db_path.parent.mkdir(parents=True, exist_ok=True)
+        SQLModel.metadata.create_all(engine)
         with engine.begin() as connection:
             connection.execute(text("BEGIN IMMEDIATE"))
-            SQLModel.metadata.create_all(connection)
             if not any(
                 column["name"] == "role"
                 for column in inspect(connection).get_columns("teams")
             ):
                 connection.execute(
                     text(
-                        "ALTER TABLE teams ADD COLUMN role TEXT NOT NULL DEFAULT 'team'"
+                        "ALTER TABLE teams ADD COLUMN role VARCHAR NOT NULL DEFAULT 'participant'"
+                    )
+                )
+            if not any(
+                column["name"] == "preparation_minutes"
+                for column in inspect(connection).get_columns("matches")
+            ):
+                connection.execute(
+                    text(
+                        "ALTER TABLE matches ADD COLUMN preparation_minutes INTEGER NOT NULL DEFAULT 10"
+                    )
+                )
+            if not any(
+                column["name"] == "map_draft"
+                for column in inspect(connection).get_columns("matches")
+            ):
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN map_draft JSON")
+                )
+            if not any(
+                column["name"] == "tick_limit"
+                for column in inspect(connection).get_columns("matches")
+            ):
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN tick_limit INTEGER")
+                )
+            match_columns = {
+                column["name"] for column in inspect(connection).get_columns("matches")
+            }
+            if "rules" not in match_columns:
+                connection.execute(text("ALTER TABLE matches ADD COLUMN rules JSON"))
+            if "round_schedule" not in match_columns:
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN round_schedule JSON")
+                )
+            if "allowed_controller_types" not in match_columns:
+                connection.execute(
+                    text("ALTER TABLE matches ADD COLUMN allowed_controller_types JSON")
+                )
+            if "round_number" not in match_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE matches ADD COLUMN round_number INTEGER NOT NULL DEFAULT 1"
+                    )
+                )
+            if not any(
+                column["name"] == "invited"
+                for column in inspect(connection).get_columns("match_memberships")
+            ):
+                connection.execute(
+                    text(
+                        "ALTER TABLE match_memberships ADD COLUMN invited BOOLEAN NOT NULL DEFAULT 0"
                     )
                 )
         await matches.resume_rounds()
@@ -93,6 +156,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     executor = executor if executor is not None else Executor()
     matches = MatchSocket(engine, executor)
     app.include_router(make_router(engine, executor))
+    app.include_router(make_neural_router(engine, executor))
     app.include_router(matches.router)
 
     @app.middleware("http")
@@ -139,13 +203,6 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             path="/",
         )
 
-    def account_view(account: Team):
-        return {
-            "username": account.username,
-            "name": account.name,
-            "role": account.role,
-        }
-
     @app.post("/api/auth/register", status_code=201)
     def register(data: Registration, response: Response):
         with Session(engine) as db:
@@ -163,9 +220,8 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(409, "Username уже занят")
             assert team.id is not None
             set_session(db, team.id, response)
-            account = account_view(team)
             db.commit()
-        return account
+        return {"username": data.username, "name": data.name, "role": data.role}
 
     @app.post("/api/auth/login")
     def login(data: Login, response: Response):
@@ -180,7 +236,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             assert team.id is not None
             set_session(db, team.id, response)
             db.commit()
-            return account_view(team)
+            return {"username": team.username, "name": team.name, "role": team.role}
 
     @app.get("/api/auth/me")
     def me(request: Request):
@@ -190,7 +246,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if identity is None:
                 raise HTTPException(401, "Требуется вход")
             team, _ = identity
-            return account_view(team)
+            return {"username": team.username, "name": team.name, "role": team.role}
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response, background: BackgroundTasks):
@@ -202,6 +258,45 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 db.commit()
         background.add_task(matches.revoke, key)
         response.delete_cookie("session", path="/")
+
+    @app.get("/api/matches/{match_id}/replay")
+    def replay(
+        request: Request,
+        response: Response,
+        match_id: int = PathParam(gt=0, le=2**63 - 1),
+        start: int = Query(default=0, ge=0, le=2**63 - 1),
+        limit: int = Query(default=48, ge=1, le=48),
+        round_number: int = Query(default=1, ge=1, le=20),
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        token = request.cookies.get("session", "")
+        with Session(engine) as db:
+            if find_session(db, session_key(token)) is None:
+                raise HTTPException(401, "Требуется вход")
+            match = db.get(Match, match_id)
+            if match is None or match.status == "closed":
+                raise HTTPException(404, "Матч не найден")
+            return replay_frames(db, match_id, start, limit, round_number)
+
+    @app.get("/api/matches/{match_id}/statistics")
+    def statistics(
+        request: Request,
+        response: Response,
+        match_id: int = PathParam(gt=0, le=2**63 - 1),
+        round_number: int = Query(default=1, ge=1, le=20),
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        with Session(engine) as db:
+            identity = find_session(db, session_key(request.cookies.get("session", "")))
+            if identity is None:
+                raise HTTPException(401, "Требуется вход")
+            team, _ = identity
+            if team.role != "participant":
+                raise HTTPException(403, "Статистика доступна командам")
+            match = db.get(Match, match_id)
+            if match is None or match.status == "closed":
+                raise HTTPException(404, "Матч не найден")
+            return round_statistics(db, match_id, round_number, team.id)
 
     return app
 

@@ -1,20 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AccountRole } from '../AuthDialog'
-import { getRoute, openRoute, type MatchRoute } from '../routes'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
 import MatchLobby from './MatchLobby'
-import { MatchSocket, type Connection } from './socket'
+import MatchPageHeader, { MatchBackButton } from './MatchPageHeader'
+import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
+import {
+  MatchSocket,
+  type Connection,
+  type MatchLobbyData,
+  type MatchRole,
+} from './socket'
 import './matches.css'
+
+const matchRoles: Record<MatchRole, string> = {
+  spectator: 'Наблюдатель',
+  participant: 'Участник',
+  organizer: 'Организатор',
+}
 
 export default function MatchScreen({
   route,
-  accountRole,
+  role,
   onExpired,
   onMenu,
 }: {
-  route: MatchRoute
-  accountRole: AccountRole
+  route: Exclude<MatchRoute, 'maps' | 'training'>
+  role: AccountRole
   onExpired: () => void
   onMenu: () => void
 }) {
@@ -30,62 +42,89 @@ export default function MatchScreen({
   }, [route])
 
   const online = connection === 'online'
-  const title =
-    route === 'new'
-      ? 'Создать матч'
-      : route === 'list'
-        ? 'Матчи'
-        : 'Матч #' + route
-  const previous =
-    route === 'new' || route === 'list' ? onMenu : () => openRoute('list')
+  const creating = route === 'new' || route === 'new-from-list'
+  const invitation = typeof route === 'string' && route.endsWith('?invite')
+  const screen = typeof route === 'string' && route.endsWith('?screen')
+  const matchId = screen
+    ? Number.parseInt(route, 10)
+    : invitation
+      ? Number(route.slice(0, -'?invite'.length))
+      : Number(route)
+  const lobby = Number.isSafeInteger(matchId)
+  const title = creating
+    ? 'Создать матч'
+    : route === 'list'
+      ? 'Матчи'
+      : 'Матч #' + matchId
+  const backToList = lobby || route === 'new-from-list'
+  const previous = backToList ? () => openMatchRoute('list') : onMenu
   function navigate(target: MatchRoute) {
-    if (getRoute() === route) openRoute(target)
+    if (getMatchRoute() === route) openMatchRoute(target)
   }
+  function renderHeader(match?: MatchLobbyData) {
+    return (
+      <>
+        <MatchPageHeader title={title} headingRef={heading}>
+          {match && (
+            <div className="match-header-details">
+              <p className="match-role">{matchRoles[match.my_role]}</p>
+              <p className="match-muted">
+                Организатор матча · {match.organizer.name}
+              </p>
+            </div>
+          )}
+        </MatchPageHeader>
+        {connection !== 'online' && (
+          <div className="match-connection">
+            <p role="status">
+              {connection === 'offline'
+                ? 'Связь прервана. Восстанавливаем подключение…'
+                : 'Подключаемся к серверу…'}
+            </p>
+            {connection === 'offline' && (
+              <button className="match-link" onClick={() => socket.reconnect()}>
+                Повторить подключение
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
+
   return (
     <main className="match-screen" id="main">
-      <button className="match-link match-back" onClick={previous}>
-        {typeof route === 'number' ? '← К матчам' : '← Главное меню'}
-      </button>
-      <header className="match-header">
-        <h1 ref={heading} tabIndex={-1}>
-          {title}
-        </h1>
-      </header>
-      {connection !== 'online' && (
-        <div className="match-connection">
-          <p role="status">
-            {connection === 'offline'
-              ? 'Связь прервана. Восстанавливаем подключение…'
-              : 'Подключаемся к серверу…'}
-          </p>
-          {connection === 'offline' && (
-            <button className="match-link" onClick={() => socket.reconnect()}>
-              Повторить подключение
-            </button>
-          )}
-        </div>
-      )}
-      {route === 'new' ? (
+      <MatchBackButton
+        onBack={previous}
+        label={backToList ? 'Список матчей' : undefined}
+      />
+      {!lobby && renderHeader()}
+      {creating && role !== 'organizer' ? (
+        <p>Создавать матчи могут только организаторы.</p>
+      ) : creating ? (
         <CreateMatch
           socket={socket}
           online={online}
           onCreated={navigate}
-          onCancel={onMenu}
+          onCancel={previous}
         />
       ) : route === 'list' ? (
         <MatchList
+          role={role}
           socket={socket}
           online={online}
           onOpen={navigate}
-          accountRole={accountRole}
-          onCreate={() => navigate('new')}
+          onCreate={() => navigate('new-from-list')}
         />
       ) : (
         <MatchLobby
           key={route}
           socket={socket}
           online={online}
-          matchId={route}
+          matchId={matchId}
+          screen={screen}
+          canJoinByInvite={invitation && role === 'participant'}
+          renderHeader={renderHeader}
           onBack={() => navigate('list')}
         />
       )}

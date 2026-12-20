@@ -21,10 +21,6 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
             },
             {"direction": "LEFT", "memory": None},
             {"direction": "UP", "memory": {"path": [[3, 2]]}},
-            {"direction": "UP", "memory": None, "duration_ms": 84.5},
-            {"direction": "UP", "memory": None},
-            {"direction": "UP", "memory": None, "duration_ms": True},
-            {"direction": "LEFT", "memory": None, "duration_ms": 81},
         ]
     )
     inputs = []
@@ -64,22 +60,6 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
             {"path": [[3, 2]]},
         )
         assert inputs[-1]["memory"] == [1] and inputs[-1]["online"] is True
-        assert "measure_duration" not in inputs[-1]
-        assert await executor.decide_timed("code", state, None, online=True) == (
-            "UP",
-            None,
-            84.5,
-        )
-        assert inputs[-1]["measure_duration"] is True
-        for sample in ("Старый исполнитель", "Некорректный замер"):
-            assert await executor.decide_timed(sample, state, None) == (
-                "UP",
-                None,
-                None,
-            )
-        with pytest.raises(AlgorithmError) as error:
-            await executor.decide_timed("code", state, None)
-        assert (error.value.code, error.value.duration_ms) == ("direction", 81)
         with pytest.raises(ExecutorUnavailable):
             await executor.decide("code", state, None)
 
@@ -112,15 +92,6 @@ def decide(state, memory):
     path.append([4, 5])
     return {"direction": "UP", "memory": list(path)}
 """
-        slower = """def decide(state, memory):
-    total = sum(range(1_200_000))
-    return {"direction": "UP", "memory": total}
-"""
-        fast = await executor.decide_timed(correct, observation, None, online=True)
-        slow = await executor.decide_timed(slower, observation, None, online=True)
-        assert fast[:2] == ("UP", [[4, 5]])
-        assert slow[:2] == ("UP", 719999400000)
-        assert 0 < fast[2] < slow[2] < 100
         for source, category, line in (
             ("def decide(", "syntax", 1),
             ("pass", "missing_decide", None),
@@ -152,23 +123,15 @@ def decide(state, memory):
                 await executor.decide(source, observation, None)
             assert (exc.value.code, exc.value.line) == (category, line)
         results = await asyncio.gather(
-            executor.decide_timed(
-                "def decide(state, memory):\n    while True: pass",
-                observation,
-                None,
-                online=True,
+            executor.decide(
+                "def decide(state, memory):\n    while True: pass", observation, None
             ),
             executor.decide(correct, observation, None, online=True),
-            executor.decide_timed(slower, observation, None, online=True),
-            executor.decide_timed(correct, observation, None, online=True),
             return_exceptions=True,
         )
         assert isinstance(results[0], AlgorithmError)
         assert results[0].code == "timeout"
-        assert results[0].duration_ms >= 90
         assert results[1] == ("UP", [[4, 5]])
-        assert results[2][:2] == slow[:2] and results[2][2] > 0
-        assert results[3][:2] == fast[:2] and results[3][2] > 0
         assert await executor.decide(correct, observation, results[1][1]) == (
             "UP",
             [[4, 5], [4, 5]],
@@ -193,12 +156,6 @@ def test_only_parent_can_signal_service_unavailability():
         "direction": "UP",
         "memory": ["a"],
     }
-    assert (
-        parse_worker_response(
-            b'{"direction":"UP","memory":null,"duration_ms":1}', ["UP"]
-        )["error"]["code"]
-        == "result"
-    )
 
 
 def test_executor_reads_local_settings_and_prefers_environment(tmp_path, monkeypatch):
@@ -223,3 +180,95 @@ def test_executor_reads_local_settings_and_prefers_environment(tmp_path, monkeyp
     executor = Executor(8768, "fixture-explicit")
     assert executor.token == "fixture-explicit"
     assert executor.port == 8768
+
+
+def test_online_executor_cancels_worker_when_match_releases_call(monkeypatch):
+    from backend.training.runner import Runner
+
+    async def scenario():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        requests = asyncio.StreamReader()
+        responses = asyncio.StreamReader()
+
+        async def execute(_job):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+
+        class Writer:
+            def __init__(self, sink):
+                self.sink = sink
+
+            def write(self, data):
+                self.sink.feed_data(data)
+
+            async def drain(self):
+                pass
+
+            def close(self):
+                self.sink.feed_eof()
+
+        runner = Runner(b"test-token")
+        receipt = None
+
+        async def connect(*_args, **_kwargs):
+            nonlocal receipt
+            receipt = asyncio.create_task(runner.handle(requests, Writer(responses)))
+            return responses, Writer(requests)
+
+        monkeypatch.setattr("backend.training.runner.execute", execute)
+        monkeypatch.setattr(
+            "backend.training.executor.asyncio.open_connection", connect
+        )
+        executor = Executor(8765, "test-token")
+        observation = {"self": {"allowed_directions": ["UP"]}}
+        decision = asyncio.create_task(
+            executor.decide("code", observation, None, online=True)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 1)
+            decision.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await decision
+            await asyncio.wait_for(stopped.wait(), 0.25)
+            assert receipt is not None
+            await asyncio.wait_for(receipt, 0.25)
+            assert runner.pending == 0
+        finally:
+            if receipt is not None:
+                receipt.cancel()
+                await asyncio.gather(receipt, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("online", [False, True])
+def test_online_worker_can_return_after_training_deadline(online, monkeypatch):
+    from backend.training.runner import execute
+
+    worker = """import sys, time
+sys.stdin.buffer.readline()
+sys.stdout.buffer.write(b'ready\\n')
+sys.stdout.buffer.flush()
+time.sleep(0.2)
+sys.stdout.buffer.write(b'{"direction":"UP","memory":null}\\n')
+sys.stdout.buffer.flush()
+"""
+    monkeypatch.setattr("backend.training.runner.WORKER", worker)
+    reply = asyncio.run(
+        execute(
+            {
+                "state": {"self": {"allowed_directions": ["UP"]}},
+                "online": online,
+                "measure": True,
+            }
+        )
+    )
+    if online:
+        assert reply.pop("elapsed_ms") >= 190
+        assert reply == {"direction": "UP", "memory": None}
+    else:
+        assert reply["error"]["code"] == "timeout"

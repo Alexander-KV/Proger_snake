@@ -1,86 +1,134 @@
 import asyncio
 
-import pytest
-
-from backend.training.executor import AlgorithmError
-from backend.training.maps import ArenaConfig, generate_map
-from backend.training.runs import make_turn, update_decision_stats
+from backend.training.state import ArenaState, Snake
 
 
-def test_counts_skips_distinguishes_errors_and_aggregates_measured_times():
-    stats = update_decision_stats({}, ["1", "2"], {}, {"1": 12}, 0)
-    old_stats = stats
-    stats = update_decision_stats(stats, ["1"], {}, {"1": 84}, 1)
-    stats = update_decision_stats(
-        stats, ["1"], {"1": {"code": "timeout"}}, {"1": 102}, 2
-    )
-    stats = update_decision_stats(stats, ["1"], {"1": {"code": "runtime"}}, {}, 3)
+def test_late_decision_survives_ticks_and_next_call_sees_applied_move():
+    from backend.training.runs import OnlineDecisions
 
-    assert old_stats["1"]["decisions"] == 1
-    assert stats["2"] == old_stats["2"]
-    assert stats["1"] == {
-        "decisions": 4,
-        "missed": 2,
-        "timeouts": 1,
-        "errors": 1,
-        "slow": 2,
-        "sampled": 3,
-        "last_ms": None,
-        "avg_ms": pytest.approx((12 + 84 + 102) / 3),
-        "max_ms": 102,
-        "last_slow_tick": 2,
-        "budget_ms": 100,
-    }
+    async def play():
+        release = asyncio.Event()
+        observed = []
 
+        class Executor:
+            async def decide(self, source, state, memory, *, online):
+                observed.append((state["tick"], state["self"]["head"], memory))
+                await release.wait()
+                return "DOWN", {"used": True}
 
-def test_simultaneous_decisions_with_timing_and_fallback():
-    async def scenario():
-        state = generate_map(
-            ArenaConfig(width=12, height=12, snake_count=4), 5, empty=True
+        state = ArenaState(
+            width=12,
+            height=12,
+            snakes=(
+                Snake(id=1, name="А", body=((2, 2), (1, 2)), direction="RIGHT"),
+                Snake(id=2, name="Б", body=((2, 8), (1, 8)), direction="RIGHT"),
+            ),
         )
-        arrived = set()
-        all_arrived = asyncio.Event()
+        decisions = OnlineDecisions(Executor())
+        memories = {}
+        try:
+            for _ in range(2):
+                decisions.start(state, {1: "A", 2: "B"}, memories)
+                await asyncio.sleep(0)
+                turn, consumed = decisions.resolve(state, memories)
+                state, memories, _ = turn
+                await decisions.commit(state, consumed)
+            assert state.snakes[0].body[0] == (4, 2)
+            assert len(observed) == 2
 
-        class ExecutorFixture:
-            async def decide_timed(self, source, observation, memory, *, online):
-                assert online and observation["tick"] == 0
-                id = observation["self"]["id"]
-                arrived.add(id)
-                if len(arrived) == 4:
-                    all_arrived.set()
-                await all_arrived.wait()
-                if source == "timeout":
-                    raise AlgorithmError("timeout", "Таймаут", duration_ms=101)
-                if source == "invalid":
-                    raise AlgorithmError(
-                        "direction", "Неверное направление", duration_ms=3
-                    )
-                duration = 1 if source == "fast" else 90
-                return observation["self"]["direction"], {"tick": 0}, duration
+            release.set()
+            await asyncio.sleep(0)
+            turn, consumed = decisions.resolve(state, memories)
+            state, memories, _ = turn
+            await decisions.commit(state, consumed)
+            assert state.snakes[0].body[0] == (4, 3)
 
-        durations = {}
-        old_memories = {str(id): {"saved": id} for id in (3, 4)}
-        sources = {1: "fast", 2: "slow", 3: "timeout", 4: "invalid"}
-        async with asyncio.timeout(2):
-            next_state, memories, errors = await make_turn(
-                ExecutorFixture(),
-                state,
-                sources,
-                old_memories,
-                online=True,
-                durations=durations,
-            )
+            decisions.start(state, {1: "A", 2: "B"}, memories)
+            await asyncio.sleep(0)
+            assert observed[2] == (3, [4, 3], {"used": True})
+        finally:
+            await decisions.close()
 
-        assert next_state.tick == 1 and all(snake.alive for snake in next_state.snakes)
-        assert [snake.direction for snake in next_state.snakes] == [
-            snake.direction for snake in state.snakes
-        ]
-        assert {team: memories[team] for team in old_memories} == old_memories
-        assert set(errors) == {"3", "4"}
-        assert durations == {"1": 1, "2": 90, "3": 101, "4": 3}
-        stats = update_decision_stats({}, memories, errors, durations, tick=state.tick)
-        assert stats["2"]["slow"] == 1 and stats["2"]["missed"] == 0
-        assert stats["3"]["last_slow_tick"] == 0 and stats["3"]["missed"] == 1
-        assert stats["4"]["errors"] == 1 and stats["4"]["slow"] == 0
+    asyncio.run(play())
 
-    asyncio.run(scenario())
+
+def test_wall_collision_cancels_pending_call_for_dead_snake():
+    from backend.training.runs import OnlineDecisions
+
+    async def play():
+        stopped = asyncio.Event()
+
+        class Executor:
+            async def decide(self, source, state, memory, *, online):
+                if source == "B":
+                    return "UP", None
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopped.set()
+
+        state = ArenaState(
+            width=12,
+            height=12,
+            snakes=(
+                Snake(id=1, name="А", body=((11, 2),), direction="RIGHT"),
+                Snake(id=2, name="Б", body=((3, 0),), direction="RIGHT"),
+            ),
+        )
+        decisions = OnlineDecisions(Executor())
+        try:
+            decisions.start(state, {1: "A", 2: "B"}, {})
+            await asyncio.sleep(0)
+            turn, consumed = decisions.resolve(state, {})
+            state, _, _ = turn
+            await decisions.commit(state, consumed)
+            assert all(not snake.alive for snake in state.snakes)
+            assert stopped.is_set()
+        finally:
+            await decisions.close()
+
+    asyncio.run(play())
+
+
+def test_training_moves_on_deadline_and_manual_step_can_be_stopped():
+    from backend.training.runs import Run
+
+    async def play():
+        running = asyncio.Event()
+        stopped = asyncio.Event()
+
+        class Executor:
+            async def decide(self, source, state, memory, **options):
+                running.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopped.set()
+
+            async def bot(self, bot, state, seed):
+                return state["self"]["direction"]
+
+        state = ArenaState(
+            width=12,
+            height=12,
+            snakes=(
+                Snake(id=1, name="А", body=((2, 2),), direction="RIGHT"),
+                Snake(id=2, name="Б", body=((2, 8),), direction="RIGHT"),
+            ),
+        )
+        run = Run("test", 1, state, "A", {2: "hunter"})
+        executor = Executor()
+        try:
+            result = await run.step(executor, 80)
+            assert result["arena"]["snakes"][0]["head"] == [3, 2]
+            assert running.is_set()
+            manual = asyncio.create_task(run.step(executor, None))
+            await asyncio.sleep(0)
+            assert not manual.done()
+            await run.close()
+            assert await manual is None
+            assert stopped.is_set()
+        finally:
+            await run.close()
+
+    asyncio.run(play())

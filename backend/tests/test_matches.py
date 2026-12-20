@@ -16,7 +16,7 @@ from backend.models import Match, MatchRound
 ORIGIN = {"origin": "http://testserver"}
 
 
-def register(client, name, role="team"):
+def register(client, name, role="participant"):
     response = client.post(
         "/api/auth/register",
         json={"username": name, "name": name, "password": "pass", "role": role},
@@ -34,11 +34,11 @@ def send(socket, kind, payload, key=None):
             return response
 
 
-def create(socket, role="organizer_observer", capacity=2, key=None):
+def create(socket, capacity=2, key=None):
     return send(
         socket,
         "create_match",
-        {"organizer_role": role, "capacity": capacity, "board_size": 24},
+        {"capacity": capacity, "board_size": 24},
         key,
     )
 
@@ -59,11 +59,13 @@ def server(tmp_path):
 
 def test_socket_requires_session_and_origin(server):
     valid = register(server, "Team1")
-    with pytest.raises(WebSocketDisconnect):
-        with server.websocket_connect(
+    with (
+        pytest.raises(WebSocketDisconnect),
+        server.websocket_connect(
             "/api/ws", headers=valid | {"origin": "http://foreign.test"}
-        ):
-            pass
+        ),
+    ):
+        pass
     with server.websocket_connect("/api/ws", headers=ORIGIN | {"cookie": ""}) as socket:
         assert socket.receive()["code"] == 1008
     with server.websocket_connect("/api/ws", headers=valid) as socket:
@@ -78,49 +80,48 @@ def test_snapshots_create_retry_join_leave_and_close(server):
         server.websocket_connect("/api/ws", headers=player) as b,
     ):
         assert subscribe(b, "list")["matches"] == []
-        assert create(b)["code"] == "forbidden"
-        assert create(a, role="organizer_player")["code"] == "forbidden"
         key = uuid4().hex
         match = create(a, key=key)["payload"]["id"]
         assert b.receive_json()["payload"]["matches"][0]["participant_count"] == 0
         assert create(a, key=key)["payload"]["id"] == match
         assert create(a, capacity=3, key=key)["code"] == "request_id_reused"
-        assert create(a)["code"] == "active_match"
-        lobby = subscribe(a, "lobby", match_id=match)
-        assert lobby["board_size"] == 24
-        assert lobby["my_role"] == "organizer_observer"
-        assert lobby["participants"] == []
-        assert send(a, "join_match", {"match_id": match})["code"] == "forbidden"
+        assert subscribe(a, "lobby", match_id=match)["board_size"] == 24
 
+        assert subscribe(b, "lobby", match_id=match)["my_role"] == "spectator"
         assert (
-            send(b, "subscribe", {"view": "lobby", "match_id": match})["code"]
-            == "forbidden"
+            send(b, "join_match", {"match_id": match, "invited": True})["payload"]["id"]
+            == match
         )
-        assert send(b, "join_match", {"match_id": match})["payload"]["id"] == match
-        assert a.receive_json()["payload"]["participant_count"] == 1
+        joined = a.receive_json()["payload"]
+        assert joined["participant_count"] == 1
+        assert joined["participants"][0]["invited"] is True
         assert send(b, "join_match", {"match_id": match})["payload"]["id"] == match
         assert subscribe(b, "lobby", match_id=match)["my_role"] == "participant"
         assert send(b, "close_match", {"match_id": match})["code"] == "forbidden"
         assert send(b, "leave_match", {"match_id": match})["type"] == "result"
         assert a.receive_json()["payload"]["participant_count"] == 0
         assert send(b, "join_match", {"match_id": match})["type"] == "result"
-        assert subscribe(b, "lobby", match_id=match)["participant_count"] == 1
+        assert (
+            subscribe(b, "lobby", match_id=match)["participants"][0]["invited"] is False
+        )
         assert send(a, "close_match", {"match_id": match})["type"] == "result"
         assert b.receive_json()["code"] == "match_closed"
         assert subscribe(b, "list") == {"matches": [], "current_match_id": None}
 
 
 def test_last_slot_and_team_membership_are_atomic(server):
-    headers = [register(server, f"Host{i}", "organizer") for i in range(2)]
-    headers += [register(server, f"Team{i}") for i in range(3)]
+    headers = [register(server, "Host", "organizer")] + [
+        register(server, f"Team{i}") for i in range(4)
+    ]
     with ExitStack() as stack:
         sockets = [
             stack.enter_context(server.websocket_connect("/api/ws", headers=h))
             for h in headers
         ]
         first = create(sockets[0])["payload"]["id"]
-        second = create(sockets[1])["payload"]["id"]
-        assert send(sockets[4], "join_match", {"match_id": first})["type"] == "result"
+        second = create(sockets[0])["payload"]["id"]
+
+        assert send(sockets[1], "join_match", {"match_id": first})["type"] == "result"
 
         def race(*entries):
             barrier = Barrier(len(entries))
@@ -140,7 +141,7 @@ def test_last_slot_and_team_membership_are_atomic(server):
             "match_full",
         }
         winner = next(
-            s for s in sockets[2:] if subscribe(s, "list")["current_match_id"] == first
+            s for s in sockets[2:4] if subscribe(s, "list")["current_match_id"] == first
         )
         winner_headers = headers[sockets.index(winner)]
         assert send(winner, "leave_match", {"match_id": first})["type"] == "result"
@@ -160,14 +161,16 @@ def test_reconnect_after_restart_gets_current_snapshot(tmp_path):
         with client.websocket_connect("/api/ws", headers=guest) as socket:
             assert send(socket, "join_match", {"match_id": match})["type"] == "result"
 
-    with TestClient(create_app(path)) as client:
-        with client.websocket_connect("/api/ws", headers=host) as socket:
-            snapshot = subscribe(socket, "lobby", match_id=match)
-            assert snapshot["participants"][0]["name"] == "Guest"
+    with (
+        TestClient(create_app(path)) as client,
+        client.websocket_connect("/api/ws", headers=host) as socket,
+    ):
+        snapshot = subscribe(socket, "lobby", match_id=match)
+        assert snapshot["participants"][0]["name"] == "Guest"
 
 
 def test_socket_closes_on_logout(server):
-    host = register(server, "Host")
+    host = register(server, "Host", "organizer")
     with server.websocket_connect("/api/ws", headers=host) as socket:
         assert subscribe(socket, "list")["matches"] == []
         assert server.post("/api/auth/logout", headers=host).status_code == 204
@@ -178,7 +181,7 @@ def test_socket_closes_on_session_expiry(server, tmp_path):
     import sqlite3
     import time
 
-    host = register(server, "Host")
+    host = register(server, "Host", "organizer")
     with sqlite3.connect(tmp_path / "matches.db") as db:
         db.execute("UPDATE sessions SET expires = ?", (time.time() + 0.5,))
 
@@ -226,47 +229,67 @@ def test_invalid_command_preserves_subscription(server):
     with server.websocket_connect("/api/ws", headers=host) as socket:
         assert subscribe(socket, "list")["matches"] == []
         assert create(socket, capacity=5)["code"] == "invalid_request"
-        assert create(socket, role="participant")["code"] == "invalid_request"
         match_id = create(socket)["payload"]["id"]
-        assert socket.receive_json()["payload"]["current_match_id"] == match_id
+        updated = socket.receive_json()["payload"]
+        assert updated["current_match_id"] is None
+        assert updated["matches"][0]["id"] == match_id
 
 
-def test_organizer_starts_with_two_players_and_can_cancel_preparation(server):
+def test_organizer_starts_with_two_players_and_can_pause_and_resume_preparation(server):
     host = register(server, "Host", "organizer")
-    player, second, other = [
-        register(server, name) for name in ("Player", "Second", "Other")
+    player, other, viewer = [
+        register(server, name) for name in ("Player", "Other", "Viewer")
     ]
     with (
         server.websocket_connect("/api/ws", headers=host) as a,
         server.websocket_connect("/api/ws", headers=player) as b,
         server.websocket_connect("/api/ws", headers=other) as c,
-        server.websocket_connect("/api/ws", headers=second) as d,
+        server.websocket_connect("/api/ws", headers=viewer) as d,
     ):
         match = create(a, capacity=4)["payload"]["id"]
         target = {"match_id": match}
-        start = target | {"preparation_minutes": 1}
+        start = target
         assert send(a, "start_preparation", start)["code"] == "not_enough_players"
         assert send(b, "join_match", target)["type"] == "result"
-        assert send(a, "start_preparation", start)["code"] == "not_enough_players"
-        assert send(d, "join_match", target)["type"] == "result"
         assert send(b, "start_preparation", start)["code"] == "forbidden"
         assert subscribe(a, "lobby", **target)["minimum_players"] == 2
         assert subscribe(b, "lobby", **target)["status"] == "waiting"
+        assert send(c, "join_match", target)["type"] == "result"
+        assert b.receive_json()["payload"]["participant_count"] == 2
 
         assert send(a, "start_preparation", start)["type"] == "result"
         countdown = b.receive_json()["payload"]
         assert countdown["status"] == "preparing"
         assert countdown["preparation_ends_at"] > countdown["server_time"]
-        assert send(c, "join_match", target)["code"] == "match_not_waiting"
+        assert subscribe(d, "lobby", **target)["my_role"] == "spectator"
+        assert send(d, "join_match", target)["code"] == "match_not_waiting"
         assert send(b, "leave_match", target)["code"] == "match_not_waiting"
-        assert send(b, "cancel_preparation", target)["code"] == "forbidden"
+        assert send(b, "pause_preparation", target)["code"] == "forbidden"
 
-        assert send(a, "cancel_preparation", target)["type"] == "result"
-        reopened = b.receive_json()["payload"]
-        assert reopened["status"] == "waiting"
-        assert reopened["preparation_ends_at"] is None
-        assert send(c, "join_match", target)["type"] == "result"
-        assert send(a, "start_preparation", start)["type"] == "result"
+        assert send(a, "pause_preparation", target)["type"] == "result"
+        paused = b.receive_json()["payload"]
+        assert paused["status"] == "preparation_paused"
+        assert paused["preparation_ends_at"] is None
+        assert paused["versions"] == []
+        assert 590 < paused["preparation_remaining_seconds"] <= 600
+        assert send(d, "join_match", target)["code"] == "match_not_waiting"
+        assert send(b, "leave_match", target)["code"] == "match_not_waiting"
+        assert (
+            send(b, "submit_version", target | {"source": "code"})["code"]
+            == "preparation_ended"
+        )
+        assert send(b, "resume_preparation", target)["code"] == "forbidden"
+        assert send(a, "resume_preparation", target)["type"] == "result"
+        resumed = b.receive_json()["payload"]
+        assert resumed["status"] == "preparing"
+        assert (
+            abs(
+                resumed["preparation_ends_at"]
+                - resumed["server_time"]
+                - paused["preparation_remaining_seconds"]
+            )
+            < 1
+        )
         assert send(a, "close_match", target)["type"] == "result"
         assert subscribe(b, "list") == {"matches": [], "current_match_id": None}
 
@@ -314,10 +337,62 @@ def test_legacy_round_resumes_and_finishes_after_restart(tmp_path, monkeypatch, 
         while current["status"] != "finished":
             current = b.receive_json()["payload"]
         assert 0 < current["game"]["tick"] <= 3
-        assert current["rules"] is None and current["arena"] is None
         assert [snake["name"] for snake in current["game"]["snakes"]] == [
             "Host",
             "Guest",
         ]
         assert subscribe(b, "list")["current_match_id"] is None
         assert subscribe(b, "lobby", **target)["status"] == "finished"
+
+
+def test_ping_returns_matching_response(server):
+    headers = register(server, "TeamPing")
+    key = uuid4().hex
+    with server.websocket_connect("/api/ws", headers=headers) as socket:
+        assert send(socket, "ping", {}, key) == {
+            "type": "result",
+            "request_id": key,
+            "payload": {},
+        }
+
+
+def test_organizer_can_save_and_use_rectangular_map(server):
+    host = register(server, "MapHost", "organizer")
+    draft = {
+        "config": {"width": 20, "height": 12, "snake_count": 2},
+        "seed": 42,
+        "objects": [{"cell": [10, 5], "kind": "water"}],
+    }
+    invalid_draft = {**draft, "objects": [{"cell": [3, 2], "kind": "water"}]}
+    invalid = server.post(
+        "/api/training/maps",
+        headers=host,
+        json={"name": "Река", "draft": invalid_draft},
+    )
+    assert invalid.status_code == 422
+    saved = server.post(
+        "/api/training/maps", headers=host, json={"name": "Река", "draft": draft}
+    )
+    assert saved.status_code == 201
+    assert saved.json()["arena"]["water"] == [[10, 5]]
+    map_id = saved.json()["id"]
+    outsider = register(server, "OtherHost", "organizer")
+    assert (
+        server.delete(f"/api/training/maps/{map_id}", headers=outsider).status_code
+        == 404
+    )
+    with server.websocket_connect("/api/ws", headers=host) as socket:
+        request_id = uuid4().hex
+        settings = {"capacity": 2, "map_draft": draft}
+        match = send(socket, "create_match", settings, request_id)
+        assert match["type"] == "result"
+        assert (
+            server.delete(f"/api/training/maps/{map_id}", headers=host).status_code
+            == 204
+        )
+        assert (
+            send(socket, "create_match", settings, request_id)["payload"]
+            == match["payload"]
+        )
+        lobby = subscribe(socket, "lobby", match_id=match["payload"]["id"])
+        assert (lobby["board_size"], lobby["board_height"]) == (20, 12)
