@@ -349,9 +349,14 @@ def test_multiple_rounds_keep_versions_and_separate_replays(
         now += minutes * 60
         with Session(engine) as db:
             assert advance_round(db, match) == (now + 3, True, True)
+            countdown = snapshot(db, 2, view)
             now += 3
             assert advance_round(db, match) == (now, True, True)
             round_number = db.get_one(Match, match).round_number
+            if round_number == 2:
+                running = snapshot(db, 2, view)
+                assert countdown["round_results"] == running["round_results"]
+                assert [result["number"] for result in running["round_results"]] == [1]
             game = db.get_one(MatchRound, match).game
             state = decode_state(game["state"])
             assert state.tick_limit == ticks

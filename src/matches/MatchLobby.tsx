@@ -160,7 +160,7 @@ function MatchLobbyContent({
   const waiting = data.status === 'waiting'
   const onBreak = data.status === 'break'
   const completedRounds =
-    (onBreak || finished) && data.arena
+    (onBreak || finished) && (data.arena || data.game)
       ? [...data.round_results, { ...data, number: data.round_number }]
       : data.round_results
   const archived =
@@ -797,7 +797,22 @@ function ArchivedRound({ data }: { data: MatchLobbyData }) {
   if (data.finish_reason === 'not_enough_algorithms') {
     return <p>Раунд пропущен. Для игры нужны алгоритмы хотя бы двух команд.</p>
   }
-  if (!playback.arena) return null
+  if (!playback.arena) {
+    if (!data.game) return null
+    return (
+      <>
+        <div className="match-lobby match-archived-round">
+          <MatchArena data={data} />
+          <MatchScores
+            game={data.game}
+            finished
+            organizerId={data.organizer.id}
+          />
+        </div>
+        <p className="match-muted">Кадры повтора не сохранены.</p>
+      </>
+    )
+  }
   return (
     <div className="match-lobby match-archived-round">
       <MatchRoundArena
@@ -807,6 +822,9 @@ function ArchivedRound({ data }: { data: MatchLobbyData }) {
         playback={playback}
       />
       <ArenaResults arena={playback.arena} snakeColors={data.snake_colors} />
+      {!playback.available && (
+        <p className="match-muted">Кадры повтора не сохранены.</p>
+      )}
     </div>
   )
 }

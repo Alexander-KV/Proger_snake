@@ -317,18 +317,13 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         else {}
     )
     schedule = round_schedule(match)
-    results = (
-        ()
-        if match.status in ("running", "countdown")
-        and not (match.rules and match.rules.get("championship"))
-        else db.exec(
-            select(MatchRoundResult)
-            .where(
-                MatchRoundResult.match_id == match.id,
-                MatchRoundResult.number < match.round_number,
-            )
-            .order_by(MatchRoundResult.number)
+    results = db.exec(
+        select(MatchRoundResult)
+        .where(
+            MatchRoundResult.match_id == match.id,
+            MatchRoundResult.number < match.round_number,
         )
+        .order_by(MatchRoundResult.number)
     )
     archived = [
         {

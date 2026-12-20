@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useId, type CSSProperties, type ReactNode } from 'react'
 import { SnakeSegment } from '../training/SnakeSegment'
 import MatchCountdown from './MatchCountdown'
 import type { Cell, MatchLobbyData } from './socket'
@@ -17,11 +17,12 @@ export default function MatchArena({
   status?: ReactNode
 }) {
   const game = data.game
+  const titleId = useId()
 
   return (
-    <section className="match-field" aria-labelledby="match-field-title">
+    <section className="match-field" aria-labelledby={titleId}>
       <div className="match-field-caption">
-        <h2 id="match-field-title" tabIndex={-1}>
+        <h2 id={titleId} tabIndex={-1}>
           {data.status === 'waiting' ? 'Размер карты' : 'Игровая карта'}
         </h2>
         <span>
