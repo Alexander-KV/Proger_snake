@@ -16,6 +16,7 @@ import {
   type MatchSocket,
 } from '../matches/socket'
 import { AlgorithmEditor, template } from './AlgorithmEditor'
+import AlgorithmAssistant from './AlgorithmAssistant'
 import AlgorithmHelp from './AlgorithmHelp'
 import { MatchRules } from '../matches/MatchGuide'
 import {
@@ -403,6 +404,9 @@ export default function AlgorithmWorkspace({
         <section className="algorithm-panel" aria-labelledby="algorithm-title">
           <div className="training-heading">
             <h3 id="algorithm-title">Алгоритм команды</h3>
+            {controllerMode === 'python' && (
+              <AlgorithmAssistant visible={tab === 'editor'} />
+            )}
           </div>
           {allowedControllers.length > 1 ? (
             <fieldset className="controller-switch">

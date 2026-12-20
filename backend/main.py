@@ -26,6 +26,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from backend.assistant import make_assistant_router
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
 from backend.matches import replay_frames, round_statistics
@@ -157,6 +158,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     matches = MatchSocket(engine, executor)
     app.include_router(make_router(engine, executor))
     app.include_router(make_neural_router(engine, executor))
+    app.include_router(make_assistant_router(engine))
     app.include_router(matches.router)
 
     @app.middleware("http")
