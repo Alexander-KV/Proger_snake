@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const musicKey = 'snake-arena.music'
 const effectsKey = 'snake-arena.sound-effects'
-export const menuTransitionDuration = 400
+const musicFadeDuration = 400
 
 function savedVolume(key: string, defaultVolume: number) {
   try {
@@ -69,14 +69,14 @@ export default function useMenuAudio(onMainScreen: boolean) {
     const fade = () => {
       const progress = Math.min(
         1,
-        (performance.now() - started) / menuTransitionDuration,
+        (performance.now() - started) / musicFadeDuration,
       )
       musicFade.current = initial + (target - initial) * progress
       audio.volume = musicLevel.current * musicFade.current
       if (progress < 1) frame = requestAnimationFrame(fade)
     }
     frame = requestAnimationFrame(fade)
-    const timer = window.setTimeout(finish, menuTransitionDuration)
+    const timer = window.setTimeout(finish, musicFadeDuration)
     return () => {
       window.clearTimeout(timer)
       cancelAnimationFrame(frame)

@@ -44,11 +44,6 @@
   border-block-start: 1px solid #d7d2d4;
 }
 
-.number-field-buttons button:hover:not(:disabled) {
-  background: #faf0f2;
-  color: var(--color-accent);
-}
-
 .number-field-buttons button:focus-visible,
 .number-field-control input:focus-visible {
   outline: 2px solid var(--color-accent);

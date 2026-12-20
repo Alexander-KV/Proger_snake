@@ -575,6 +575,7 @@
 }
 
 .training-settings-panel summary {
+  padding: 0.25rem 0.4rem;
   cursor: pointer;
   font-weight: 700;
 }

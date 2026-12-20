@@ -17,7 +17,7 @@ import {
   openMatchRoute,
   watchMatchRoute,
 } from './matches/routes'
-import useMenuAudio, { menuTransitionDuration } from './useMenuAudio'
+import useMenuAudio from './useMenuAudio'
 import './App.css'
 
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
@@ -102,8 +102,6 @@ function App() {
   const [sessionLoading, setSessionLoading] = useState(true)
   const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
   const [activeSection, setActiveSection] = useState<number | null>(null)
-  const [transition, setTransition] = useState<'section' | 'menu' | null>(null)
-  const pendingNavigation = useRef<number>(undefined)
   const isMainMenu = matchRoute === null && activeSection === null
   const {
     musicRef,
@@ -112,7 +110,7 @@ function App() {
     changeMusic,
     changeEffects,
     playHover,
-  } = useMenuAudio(transition === 'menu' || (transition === null && isMainMenu))
+  } = useMenuAudio(isMainMenu)
   useEffect(() => {
     fetch('/api/auth/me')
       .then(async (response) => {
@@ -120,17 +118,6 @@ function App() {
       })
       .catch(() => {})
       .finally(() => setSessionLoading(false))
-  }, [])
-  useEffect(() => {
-    if (!transition) return
-    const timer = window.setTimeout(
-      () => setTransition(null),
-      menuTransitionDuration,
-    )
-    return () => window.clearTimeout(timer)
-  }, [transition])
-  useEffect(() => {
-    return () => window.clearTimeout(pendingNavigation.current)
   }, [])
 
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -159,15 +146,13 @@ function App() {
     )
 
   function openSection(index: number) {
-    if (sessionLoading || transition) return
+    if (sessionLoading) return
     if (!team && !sections[index].public) {
       setPendingSection(index)
       setAuthMode('required')
       return
     }
-    animateMenuTransition('section', () => {
-      if (getMatchRoute() === null) showSection(index)
-    })
+    showSection(index)
   }
 
   function showSection(index: number) {
@@ -190,28 +175,6 @@ function App() {
   const [logoutPending, setLogoutPending] = useState(false)
   const [logoutError, setLogoutError] = useState(false)
 
-  function cancelMenuTransition() {
-    window.clearTimeout(pendingNavigation.current)
-    pendingNavigation.current = undefined
-    setTransition(null)
-  }
-
-  function animateMenuTransition(
-    direction: 'section' | 'menu',
-    navigate: () => void,
-  ) {
-    cancelMenuTransition()
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      navigate()
-      return
-    }
-    setTransition(direction)
-    pendingNavigation.current = window.setTimeout(() => {
-      pendingNavigation.current = undefined
-      navigate()
-    }, menuTransitionDuration / 4)
-  }
-
   async function confirmLogout() {
     setLogoutPending(true)
     setLogoutError(false)
@@ -222,7 +185,6 @@ function App() {
         return
       }
       logoutDialog.current?.close()
-      cancelMenuTransition()
       setTeam(null)
       openMatchRoute(null)
       setActiveSection(null)
@@ -239,7 +201,6 @@ function App() {
   }
 
   function navigateToMenu(scrollToTop: boolean) {
-    if (transition === 'menu') return
     const previous =
       matchRoute === 'training'
         ? 5
@@ -250,34 +211,18 @@ function App() {
             : matchRoute !== null
               ? 1
               : activeSection
-    const showMenu = () => {
-      openMatchRoute(null)
-      setActiveSection(null)
-      if (scrollToTop) window.scrollTo(0, 0)
-      requestAnimationFrame(() => {
-        if (previous !== null)
-          buttonRefs.current[previous]?.focus({ preventScroll: true })
-      })
-    }
-    if (isMainMenu) {
-      cancelMenuTransition()
-      showMenu()
-      return
-    }
-    animateMenuTransition('menu', showMenu)
+    openMatchRoute(null)
+    setActiveSection(null)
+    if (scrollToTop) window.scrollTo(0, 0)
+    requestAnimationFrame(() => {
+      if (previous !== null)
+        buttonRefs.current[previous]?.focus({ preventScroll: true })
+    })
   }
 
   return (
     <div className="app-shell">
       <audio ref={musicRef} src={menuMusic} preload="none" loop />
-      {transition && (
-        <div
-          key={transition}
-          className="menu-blink"
-          style={{ animationDuration: `${menuTransitionDuration}ms` }}
-          aria-hidden="true"
-        />
-      )}
       {authMode && (
         <AuthDialog
           key={authMode}

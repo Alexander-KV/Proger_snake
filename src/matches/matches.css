@@ -57,19 +57,11 @@
   color: var(--color-ink);
 }
 
-.match-button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
 .match-button.is-primary {
+  --control-hover-fill: #841428;
+  --control-hover-color: white;
   border-color: var(--color-accent);
   background: var(--color-accent);
-  color: white;
-}
-
-.match-button.is-primary:hover:not(:disabled) {
-  background: #841428;
   color: white;
 }
 
@@ -148,7 +140,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.2rem 0.6rem 0.2rem 0;
+  padding: 0.25rem 0.6rem;
   cursor: pointer;
 }
 
@@ -229,12 +221,6 @@
 
 .match-table tbody tr:is(:hover, :focus-within) {
   background: #faf6f7;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .match-table tbody tr {
-    transition: background-color var(--ui-duration) var(--ui-easing);
-  }
 }
 
 @media (max-width: 650px) {

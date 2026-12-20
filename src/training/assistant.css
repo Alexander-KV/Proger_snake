@@ -7,7 +7,6 @@
   white-space: nowrap;
 }
 
-.assistant-launcher:hover,
 .assistant-launcher[aria-expanded='true'] {
   background: #fff3f5;
 }
@@ -50,11 +49,13 @@
 }
 
 .assistant-chat {
+  --assistant-width: min(27rem, calc(100% - 1.5rem));
+  --assistant-height: min(36rem, calc(100dvh - 1.5rem));
   position: fixed;
   inset: auto max(0.75rem, env(safe-area-inset-right))
     max(0.75rem, env(safe-area-inset-bottom)) auto;
-  inline-size: min(27rem, calc(100% - 1.5rem));
-  block-size: min(36rem, calc(100dvh - 1.5rem));
+  inline-size: var(--assistant-width);
+  block-size: var(--assistant-height);
   margin: 0;
   overflow: hidden;
   background: white;
@@ -64,41 +65,84 @@
   box-shadow: 0 1.15rem 3rem #38202a2b;
 }
 
+.assistant-chat[data-positioned] {
+  inset: clamp(0px, var(--assistant-top), calc(100% - var(--assistant-height)))
+    auto auto
+    clamp(0px, var(--assistant-left), calc(100% - var(--assistant-width)));
+}
+
+.assistant-chat[data-expanded] {
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100dvh;
+  border: 0;
+  box-shadow: none;
+}
+
 .assistant-chat:popover-open {
+  display: block;
+}
+
+.assistant-surface {
   display: grid;
+  block-size: 100%;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  background: white;
 }
 
 .assistant-header {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.45rem;
   padding: 0.65rem 0.85rem;
   border-bottom: 1px solid #e8dee1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.assistant-chat[data-dragging] .assistant-header {
+  cursor: grabbing;
+}
+
+.assistant-chat[data-expanded] .assistant-header {
+  cursor: default;
+  touch-action: auto;
 }
 
 .assistant-header h3 {
   flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 1.08rem;
   font-weight: 700;
 }
 
+.assistant-header h3:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.assistant-expand,
 .assistant-close {
-  position: relative;
-  inline-size: 2.5rem;
   block-size: 2.5rem;
   flex: none;
+}
+
+.assistant-expand {
+  padding-inline: 0.5rem;
+  color: var(--color-accent);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.assistant-close {
+  inline-size: 2.5rem;
   color: var(--color-ink);
 }
 
-.assistant-close:hover {
-  background: #fff3f5;
-  color: var(--color-accent);
-}
-
-.assistant-close::before,
-.assistant-close::after {
+.assistant-close-mark::before,
+.assistant-close-mark::after {
   position: absolute;
   inset: calc(50% - 0.06rem) calc(50% - 0.45rem);
   background: currentColor;
@@ -106,7 +150,7 @@
   content: '';
 }
 
-.assistant-close::after {
+.assistant-close-mark::after {
   transform: rotate(-45deg);
 }
 
@@ -205,6 +249,18 @@
   border-top: 1px solid #e8dee1;
 }
 
+.assistant-chat[data-expanded]
+  :is(.assistant-intro, .assistant-thread, .assistant-waiting) {
+  max-inline-size: 54rem;
+  margin-inline: auto;
+}
+
+.assistant-chat[data-expanded] .assistant-form {
+  inline-size: min(100%, 56rem);
+  margin-inline: auto;
+  padding-block-end: max(0.85rem, env(safe-area-inset-bottom));
+}
+
 .assistant-compose,
 .assistant-send {
   display: flex;
@@ -267,39 +323,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .assistant-chat {
-    transform-origin: right bottom;
-    transition:
-      display var(--ui-duration) allow-discrete,
-      overlay var(--ui-duration) allow-discrete,
-      opacity var(--ui-duration) var(--ui-easing),
-      transform var(--ui-duration) var(--ui-easing);
-    opacity: 0;
-    transform: translateY(0.6rem) scale(0.985);
-  }
-
-  .assistant-chat:popover-open {
-    opacity: 1;
-    transform: none;
-  }
-
-  @starting-style {
-    .assistant-chat:popover-open {
-      opacity: 0;
-      transform: translateY(0.6rem) scale(0.985);
-    }
-  }
-
   .assistant-launcher .assistant-robot-face {
-    transition: transform var(--ui-duration) var(--ui-easing);
+    transition: transform var(--control-transition-duration)
+      var(--motion-easing);
   }
 
-  .assistant-launcher:is(:hover, :focus-visible, [aria-expanded='true'])
-    .assistant-robot-face {
+  .assistant-launcher:is(:hover, :focus-visible) .assistant-robot-face {
     transform: translateY(-0.15rem);
-  }
-
-  .assistant-message {
-    animation: ui-reveal var(--ui-duration) var(--ui-easing);
   }
 }
