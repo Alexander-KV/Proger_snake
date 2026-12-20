@@ -7,7 +7,9 @@ import {
   useSyncExternalStore,
 } from 'react'
 import AuthDialog, { type Team } from './AuthDialog'
+import menuMusic from './assets/veil-of-serenity.mp3'
 import MyMaps from './maps/MapLibrary'
+import SoundMenu from './SoundMenu'
 import { RulesTabs } from './matches/MatchGuide'
 import MatchScreen from './matches/MatchScreen'
 import {
@@ -15,6 +17,7 @@ import {
   openMatchRoute,
   watchMatchRoute,
 } from './matches/routes'
+import useMenuAudio, { menuTransitionDuration } from './useMenuAudio'
 import './App.css'
 
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
@@ -97,6 +100,18 @@ function App() {
   >(null)
   const [sessionLoading, setSessionLoading] = useState(true)
   const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
+  const [activeSection, setActiveSection] = useState<number | null>(null)
+  const [transition, setTransition] = useState<'section' | 'menu' | null>(null)
+  const pendingNavigation = useRef<number>(undefined)
+  const isMainMenu = matchRoute === null && activeSection === null
+  const {
+    musicRef,
+    musicVolume,
+    effectsVolume,
+    changeMusic,
+    changeEffects,
+    playHover,
+  } = useMenuAudio(transition === 'menu' || (transition === null && isMainMenu))
   useEffect(() => {
     fetch('/api/auth/me')
       .then(async (response) => {
@@ -105,7 +120,18 @@ function App() {
       .catch(() => {})
       .finally(() => setSessionLoading(false))
   }, [])
-  const [activeSection, setActiveSection] = useState<number | null>(null)
+  useEffect(() => {
+    if (!transition) return
+    const timer = window.setTimeout(
+      () => setTransition(null),
+      menuTransitionDuration,
+    )
+    return () => window.clearTimeout(timer)
+  }, [transition])
+  useEffect(() => {
+    return () => window.clearTimeout(pendingNavigation.current)
+  }, [])
+
   const headingRef = useRef<HTMLHeadingElement>(null)
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
   const selected = activeSection === null ? null : sections[activeSection]
@@ -122,11 +148,17 @@ function App() {
     )
 
   function openSection(index: number) {
-    if (sessionLoading) return
+    if (sessionLoading || transition) return
     if (!team && !sections[index].public) {
       setAuthMode('required')
       return
     }
+    animateMenuTransition('section', () => {
+      if (getMatchRoute() === null) showSection(index)
+    })
+  }
+
+  function showSection(index: number) {
     if (index === 5) {
       setActiveSection(null)
       openMatchRoute('training')
@@ -146,6 +178,28 @@ function App() {
   const [logoutPending, setLogoutPending] = useState(false)
   const [logoutError, setLogoutError] = useState(false)
 
+  function cancelMenuTransition() {
+    window.clearTimeout(pendingNavigation.current)
+    pendingNavigation.current = undefined
+    setTransition(null)
+  }
+
+  function animateMenuTransition(
+    direction: 'section' | 'menu',
+    navigate: () => void,
+  ) {
+    cancelMenuTransition()
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      navigate()
+      return
+    }
+    setTransition(direction)
+    pendingNavigation.current = window.setTimeout(() => {
+      pendingNavigation.current = undefined
+      navigate()
+    }, menuTransitionDuration / 4)
+  }
+
   async function confirmLogout() {
     setLogoutPending(true)
     setLogoutError(false)
@@ -156,6 +210,7 @@ function App() {
         return
       }
       logoutDialog.current?.close()
+      cancelMenuTransition()
       setTeam(null)
       openMatchRoute(null)
       setActiveSection(null)
@@ -168,6 +223,11 @@ function App() {
   }
 
   function returnToMenu() {
+    navigateToMenu(false)
+  }
+
+  function navigateToMenu(scrollToTop: boolean) {
+    if (transition === 'menu') return
     const previous =
       matchRoute === 'training'
         ? 5
@@ -178,16 +238,34 @@ function App() {
             : matchRoute !== null
               ? 1
               : activeSection
-    openMatchRoute(null)
-    setActiveSection(null)
-    requestAnimationFrame(() => {
-      if (previous !== null)
-        buttonRefs.current[previous]?.focus({ preventScroll: true })
-    })
+    const showMenu = () => {
+      openMatchRoute(null)
+      setActiveSection(null)
+      if (scrollToTop) window.scrollTo(0, 0)
+      requestAnimationFrame(() => {
+        if (previous !== null)
+          buttonRefs.current[previous]?.focus({ preventScroll: true })
+      })
+    }
+    if (isMainMenu) {
+      cancelMenuTransition()
+      showMenu()
+      return
+    }
+    animateMenuTransition('menu', showMenu)
   }
 
   return (
     <div className="app-shell">
+      <audio ref={musicRef} src={menuMusic} preload="none" loop />
+      {transition && (
+        <div
+          key={transition}
+          className="menu-blink"
+          style={{ animationDuration: `${menuTransitionDuration}ms` }}
+          aria-hidden="true"
+        />
+      )}
       {authMode && (
         <AuthDialog
           key={authMode}
@@ -213,8 +291,7 @@ function App() {
             )
               return
             event.preventDefault()
-            returnToMenu()
-            window.scrollTo(0, 0)
+            navigateToMenu(true)
           }}
           aria-label="Snake Arena — к главному экрану"
         >
@@ -235,35 +312,43 @@ function App() {
             SNAKE ARENA<span className="brand-dot text-accent">.</span>
           </span>
         </a>
-        <div className="header-auth">
-          {team ? (
-            <>
-              <span>
-                {team.role === 'organizer' ? 'Организатор' : 'Команда'}{' '}
-                {team.name}
-              </span>
-              <button
-                onClick={() => {
-                  setLogoutError(false)
-                  logoutDialog.current?.showModal()
-                }}
-              >
-                Выйти
-              </button>
-            </>
-          ) : (
-            <>
-              <button ref={loginButton} onClick={() => setAuthMode('login')}>
-                Войти
-              </button>
-              <button
-                className="header-register"
-                onClick={() => setAuthMode('register')}
-              >
-                Регистрация
-              </button>
-            </>
-          )}
+        <div className="header-controls">
+          <div className="header-auth">
+            {team ? (
+              <>
+                <span>
+                  {team.role === 'organizer' ? 'Организатор' : 'Команда'}{' '}
+                  {team.name}
+                </span>
+                <button
+                  onClick={() => {
+                    setLogoutError(false)
+                    logoutDialog.current?.showModal()
+                  }}
+                >
+                  Выйти
+                </button>
+              </>
+            ) : (
+              <>
+                <button ref={loginButton} onClick={() => setAuthMode('login')}>
+                  Войти
+                </button>
+                <button
+                  className="header-register"
+                  onClick={() => setAuthMode('register')}
+                >
+                  Регистрация
+                </button>
+              </>
+            )}
+          </div>
+          <SoundMenu
+            musicVolume={musicVolume}
+            effectsVolume={effectsVolume}
+            changeMusic={changeMusic}
+            changeEffects={changeEffects}
+          />
         </div>
       </header>
 
@@ -416,6 +501,9 @@ function App() {
                         buttonRefs.current[index] = element
                       }}
                       className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType !== 'touch') playHover()
+                      }}
                       onClick={() => openSection(index)}
                     >
                       <span className="menu-number">0{position + 1}</span>
