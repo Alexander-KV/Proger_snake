@@ -119,6 +119,7 @@ export default function MapEditor({
   const [name, setName] = useState(initial?.name ?? '')
   const [brush, setBrush] = useState<MapObject | 'erase'>('obstacle')
   const [busy, setBusy] = useState(!initial)
+  const [hasGenerated, setHasGenerated] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [history, setHistory] = useState<MapEdit[]>([])
@@ -142,7 +143,7 @@ export default function MapEditor({
       .catch(() => {
         if (!controller.signal.aborted)
           setError(
-            'Не удалось открыть пустую карту. Попробуйте очистить или перегенерировать карту.',
+            'Не удалось открыть пустую карту. Попробуйте очистить карту или запустить генерацию.',
           )
       })
       .finally(() => {
@@ -162,6 +163,8 @@ export default function MapEditor({
   const dimensionsValid = [config.width, config.height].every(
     (value) => Number.isInteger(value) && value >= 8 && value <= 32,
   )
+  const generationDisabled = busy || !dimensionsValid || !generatesValid
+  const awaitingFirstGeneration = matchMode && !initial && !hasGenerated
   const objectConfig = { ...config }
   for (const key of countKeys) objectConfig[key] = 0
   for (const item of objects) objectConfig[counts[item.kind]] += 1
@@ -292,6 +295,7 @@ export default function MapEditor({
       remember()
       setMap({ ...result, id: map?.id, name: map?.name, bots: map?.bots })
       setObjects(placements(result.arena))
+      if (kind === 'generate') setHasGenerated(true)
       setNotice(kind === 'clear' ? 'Карта очищена.' : 'Карта сгенерирована.')
     })
   }
@@ -389,7 +393,7 @@ export default function MapEditor({
       },
       generate: {
         label: 'Перегенерировать карту',
-        disabled: busy || !dimensionsValid || !generatesValid,
+        disabled: generationDisabled || awaitingFirstGeneration,
         action: () => prepare('generate'),
       },
     }
@@ -623,6 +627,16 @@ export default function MapEditor({
                       </select>
                     </label>
                   </fieldset>
+                  {matchMode && (
+                    <button
+                      type="button"
+                      className="match-button is-primary"
+                      disabled={generationDisabled || !awaitingFirstGeneration}
+                      onClick={() => prepare('generate')}
+                    >
+                      Сгенерировать карту
+                    </button>
+                  )}
                 </div>
                 {renderTools(true)}
               </div>
@@ -683,6 +697,12 @@ export default function MapEditor({
                   ? 'Выберите плотность для каждого объекта. При увеличении его доли другим объектам достанется меньше клеток. «Убрать» исключает объект, а кнопка сброса возвращает для всех «Нормально».'
                   : 'Укажите количество объектов и стартовых позиций. Кнопка сброса возвращает стандартное количество объектов.'}
               </li>
+              {matchMode && (
+                <li>
+                  Для первой генерации новой карты нажмите «Сгенерировать
+                  карту». После успешной генерации кнопка станет недоступна.
+                </li>
+              )}
               <li>
                 Нажмите кнопку с круговой стрелкой, чтобы получить новую
                 раскладку. Корзина очищает карту, а стрелки отменяют и повторяют
