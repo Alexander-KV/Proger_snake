@@ -649,6 +649,7 @@ function MatchLobbyContent({
           <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
             <AlgorithmWorkspace
               data={data}
+              teamId={data.my_team_id}
               socket={socket}
               online={online}
               roundHistory={history ?? <p>Сыгранных раундов пока нет.</p>}

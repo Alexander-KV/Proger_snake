@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import modelGuide from '../../docs/contracts/neural-model.md?url'
 import type { AlgorithmIssue } from '../training/api'
 import './neural.css'
@@ -15,6 +15,15 @@ type ModelCheck = {
   direction: string | null
   elapsed_ms: number | null
   error: AlgorithmIssue | null
+}
+
+type MatchActions = {
+  selectedModelId: number | undefined
+  canSubmit: boolean
+  submitError: string
+  onSubmit: (id: number) => Promise<boolean>
+  training: boolean
+  onTraining: () => void
 }
 
 const fileLimit = 512 * 1024
@@ -49,42 +58,43 @@ export default function NeuralWorkspace({
   teamId,
   modelId,
   onChoose,
-  selectedModelId,
-  canSubmit,
-  submitError,
-  onSubmit,
-  training,
-  onTraining,
+  match,
 }: {
   teamId: number
   modelId: number | undefined
   onChoose: (id: number | undefined) => void
-  selectedModelId: number | undefined
-  canSubmit: boolean
-  submitError: string
-  onSubmit: (id: number) => Promise<boolean>
-  training: boolean
-  onTraining: () => void
+  match?: MatchActions
 }) {
   const [models, setModels] = useState<Model[]>()
   const [retry, setRetry] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [libraryError, setLibraryError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [checked, setChecked] = useState<{ id: number; result: ModelCheck }>()
-  const fileInput = useRef<HTMLInputElement>(null)
+  const fileInputId = useId()
+  const listRequest = useRef<AbortController>(null)
   const model = models?.find((item) => item.id === modelId)
   const check = checked?.id === modelId ? checked?.result : undefined
 
   useEffect(() => {
     const controller = new AbortController()
+    listRequest.current = controller
     request<Model[]>(teamId, '', { signal: controller.signal })
-      .then(setModels)
+      .then((items) => {
+        if (!controller.signal.aborted) setModels(items)
+      })
       .catch((failure) => {
-        if (!controller.signal.aborted) setError(describeError(failure))
+        if (!controller.signal.aborted) setLibraryError(describeError(failure))
       })
     return () => controller.abort()
   }, [retry, teamId])
+
+  function reloadModels() {
+    listRequest.current?.abort()
+    setLibraryError('')
+    setRetry((value) => value + 1)
+  }
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
@@ -100,19 +110,24 @@ export default function NeuralWorkspace({
   }
 
   function upload(file: File | undefined) {
-    if (!file || busy || !models) return
+    if (!file || busy) return
     void perform(async () => {
+      if (!file.name.toLowerCase().endsWith('.snakeai'))
+        throw new Error('Выберите файл с расширением .snakeai.')
       if (file.size > fileLimit)
         throw new Error('Максимальный размер файла — 512 КиБ.')
       const saved = await request<Model>(teamId, '', {
         method: 'POST',
         body: file,
       })
+      reloadModels()
       setModels((previous) => [saved, ...(previous ?? [])])
       onChoose(saved.id)
       setChecked(undefined)
       setNotice(
-        'Модель загружена. Нажмите «Использовать в матче», чтобы отправить её на раунд.',
+        match
+          ? 'Модель загружена. Нажмите «Использовать в матче», чтобы отправить её на раунд.'
+          : 'Модель загружена и выбрана для тренировки.',
       )
     })
   }
@@ -121,44 +136,47 @@ export default function NeuralWorkspace({
     <div className="neural-workspace">
       <div
         className="neural-upload"
-        onDragOver={(event) => event.preventDefault()}
+        onDragOver={(event) => {
+          event.preventDefault()
+          event.dataTransfer.dropEffect = busy ? 'none' : 'copy'
+        }}
         onDrop={(event) => {
           event.preventDefault()
           upload(event.dataTransfer.files[0])
         }}
       >
-        <p>Выберите или перетащите файл .snakeai размером до 512 КиБ.</p>
+        <p id={fileInputId + '-hint'}>
+          Выберите или перетащите файл .snakeai размером до 512 КиБ.
+        </p>
         <input
-          ref={fileInput}
+          id={fileInputId}
           type="file"
           accept=".snakeai"
-          hidden
+          className="sr-only neural-file-input"
+          disabled={busy}
+          aria-describedby={fileInputId + '-hint'}
           onChange={(event) => {
             upload(event.target.files?.[0])
             event.target.value = ''
           }}
         />
-        <button
-          type="button"
-          className="match-button"
-          disabled={busy || !models}
-          onClick={() => fileInput.current?.click()}
+        <label
+          className="match-button is-primary neural-file-label"
+          htmlFor={fileInputId}
         >
           Выбрать файл
-        </button>
+        </label>
       </div>
-      {!models && !error && <p role="status">Загружаем библиотеку…</p>}
-      {!models && error && (
-        <button
-          type="button"
-          className="match-button"
-          onClick={() => {
-            setError('')
-            setRetry(retry + 1)
-          }}
-        >
-          Обновить список
-        </button>
+      {!models && !libraryError && <p role="status">Загружаем библиотеку…</p>}
+      {libraryError && (
+        <div className="neural-library-error">
+          <p className="match-error" role="alert">
+            {libraryError}
+          </p>
+          <button type="button" className="match-button" onClick={reloadModels}>
+            Повторить загрузку списка
+          </button>
+        </div>
       )}
       {!!models?.length && (
         <label className="neural-model-choice">
@@ -185,7 +203,7 @@ export default function NeuralWorkspace({
         </label>
       )}
       {model && (
-        <>
+        <div className="neural-model-details" key={model.id}>
           <p>
             Архитектура {model.architecture.join(' → ')} ·{' '}
             {(model.size_bytes / 1024).toFixed(1)} КиБ
@@ -209,32 +227,48 @@ export default function NeuralWorkspace({
             >
               Проверить модель
             </button>
-            <button
-              type="button"
-              className="match-button"
-              aria-expanded={training}
-              onClick={onTraining}
-            >
-              {training ? 'Закрыть тестовую карту' : 'Открыть тестовую карту'}
-            </button>
-            <button
-              type="button"
-              className="match-button is-primary"
-              disabled={busy || !canSubmit || selectedModelId === model.id}
-              onClick={() =>
-                void perform(async () => {
-                  await request<Model>(teamId, `/${model.id}`)
-                  if (await onSubmit(model.id))
-                    setNotice('Модель выбрана для матча.')
-                })
-              }
-            >
-              {selectedModelId === model.id
-                ? 'Модель выбрана для матча'
-                : 'Использовать в матче'}
-            </button>
+            {match && (
+              <>
+                <button
+                  type="button"
+                  className="match-button"
+                  aria-expanded={match.training}
+                  onClick={match.onTraining}
+                >
+                  {match.training
+                    ? 'Закрыть тестовую карту'
+                    : 'Открыть тестовую карту'}
+                </button>
+                <button
+                  type="button"
+                  className="match-button is-primary"
+                  disabled={
+                    busy ||
+                    !match.canSubmit ||
+                    match.selectedModelId === model.id
+                  }
+                  onClick={() =>
+                    void perform(async () => {
+                      await request<Model>(teamId, `/${model.id}`)
+                      if (await match.onSubmit(model.id))
+                        setNotice('Модель выбрана для матча.')
+                    })
+                  }
+                >
+                  {match.selectedModelId === model.id
+                    ? 'Модель выбрана для матча'
+                    : 'Использовать в матче'}
+                </button>
+              </>
+            )}
           </div>
-          {selectedModelId !== model.id && (
+          {!match && (
+            <p className="match-muted">
+              Запустите тест на карте. Если тест уже идёт, перезапустите его с
+              выбранной моделью.
+            </p>
+          )}
+          {match?.selectedModelId !== model.id && (
             <button
               type="button"
               className="match-link neural-remove"
@@ -242,6 +276,7 @@ export default function NeuralWorkspace({
               onClick={() =>
                 void perform(async () => {
                   await request(teamId, `/${model.id}`, { method: 'DELETE' })
+                  reloadModels()
                   setModels((previous) =>
                     previous?.filter((item) => item.id !== model.id),
                   )
@@ -254,13 +289,13 @@ export default function NeuralWorkspace({
               Удалить из библиотеки
             </button>
           )}
-        </>
+        </div>
       )}
       {busy && <p role="status">Выполняем запрос…</p>}
       {notice && <p role="status">{notice}</p>}
-      {(error || submitError) && (
+      {(error || match?.submitError) && (
         <p className="match-error" role="alert">
-          {error || submitError}
+          {error || match?.submitError}
         </p>
       )}
       {check?.error && (

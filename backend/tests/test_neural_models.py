@@ -149,8 +149,9 @@ def test_neural_library_rejects_bad_files_and_is_private(tmp_path):
         owner = register(client, "Owner")
         other = register(client, "Other")
         host = register(client, "Host", "organizer")
-        (owner_id,) = account_ids(path, "Owner")
+        owner_id = client.get("/api/auth/me", headers=owner).json()["id"]
         stale = other | {"X-Snake-Team-ID": str(owner_id)}
+        owner = owner | {"X-Snake-Team-ID": str(owner_id)}
         assert client.get(LIBRARY, headers=stale).status_code == 409
         assert upload(client, stale).status_code == 409
         assert client.get(LIBRARY, headers=other).json() == []

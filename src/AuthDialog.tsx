@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
 export type AccountRole = 'participant' | 'organizer'
-export type Team = { username: string; name: string; role: AccountRole }
+export type Team = {
+  id: number
+  username: string
+  name: string
+  role: AccountRole
+}
 
 const roles = [
   { value: 'participant', label: 'Команда' },

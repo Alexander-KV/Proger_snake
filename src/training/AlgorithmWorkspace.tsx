@@ -20,6 +20,7 @@ import AlgorithmAssistant from './AlgorithmAssistant'
 import AlgorithmHelp from './AlgorithmHelp'
 import { MatchRules } from '../matches/MatchGuide'
 import {
+  availableControllerTypes,
   controllerLabels,
   defaultControllerTypes,
   type ControllerType,
@@ -32,8 +33,6 @@ function versionKind(version?: AlgorithmVersion): ControllerType {
   if (version?.blocks) return 'blocks'
   return version?.model_id === undefined ? 'python' : 'neural'
 }
-
-const soloControllers: ControllerType[] = ['python', 'blocks']
 
 const workspaceTabs = [
   { id: 'editor', label: 'Алгоритм' },
@@ -164,6 +163,7 @@ function VersionRow({
 
 export default function AlgorithmWorkspace({
   data,
+  teamId,
   socket,
   online = false,
   matchDetails,
@@ -171,6 +171,7 @@ export default function AlgorithmWorkspace({
   statistics,
   username,
 }: {
+  teamId: number
   username?: string
   data?: MatchLobbyData
   socket?: MatchSocket
@@ -202,7 +203,7 @@ export default function AlgorithmWorkspace({
   const [training, setTraining] = useState(!data)
   const allowedControllers = data
     ? (data.allowed_controller_types ?? defaultControllerTypes)
-    : soloControllers
+    : availableControllerTypes
   const selectedVersion = data?.versions.find((item) => item.selected)
   const matchVersion = selectedVersion ?? data?.versions.at(-1)
   const teamName = data?.participants.find(
@@ -442,22 +443,28 @@ export default function AlgorithmWorkspace({
                 : 'Алгоритм для раунда ещё не отправлен'}
             </p>
           )}
-          {data && controllerMode === 'neural' ? (
+          {controllerMode === 'neural' ? (
             <NeuralWorkspace
-              key={data.my_team_id}
-              teamId={data.my_team_id}
+              key={teamId}
+              teamId={teamId}
               modelId={modelId}
               onChoose={(id) => {
                 setModelId(id)
-                setTraining(false)
+                if (data) setTraining(false)
                 setActionError('')
               }}
-              selectedModelId={selectedVersion?.model_id}
-              canSubmit={online && !busy}
-              submitError={actionError}
-              onSubmit={submitModel}
-              training={training}
-              onTraining={() => setTraining(!training)}
+              match={
+                data
+                  ? {
+                      selectedModelId: selectedVersion?.model_id,
+                      canSubmit: online && !busy,
+                      submitError: actionError,
+                      onSubmit: submitModel,
+                      training,
+                      onTraining: () => setTraining(!training),
+                    }
+                  : undefined
+              }
             />
           ) : (
             <>

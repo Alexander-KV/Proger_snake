@@ -448,6 +448,7 @@ function App() {
               <Suspense fallback={<p role="status">Загружаем тренировку…</p>}>
                 <SoloTraining
                   key={team.username}
+                  teamId={team.id}
                   username={team.username}
                   onMenu={returnToMenu}
                 />

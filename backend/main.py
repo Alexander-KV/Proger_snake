@@ -70,6 +70,15 @@ class Registration(Login):
         return value
 
 
+def account_view(team: Team):
+    return {
+        "id": team.id,
+        "username": team.username,
+        "name": team.name,
+        "role": team.role,
+    }
+
+
 def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     db_path = Path(db_path)
     hasher = PasswordHasher()
@@ -222,8 +231,9 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(409, "Username уже занят")
             assert team.id is not None
             set_session(db, team.id, response)
+            account = account_view(team)
             db.commit()
-        return {"username": data.username, "name": data.name, "role": data.role}
+            return account
 
     @app.post("/api/auth/login")
     def login(data: Login, response: Response):
@@ -237,8 +247,9 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(401, "Неверный username или пароль")
             assert team.id is not None
             set_session(db, team.id, response)
+            account = account_view(team)
             db.commit()
-            return {"username": team.username, "name": team.name, "role": team.role}
+            return account
 
     @app.get("/api/auth/me")
     def me(request: Request):
@@ -248,7 +259,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if identity is None:
                 raise HTTPException(401, "Требуется вход")
             team, _ = identity
-            return {"username": team.username, "name": team.name, "role": team.role}
+            return account_view(team)
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response, background: BackgroundTasks):

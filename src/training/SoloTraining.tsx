@@ -3,9 +3,11 @@ import AlgorithmWorkspace from './AlgorithmWorkspace'
 import MatchPageHeader, { MatchBackButton } from '../matches/MatchPageHeader'
 import './training.css'
 export default function SoloTraining({
+  teamId,
   username,
   onMenu,
 }: {
+  teamId: number
   username: string
   onMenu: () => void
 }) {
@@ -17,7 +19,7 @@ export default function SoloTraining({
     <main id="main" className="match-screen">
       <MatchBackButton onBack={onMenu} />
       <MatchPageHeader headingRef={title} title="Тренировка" />
-      <AlgorithmWorkspace username={username} />
+      <AlgorithmWorkspace teamId={teamId} username={username} />
     </main>
   )
 }
