@@ -14,6 +14,7 @@ import resource
 import sys
 
 from backend.training.bots import decide_bot
+from backend.training.neural_policy import decide_neural
 from backend.training.protocol import REQUEST_LIMIT, encode, error, validate_result
 
 FILENAME = "<алгоритм>"
@@ -129,7 +130,15 @@ def main():
     output.write(b"ready\n")
     output.flush()
     state = job["state"]
-    if "bot" in job:
+    if "neural_weights" in job:
+        try:
+            response = validate_result(
+                decide_neural(job["neural_weights"], state),
+                state["self"]["allowed_directions"],
+            )
+        except ValueError:
+            response = error("model", "Не удалось рассчитать ход нейросети.")
+    elif "bot" in job:
         response = validate_result(
             {"direction": decide_bot(job["bot"], state, job["seed"]), "memory": None},
             state["self"]["allowed_directions"],

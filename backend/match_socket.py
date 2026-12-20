@@ -127,14 +127,20 @@ class MatchSocket:
             while next_at is not None:
                 await asyncio.sleep(max(0, next_at - time()))
                 now = time()
-                interval = game.TICK_SECONDS
-                deadline = (next_at if now - next_at < interval else now) + interval
                 try:
                     job = await run_in_threadpool(
                         self.in_db, load_online_turn, match_id
                     )
                     if job is not None:
                         state, sources, memories = job
+                        interval = (
+                            state.rules.duration(state.tick) / 1000
+                            if state.rules
+                            else game.TICK_SECONDS
+                        )
+                        deadline = (
+                            next_at if now - next_at < interval else now
+                        ) + interval
                         decisions.start(state, sources, memories)
                         await asyncio.sleep(max(0, deadline - time()))
                         turn, consumed = decisions.resolve(state, memories)
@@ -363,9 +369,9 @@ class MatchSocket:
                 "close_match",
             ):
                 self.schedule(value, next_at)
-            if message.type in ("submit_version", "select_version", "rename_version"):
+            if message.type == "rename_version":
                 await self.publish(value, include_list=False, team_id=peer.team_id)
-            elif message.type == "select_skin":
+            elif message.type in ("submit_version", "select_version", "select_skin"):
                 await self.publish(value, include_list=False)
             else:
                 await self.publish(value)

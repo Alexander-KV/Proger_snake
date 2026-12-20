@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ArenaBoard } from '../training/ArenaBoard'
 import type { Arena } from '../training/api'
 import MatchCountdown from './MatchCountdown'
+import MatchPlaybackControls from './MatchPlaybackControls'
 import type { MatchLobbyData } from './socket'
 import type useMatchPlayback from './useMatchPlayback'
 
@@ -58,64 +59,7 @@ export default function MatchRoundArena({
       </div>
     ) : null
 
-  const controls = (
-    <>
-      {playback.available && (
-        <div
-          className="match-actions match-playback"
-          role="group"
-          aria-label="Просмотр матча"
-        >
-          <button
-            type="button"
-            className="match-button"
-            onClick={
-              playback.paused && !playback.catchingUp
-                ? playback.resume
-                : playback.pause
-            }
-            disabled={playback.stepping}
-          >
-            {playback.paused && !playback.catchingUp
-              ? data.status === 'finished'
-                ? 'К итогу'
-                : 'К прямому эфиру'
-              : data.status === 'finished' && !playback.catchingUp
-                ? 'Повтор матча'
-                : 'Пауза'}
-          </button>
-          {playback.paused && (
-            <>
-              <button
-                type="button"
-                className="match-button"
-                disabled={!playback.canBack}
-                onClick={() => playback.step(-1)}
-              >
-                Назад
-              </button>
-              <button
-                type="button"
-                className="match-button"
-                disabled={!playback.canForward}
-                onClick={() => playback.step(1)}
-              >
-                Вперёд
-              </button>
-              <span className="match-muted" role="status">
-                {playback.catchingUp ? 'Ускоренный просмотр' : 'На паузе'}
-              </span>
-            </>
-          )}
-        </div>
-      )}
-      {playback.error && (
-        <p className="match-error" role="alert">
-          {playback.error}
-        </p>
-      )}
-    </>
-  )
+  const controls = <MatchPlaybackControls data={data} playback={playback} />
   const finished = data.status === 'finished'
 
   return (

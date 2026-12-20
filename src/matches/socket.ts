@@ -1,4 +1,5 @@
 import type { AlgorithmIssue, Arena, PreparedMap } from '../training/api'
+import type { ControllerType } from './controllerTypes'
 
 export type MatchRole = 'organizer' | 'participant' | 'spectator'
 
@@ -45,12 +46,13 @@ export type GameState = {
 export type AlgorithmVersion = {
   id: number
   name: string
-  source: string
   selected: boolean
   submitted_at: number
-}
+} & (
+  { source: string; model_id?: never } | { model_id: number; source?: never }
+)
 
-type RoundResult = Pick<
+export type RoundResult = Pick<
   MatchLobbyData,
   | 'arena'
   | 'first_replay_tick'
@@ -61,12 +63,31 @@ type RoundResult = Pick<
   | 'snake_skins'
 > & { number: number }
 
+export type MatchRules = {
+  championship: boolean
+  mode: 'survival' | 'score_attack'
+  interval_ms: number
+  accelerating: boolean
+  minimum_ms: number
+  period: number
+}
 export type MatchLobbyData = MatchSummary & {
   organizer: TeamLabel
   participants: (TeamLabel & { invited?: boolean })[]
+  allowed_controller_types?: ControllerType[]
+  ready_team_ids?: number[]
   my_role: MatchRole
   my_team_id: number
   preparation_minutes: number
+  rules: MatchRules
+  standings: (TeamLabel & {
+    points: number
+    score: number
+    place: number
+    played: number
+  })[]
+  algorithm_sample:
+    import('../training/AlgorithmStatistics').AlgorithmSample | null
   round_number: number
   round_schedule: {
     preparation_minutes: number

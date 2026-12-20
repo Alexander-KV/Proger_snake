@@ -46,14 +46,17 @@ function describe(error: unknown) {
     : 'Не удалось выполнить действие.'
 }
 
+import AlgorithmWarning from './AlgorithmWarning'
 export default function TrainingScreen({
   source,
+  modelId,
   teamId,
   snakeColor,
   snakeSkin,
 }: {
-  source: string
-  teamId: number
+  source?: string
+  modelId?: number
+  teamId: number | string
   snakeColor: string | undefined
   snakeSkin: number | undefined
 }) {
@@ -315,14 +318,14 @@ export default function TrainingScreen({
   }
 
   function start() {
-    if (!map) return
+    if (!map || (modelId === undefined && !source?.trim())) return
     setPlaying(false)
     setPausing(false)
     void perform(async () => {
       const next = await trainingRequest<Run>('/runs', {
         method: 'POST',
         body: {
-          source,
+          ...(modelId === undefined ? { source } : { model_id: modelId }),
           ...(map.id === undefined ? { draft: map.draft } : { map_id: map.id }),
           bots: selectedBots,
           replace_run: current.current,
@@ -513,7 +516,12 @@ export default function TrainingScreen({
         ) : (
           <button
             className="match-button is-primary"
-            disabled={!map || busy || changed || !source.trim()}
+            disabled={
+              !map ||
+              busy ||
+              changed ||
+              (modelId === undefined && !source?.trim())
+            }
             aria-describedby={changed ? 'training-map-warning' : undefined}
             onClick={start}
           >
@@ -534,6 +542,7 @@ export default function TrainingScreen({
           </select>
         </label>
       </div>
+      {run && <AlgorithmWarning sample={run.sample} duration={stepDuration} />}
       {arena && (
         <ArenaBoard
           key={run?.id ?? 'preview'}

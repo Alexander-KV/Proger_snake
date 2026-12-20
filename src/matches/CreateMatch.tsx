@@ -1,9 +1,16 @@
+import RuleFields from './RuleFields'
+import { ruleSummary, defaultRules } from './rules'
 import NumberField from '../components/NumberField'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { MapLibrary } from '../maps/MapLibrary'
 import MapEditor, { SelectedMap } from '../maps/MapEditor'
 import type { PreparedMap } from '../training/api'
 import { MatchError, MatchSocket, requestId } from './socket'
+import {
+  controllerLabels,
+  defaultControllerTypes,
+  type ControllerType,
+} from './controllerTypes'
 
 const steps = [
   'Настройки матча',
@@ -24,7 +31,11 @@ export default function CreateMatch({
   onCancel: () => void
 }) {
   const [step, setStep] = useState(0)
+  const [rules, setRules] = useState(defaultRules)
   const [capacity, setCapacity] = useState(2)
+  const [allowedControllers, setAllowedControllers] = useState<
+    ControllerType[]
+  >(defaultControllerTypes)
   const [rounds, setRounds] = useState([
     {
       id: 1,
@@ -80,7 +91,12 @@ export default function CreateMatch({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || (step === 1 && (mapPanel || !compatible))) return
+    if (
+      busy ||
+      !allowedControllers.length ||
+      (step === 1 && (mapPanel || !compatible))
+    )
+      return
     if (step < steps.length - 1) {
       navigate(step + 1)
       return
@@ -94,6 +110,8 @@ export default function CreateMatch({
         'create_match',
         {
           capacity,
+          allowed_controller_types: allowedControllers,
+          rules,
           ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
           round_schedule: rounds.map(({ preparation, pause }) => ({
             preparation_minutes: preparation,
@@ -131,34 +149,78 @@ export default function CreateMatch({
           {steps[step]}
         </h2>
         {step === 0 ? (
-          <fieldset
-            disabled={busy}
-            className="match-settings"
-            onChange={optionsChanged}
-          >
-            <label>
-              <span>Количество команд</span>
-              <select
-                value={capacity}
-                onChange={(event) => setCapacity(Number(event.target.value))}
-              >
-                {[2, 3, 4].map((count) => (
-                  <option key={count}>{count}</option>
+          <>
+            <fieldset
+              disabled={busy}
+              className="match-settings"
+              onChange={optionsChanged}
+            >
+              <label>
+                <span>Количество команд</span>
+                <select
+                  value={capacity}
+                  onChange={(event) => setCapacity(Number(event.target.value))}
+                >
+                  {[2, 3, 4].map((count) => (
+                    <option key={count}>{count}</option>
+                  ))}
+                </select>
+              </label>
+              <RuleFields
+                rules={rules}
+                onChange={(next) => {
+                  setRules(next)
+                  optionsChanged()
+                }}
+                rounds={rounds.length}
+              />
+              <NumberField
+                label="Лимит тиков"
+                min={1}
+                max={1000}
+                required
+                value={tickLimit}
+                onValueChange={(value) => {
+                  setTickLimit(value)
+                  optionsChanged()
+                }}
+              />
+            </fieldset>
+            <fieldset className="match-controller-options" disabled={busy}>
+              <legend>Доступные способы управления</legend>
+              <p id="match-controller-help" className="match-muted">
+                С одним способом все команды используют его. С двумя команды
+                выбирают сами.
+              </p>
+              <div className="match-actions">
+                {defaultControllerTypes.map((kind) => (
+                  <label key={kind}>
+                    <input
+                      type="checkbox"
+                      checked={allowedControllers.includes(kind)}
+                      aria-describedby="match-controller-help"
+                      onChange={(event) => {
+                        setAllowedControllers(
+                          event.target.checked
+                            ? [...allowedControllers, kind]
+                            : allowedControllers.filter(
+                                (value) => value !== kind,
+                              ),
+                        )
+                        optionsChanged()
+                      }}
+                    />
+                    {controllerLabels[kind]}
+                  </label>
                 ))}
-              </select>
-            </label>
-            <NumberField
-              label="Лимит тиков"
-              min={1}
-              max={1000}
-              required
-              value={tickLimit}
-              onValueChange={(value) => {
-                setTickLimit(value)
-                optionsChanged()
-              }}
-            />
-          </fieldset>
+              </div>
+              {!allowedControllers.length && (
+                <p className="match-error" role="alert">
+                  Выберите хотя бы один способ управления.
+                </p>
+              )}
+            </fieldset>
+          </>
         ) : step === 1 ? (
           <div className="match-map-step">
             {!editing && (
@@ -252,6 +314,12 @@ export default function CreateMatch({
           </div>
         ) : step === 2 ? (
           <>
+            {rules.championship && (
+              <p>
+                Чемпионат · до 5 раундов. Для автоматической подготовки без
+                перерыва укажите 0 минут.
+              </p>
+            )}
             <div className="match-round-plan" ref={roundPlan}>
               {rounds.map((round, index) => (
                 <div className="match-round-plan-entry" key={round.id}>
@@ -327,7 +395,7 @@ export default function CreateMatch({
             <button
               type="button"
               className="match-button"
-              disabled={rounds.length >= 20}
+              disabled={rounds.length >= (rules.championship ? 5 : 20)}
               onClick={() => {
                 showAddedRound.current = true
                 setRounds([
@@ -345,6 +413,18 @@ export default function CreateMatch({
             <div>
               <dt>Количество команд</dt>
               <dd>{capacity}</dd>
+            </div>
+            <div>
+              <dt>Доступные способы управления</dt>
+              <dd>
+                {allowedControllers
+                  .map((kind) => controllerLabels[kind])
+                  .join(', ')}
+              </dd>
+            </div>
+            <div>
+              <dt>Правила</dt>
+              <dd>{ruleSummary(rules)}</dd>
             </div>
             <div>
               <dt>Количество раундов</dt>
@@ -394,6 +474,7 @@ export default function CreateMatch({
             className="match-button is-primary"
             disabled={
               busy ||
+              !allowedControllers.length ||
               (step === 1 && !compatible) ||
               (step === steps.length - 1 && !online)
             }

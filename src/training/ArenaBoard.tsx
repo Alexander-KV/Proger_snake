@@ -18,18 +18,22 @@ export function ArenaBoard({
   snakeColors,
   snakeSkins,
   motionDuration,
+  lastTick,
   status,
   controls,
   overlay,
+  effects,
   highlightedSnakeId,
 }: {
   arena: Arena
   snakeColors?: Record<number, string>
   snakeSkins?: Record<number, number>
   motionDuration: number
+  lastTick?: number
   status?: ReactNode
   controls?: ReactNode
   overlay?: ReactNode
+  effects?: ReactNode
   highlightedSnakeId?: number
 }) {
   function position([x, y]: Cell): CSSProperties {
@@ -52,7 +56,8 @@ export function ArenaBoard({
       <div className="match-field-caption">
         <h2>Игровая карта</h2>
         <span>
-          {arena.width} × {arena.height} · Такт {arena.tick}/{arena.tick_limit}
+          {arena.width} × {arena.height} · Такт {arena.tick}/
+          {lastTick ?? arena.tick_limit}
         </span>
       </div>
       {status}
@@ -109,6 +114,7 @@ export function ArenaBoard({
                 </div>
               ),
           )}
+          {effects}
         </div>
         {overlay}
       </div>

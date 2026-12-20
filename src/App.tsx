@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import AuthDialog, { type Team } from './AuthDialog'
 import MyMaps from './maps/MapLibrary'
+import { RulesTabs } from './matches/MatchGuide'
 import MatchScreen from './matches/MatchScreen'
 import {
   getMatchRoute,
@@ -9,6 +17,7 @@ import {
 } from './matches/routes'
 import './App.css'
 
+const SoloTraining = lazy(() => import('./training/SoloTraining'))
 const sections = [
   {
     title: 'Создать матч',
@@ -32,9 +41,8 @@ const sections = [
     title: 'Правила',
     public: true,
     description: 'Узнай, как устроено соревнование.',
-    detail:
-      'Ваша змейка получает направление от Python-алгоритма. Все змейки двигаются одновременно, собирают еду и избегают столкновений.',
   },
+  { title: 'Тренировка', description: 'Проверь алгоритм на карте с ботами.' },
 ]
 
 function ArenaVisual() {
@@ -109,7 +117,7 @@ function App() {
         !(
           (team?.role === 'participant' && index === 0) ||
           (team?.role !== 'organizer' && index === 2) ||
-          (team?.role === 'organizer' && index === 3)
+          (team?.role === 'organizer' && (index === 3 || index === 5))
         ),
     )
 
@@ -117,6 +125,11 @@ function App() {
     if (sessionLoading) return
     if (!team && !sections[index].public) {
       setAuthMode('required')
+      return
+    }
+    if (index === 5) {
+      setActiveSection(null)
+      openMatchRoute('training')
       return
     }
     if (index <= 2) {
@@ -156,13 +169,15 @@ function App() {
 
   function returnToMenu() {
     const previous =
-      matchRoute === 'new'
-        ? 0
-        : matchRoute === 'maps'
-          ? 2
-          : matchRoute !== null
-            ? 1
-            : activeSection
+      matchRoute === 'training'
+        ? 5
+        : matchRoute === 'new'
+          ? 0
+          : matchRoute === 'maps'
+            ? 2
+            : matchRoute !== null
+              ? 1
+              : activeSection
     openMatchRoute(null)
     setActiveSection(null)
     requestAnimationFrame(() => {
@@ -305,21 +320,42 @@ function App() {
         )
       ) : matchRoute !== null ? (
         team ? (
-          <MatchScreen
-            route={matchRoute}
-            role={team.role}
-            onExpired={() => {
-              setTeam(null)
-              setAuthMode('login')
-            }}
-            onMenu={returnToMenu}
-          />
+          matchRoute === 'training' ? (
+            team.role !== 'participant' ? (
+              <main id="main" className="match-screen">
+                <p>Тренировка доступна только командам.</p>
+                <button className="match-link" onClick={returnToMenu}>
+                  ← Главное меню
+                </button>
+              </main>
+            ) : (
+              <Suspense fallback={<p role="status">Загружаем тренировку…</p>}>
+                <SoloTraining
+                  key={team.username}
+                  username={team.username}
+                  onMenu={returnToMenu}
+                />
+              </Suspense>
+            )
+          ) : (
+            <MatchScreen
+              route={matchRoute}
+              role={team.role}
+              onExpired={() => {
+                setTeam(null)
+                setAuthMode('login')
+              }}
+              onMenu={returnToMenu}
+            />
+          )
         ) : (
           <main className="match-screen" id="main">
             <p role="status">
               {sessionLoading
                 ? 'Проверяем сессию…'
-                : 'Войдите, чтобы открыть матчи.'}
+                : matchRoute === 'training'
+                  ? 'Войдите, чтобы открыть тренировку.'
+                  : 'Войдите, чтобы открыть матчи.'}
             </p>
             {!sessionLoading && (
               <button
@@ -357,14 +393,10 @@ function App() {
                   {selected.title}
                 </h2>
                 <div className="fading-line" />
-                <p className="placeholder-copy">{selected.detail}</p>
-                {selected.public && (
-                  <p className="placeholder-copy">
-                    Обычная еда даёт 10 очков, золотая — 30. Вода замедляет
-                    движение, яд уменьшает длину, а щит защищает от обоих
-                    эффектов. Выигрывает единственная выжившая змейка, а по
-                    лимиту тактов — выжившая команда с наибольшим счётом.
-                  </p>
+                {selected.public ? (
+                  <RulesTabs />
+                ) : (
+                  <p className="placeholder-copy">{selected.detail}</p>
                 )}
                 <button
                   className="fill-button back-button"

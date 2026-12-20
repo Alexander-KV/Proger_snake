@@ -315,7 +315,7 @@ await server.listen()
     private string PrepareRunnerImage()
     {
         string directory = Path.Combine(root, "backend", "training");
-        string[] sources = { "Dockerfile", "bots.py", "geometry.py", "protocol.py", "runner.py", "worker.py" };
+        string[] sources = { "Dockerfile", "bots.py", "geometry.py", "neural_policy.py", "protocol.py", "runner.py", "worker.py" };
         string hashes = string.Join("\n", sources.Select(name =>
             SnakeArenaLauncher.Digest(File.ReadAllBytes(Path.Combine(directory, name)))));
         string image = "snake-arena-runner-local:" +

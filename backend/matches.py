@@ -18,10 +18,21 @@ from backend.models import (
     MatchRoundResult,
     Team,
 )
+from backend.neural.controller import (
+    DEFAULT_CONTROLLER_TYPES,
+    ControllerInput,
+    ControllerType,
+)
+from backend.neural.storage import NeuralVersion, owned_model
 from backend.training import versions
 from backend.training.maps import MapDraft, materialize_map
-from backend.training.protocol import SOURCE_LIMIT
-from backend.training.state import ArenaState, arena_view, decode_state, encode_state
+from backend.training.state import (
+    ArenaState,
+    MatchRules,
+    arena_view,
+    decode_state,
+    encode_state,
+)
 
 MINIMUM_PLAYERS = 2
 FRAME_STRIDE = 1001
@@ -52,11 +63,16 @@ MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 
 class CreateMatch(BaseModel):
+    rules: MatchRules | None = None
     capacity: Literal[2, 3, 4]
     board_size: Literal[16, 24, 32] | None = None
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
     tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
+    allowed_controller_types: Annotated[
+        list[ControllerType],
+        Field(min_length=1, max_length=len(DEFAULT_CONTROLLER_TYPES)),
+    ] = Field(default_factory=lambda: list(DEFAULT_CONTROLLER_TYPES))
     round_schedule: (
         Annotated[list[RoundScheduleEntry], Field(min_length=1, max_length=20)] | None
     ) = None
@@ -70,6 +86,25 @@ class CreateMatch(BaseModel):
         ):
             raise ValueError("Укажите перерыв перед каждым раундом после первого.")
         return value
+
+    @field_validator("allowed_controller_types")
+    @classmethod
+    def validate_controller_types(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("Укажите каждый способ управления один раз.")
+        return [kind for kind in DEFAULT_CONTROLLER_TYPES if kind in value]
+
+
+def controller_types(match: Match) -> tuple[ControllerType, ...]:
+    return tuple(match.allowed_controller_types or DEFAULT_CONTROLLER_TYPES)
+
+
+def require_controller_type(match: Match, kind: ControllerType):
+    if kind not in controller_types(match):
+        raise MatchError(
+            "controller_type_not_allowed",
+            "Организатор не разрешил этот способ управления в матче.",
+        )
 
 
 class MatchTarget(BaseModel):
@@ -88,15 +123,8 @@ class SelectSkin(MatchTarget):
     skin: Annotated[StrictInt, Field(ge=1, le=10)] | None
 
 
-class SubmitVersion(MatchTarget):
-    source: str = Field(max_length=SOURCE_LIMIT)
-
-    @field_validator("source")
-    @classmethod
-    def utf8(cls, value):
-        if not value.strip() or len(value.encode()) > SOURCE_LIMIT:
-            raise ValueError("Добавьте исходный код размером до 8000 байт.")
-        return value
+class SubmitVersion(MatchTarget, ControllerInput):
+    pass
 
 
 class SelectVersion(MatchTarget):
@@ -164,6 +192,36 @@ def summarize(match: Match, count: int) -> dict:
 def require_role(db: Session, team_id: int, role: Literal["organizer", "participant"]):
     if db.get_one(Team, team_id).role != role:
         raise MatchError("forbidden", "Действие недоступно для вашей роли.")
+
+
+def standings(players, rounds):
+    rows = {
+        p["id"]: {
+            "id": p["id"],
+            "name": p["name"],
+            "points": 0,
+            "score": 0,
+            "played": 0,
+        }
+        for p in players
+    }
+    for arena in rounds:
+        for snake in arena["snakes"]:
+            row = rows[snake["id"]]
+            row["played"] += 1
+            row["score"] += snake["score"]
+            row["points"] += 3 if snake["id"] in arena["winners"] else 1
+    table = sorted(
+        rows.values(), key=lambda row: (-row["points"], -row["score"], row["id"])
+    )
+    previous = None
+    for index, row in enumerate(table, 1):
+        key = row["points"], row["score"]
+        if key != previous:
+            place = index
+            previous = key
+        row["place"] = place
+    return table
 
 
 def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
@@ -251,10 +309,17 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     organizer = db.get(Team, match.organizer_team_id)
     assert organizer is not None
     preparing = match.status == "preparing" and round_data is not None
+    allowed = controller_types(match)
+    ready = (
+        versions.round_versions(db, match.id, allowed)
+        if role == "organizer" and match.status in ("preparing", "preparation_paused")
+        else {}
+    )
     schedule = round_schedule(match)
     results = (
         ()
         if match.status in ("running", "countdown")
+        and not (match.rules and match.rules.get("championship"))
         else db.exec(
             select(MatchRoundResult)
             .where(
@@ -282,10 +347,22 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         }
         for result in results
     ]
+    arena = arena_view(decode_state(game_data["state"])) if modern else None
+    rules = MatchRules.model_validate(match.rules or {})
+    completed = [entry["arena"] for entry in archived]
+    if arena and match.status in ("break", "finished"):
+        completed.append(arena)
     return {
         **summarize(match, len(players)),
+        "rules": rules.model_dump(),
+        "standings": standings(players, completed) if rules.championship else [],
+        "algorithm_sample": game_data.get("samples", {}).get(str(team_id))
+        if role == "participant"
+        else None,
         "organizer": {"id": organizer.id, "name": organizer.name},
         "participants": players,
+        "allowed_controller_types": allowed,
+        "ready_team_ids": [player["id"] for player in players if player["id"] in ready],
         "my_role": role,
         "my_team_id": team_id,
         "minimum_players": MINIMUM_PLAYERS,
@@ -294,7 +371,9 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         else None,
         "server_time": time(),
         "round_started_at": game_data.get("started_at"),
-        "tick_duration_ms": game.TICK_SECONDS * 1000,
+        "tick_duration_ms": rules.duration(arena["tick"] if arena else 0)
+        if match.rules
+        else game.TICK_SECONDS * 1000,
         "preparation_minutes": schedule[
             match.round_number - (0 if match.status == "break" else 1)
         ]["preparation_minutes"],
@@ -323,7 +402,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "game": game_data
         if match.status in ("running", "finished") and not modern
         else None,
-        "arena": arena_view(decode_state(game_data["state"])) if modern else None,
+        "arena": arena,
         "first_replay_tick": game_data.get("first_replay_tick"),
         "skipped": game_data.get("skipped", []),
         "finish_reason": game_data.get("finish_reason"),
@@ -361,6 +440,15 @@ def create_match(
 ) -> tuple[int, bool]:
     require_role(db, team_id, "organizer")
     options = data.model_dump(mode="json")
+    if data.rules:
+        if data.rules.championship and len(data.round_schedule or []) > 5:
+            raise MatchError(
+                "invalid_rounds", "В чемпионате допускается до пяти раундов."
+            )
+        if data.rules.accelerating and data.rules.minimum_ms >= data.rules.interval_ms:
+            raise MatchError(
+                "invalid_speed", "Для ускорения уменьшите конечный интервал."
+            )
     if data.map_draft is not None:
         if data.map_draft.config.snake_count < data.capacity:
             raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
@@ -376,7 +464,13 @@ def create_match(
         )
     ).first()
     if previous is not None:
-        if any(getattr(previous, key) != value for key, value in options.items()):
+        if list(controller_types(previous)) != options[
+            "allowed_controller_types"
+        ] or any(
+            getattr(previous, key) != value
+            for key, value in options.items()
+            if key != "allowed_controller_types"
+        ):
             raise MatchError(
                 "request_id_reused",
                 "Эта попытка уже использована с другими настройками.",
@@ -607,6 +701,8 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
             match.board_size,
             match.map_draft,
             tick_limit=match_tick_limit(match),
+            allowed=controller_types(match),
+            rules=match.rules,
         )
         if running:
             match.status = "countdown"
@@ -653,10 +749,14 @@ def change_version(
     if isinstance(data, SubmitVersion):
         previous = versions.find_request(db, data.match_id, team_id, key)
         if previous:
-            if previous.source != data.source:
+            link = db.get(NeuralVersion, previous.id)
+            if (
+                previous.source != (data.source or "")
+                or (link.model_id if link else None) != data.model_id
+            ):
                 raise MatchError(
                     "request_id_reused",
-                    "Эта попытка уже использована с другим исходником.",
+                    "Эта попытка уже использована с другим алгоритмом.",
                 )
             return False
     membership = db.get(MatchMembership, team_id)
@@ -671,7 +771,15 @@ def change_version(
     if match.status != "preparing" or pending is None or pending.next_at <= now:
         raise MatchError("preparation_ended", "Подготовка завершена.")
     if isinstance(data, SubmitVersion):
-        versions.submit(db, data.match_id, team_id, data.source, key, now)
+        require_controller_type(
+            match, "neural" if data.model_id is not None else "python"
+        )
+        model = None
+        if data.model_id is not None:
+            model = owned_model(db, team_id, data.model_id)
+            if model is None:
+                raise MatchError("model_not_found", "Модель не найдена.")
+        versions.submit(db, data.match_id, team_id, data.source or "", key, now, model)
         return True
     version = db.get(AlgorithmVersion, data.version_id)
     if (
@@ -683,6 +791,10 @@ def change_version(
     if isinstance(data, RenameVersion):
         version.name = data.name
     else:
+        require_controller_type(
+            match,
+            "neural" if db.get(NeuralVersion, version.id) is not None else "python",
+        )
         db.merge(
             AlgorithmSelection(
                 match_id=data.match_id, team_id=team_id, version_id=data.version_id
@@ -703,7 +815,7 @@ def load_online_turn(db: Session, match_id: int):
         return None
     state = decode_state(rd.game["state"])
     sources = {
-        s.id: db.get_one(AlgorithmVersion, rd.game["versions"][str(s.id)]).source
+        s.id: versions.version_controller(db, rd.game["versions"][str(s.id)])
         for s in state.snakes
         if s.alive
     }
@@ -784,13 +896,23 @@ def save_online_turn(
         "first_replay_tick": replay_start,
         "state": encode_state(state),
         "memories": memories,
+        "samples": samples[0] if samples else {},
         "errors": {**rd.game["errors"], **errors},
     }
     now = time()
     if state.finished:
         next_at = complete_round(db, match, rd, now)
     else:
-        rd.next_at = next_at = deadline if now - deadline < game.TICK_SECONDS else now
+        rd.next_at = next_at = (
+            deadline
+            if now - deadline
+            < (
+                state.rules.duration(previous_tick) / 1000
+                if state.rules
+                else game.TICK_SECONDS
+            )
+            else now
+        )
     db.commit()
     return next_at, True, state.finished
 

@@ -65,11 +65,13 @@ export default function MatchLatency({
     <div className="match-latency">
       <span>Пинг · {online && ping !== undefined ? `${ping} мс` : '—'}</span>
       <span role="status">
-        {!online || slow
-          ? 'Нестабильное соединение с сервером.'
-          : ping !== undefined && stalledTick === tick && !runnerWaiting
-            ? 'Сервер задерживает обновление матча.'
-            : ''}
+        {!online
+          ? 'Связь прервана. Восстанавливаем подключение…'
+          : slow
+            ? 'Высокая задержка сети. Обновления могут запаздывать.'
+            : ping !== undefined && stalledTick === tick && !runnerWaiting
+              ? 'Сервер задерживает обновление матча.'
+              : ''}
       </span>
     </div>
   )

@@ -5,6 +5,7 @@ from math import isfinite
 from pathlib import Path
 
 from backend.training.bots import BotKind
+from backend.training.neural_policy import NeuralController
 from backend.training.protocol import (
     REQUEST_LIMIT,
     RESPONSE_LIMIT,
@@ -91,16 +92,29 @@ class Executor:
             raise ExecutorUnavailable
 
     async def decide(
-        self, source: str, state: dict, memory, *, online=False, training=False
+        self,
+        source: str | NeuralController,
+        state: dict,
+        memory,
+        *,
+        online=False,
+        training=False,
     ):
-        return await self.run(
-            state, source=source, memory=memory, online=online, training=training
+        return await self.run_controller(
+            source, state, memory, online=online, training=training
         )
 
-    async def decide_measured(self, source: str, state: dict, memory, **options):
-        return await self.run(
-            state, source=source, memory=memory, measure=True, **options
-        )
+    async def decide_measured(
+        self, source: str | NeuralController, state: dict, memory, **options
+    ):
+        return await self.run_controller(source, state, memory, measure=True, **options)
+
+    async def run_controller(
+        self, source: str | NeuralController, state: dict, memory, **options
+    ):
+        if isinstance(source, NeuralController):
+            return await self.run(state, neural_weights=source.weights, **options)
+        return await self.run(state, source=source, memory=memory, **options)
 
     async def bot(self, bot: BotKind, state: dict, seed: int):
         direction, _ = await self.run(state, bot=bot, seed=seed)

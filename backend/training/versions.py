@@ -7,6 +7,9 @@ from backend.models import (
     MatchPreparation,
     MatchRound,
 )
+from backend.neural.controller import DEFAULT_CONTROLLER_TYPES, ControllerType
+from backend.neural.format import controller_payload
+from backend.neural.storage import NeuralModel, NeuralVersion
 from backend.training.maps import ArenaConfig, MapDraft, generate_map, materialize_map
 from backend.training.state import ArenaState, encode_state
 
@@ -26,12 +29,15 @@ def personal_versions(db: Session, match_id: int, team_id: int):
         {
             "id": v.id,
             "name": v.name,
-            "source": v.source,
+            **(
+                {"model_id": model_id} if model_id is not None else {"source": v.source}
+            ),
             "submitted_at": v.submitted_at,
             "selected": selected is not None and selected.version_id == v.id,
         }
-        for v in db.exec(
-            select(AlgorithmVersion)
+        for v, model_id in db.exec(
+            select(AlgorithmVersion, NeuralVersion.model_id)
+            .outerjoin(NeuralVersion, NeuralVersion.version_id == AlgorithmVersion.id)
             .where(
                 AlgorithmVersion.match_id == match_id,
                 AlgorithmVersion.team_id == team_id,
@@ -51,7 +57,7 @@ def find_request(db, match_id, team_id, key):
     ).first()
 
 
-def submit(db, match_id, team_id, source, key, now):
+def submit(db, match_id, team_id, source, key, now, model: NeuralModel | None = None):
     number = (
         db.exec(
             select(func.max(AlgorithmVersion.number)).where(
@@ -61,17 +67,61 @@ def submit(db, match_id, team_id, source, key, now):
         ).one()
         or 0
     )
-    db.add(
-        AlgorithmVersion(
-            match_id=match_id,
-            team_id=team_id,
-            number=number + 1,
-            name=f"Версия #{number + 1}",
-            source=source,
-            submitted_at=now,
-            request_id=key,
+    version = AlgorithmVersion(
+        match_id=match_id,
+        team_id=team_id,
+        number=number + 1,
+        name=model.name if model is not None else f"Версия #{number + 1}",
+        source=source,
+        submitted_at=now,
+        request_id=key,
+    )
+    db.add(version)
+    if model is not None:
+        db.flush()
+        db.add(NeuralVersion(version_id=version.id, model_id=model.id))
+        db.merge(
+            AlgorithmSelection(
+                match_id=match_id, team_id=team_id, version_id=version.id
+            )
+        )
+
+
+def version_controller(db: Session, version_id: int):
+    link = db.get(NeuralVersion, version_id)
+    if link is not None:
+        return controller_payload(db.get_one(NeuralModel, link.model_id).parameters)
+    return db.get_one(AlgorithmVersion, version_id).source
+
+
+def round_versions(
+    db: Session,
+    match_id: int,
+    allowed: tuple[ControllerType, ...] = DEFAULT_CONTROLLER_TYPES,
+):
+    rows = (
+        select(AlgorithmVersion.team_id, AlgorithmVersion.id, AlgorithmVersion.name)
+        .outerjoin(NeuralVersion, NeuralVersion.version_id == AlgorithmVersion.id)
+        .outerjoin(
+            AlgorithmSelection,
+            (AlgorithmSelection.match_id == AlgorithmVersion.match_id)
+            & (AlgorithmSelection.team_id == AlgorithmVersion.team_id)
+            & (AlgorithmSelection.version_id == AlgorithmVersion.id),
+        )
+        .where(AlgorithmVersion.match_id == match_id)
+        .order_by(
+            AlgorithmSelection.version_id.is_not(None).desc(),
+            AlgorithmVersion.number.desc(),
         )
     )
+    if "python" not in allowed:
+        rows = rows.where(NeuralVersion.model_id.is_not(None))
+    elif "neural" not in allowed:
+        rows = rows.where(NeuralVersion.model_id.is_(None))
+    chosen = {}
+    for team_id, version_id, name in db.exec(rows):
+        chosen.setdefault(team_id, (version_id, name))
+    return chosen
 
 
 def freeze(
@@ -81,32 +131,21 @@ def freeze(
     map_draft: dict | None,
     *,
     tick_limit: int,
+    allowed: tuple[ControllerType, ...] = DEFAULT_CONTROLLER_TYPES,
+    rules: dict | None = None,
 ) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
+    chosen = round_versions(db, round_data.match_id, allowed)
     versions, names = {}, {}
     players, skipped = [], []
     for player in preparation.participants:
         team_id = player["id"]
-        chosen = db.get(AlgorithmSelection, (round_data.match_id, team_id))
-        version = (
-            db.get(AlgorithmVersion, chosen.version_id)
-            if chosen
-            else db.exec(
-                select(AlgorithmVersion)
-                .where(
-                    AlgorithmVersion.match_id == round_data.match_id,
-                    AlgorithmVersion.team_id == team_id,
-                )
-                .order_by(AlgorithmVersion.number.desc())
-                .limit(1)
-            ).first()
-        )
+        version = chosen.get(team_id)
         if version is None:
             skipped.append(player)
         else:
             players.append((team_id, player["name"]))
-            versions[str(team_id)] = version.id
-            names[str(team_id)] = version.name
+            versions[str(team_id)], names[str(team_id)] = version
 
     enough = len(players) >= 2
     if map_draft is not None:
@@ -130,6 +169,8 @@ def freeze(
     else:
         state = ArenaState(width=board_size, height=board_size, snakes=())
     state = state.model_copy(update={"tick_limit": tick_limit})
+    if rules:
+        state = ArenaState.model_validate({**state.model_dump(), "rules": rules})
     colors = round_colors(round_data, preparation.participants)
     skins = round_data.game.get("snake_skins", {})
     round_data.game = {

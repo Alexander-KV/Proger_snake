@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snake Arena · Обучение агента</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10171e;color:#edf4f3;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:36px 24px}
+header{border-bottom:1px solid #354450;padding-bottom:24px;margin-bottom:22px}
+h1,h2,p{margin:0} h1{font-size:clamp(2rem,4vw,3rem);line-height:1.15;letter-spacing:-.04em}
+h2{font-size:1.07rem;margin-bottom:10px}
+.brand{color:#8ce5b5;font-size:.83rem;font-weight:700;letter-spacing:.13em;margin-bottom:9px}
+.muted{color:#a7bac5}.status{margin-top:8px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 15px}
+.card,section{border:1px solid #30404d;background:#17222c;border-radius:12px;padding:17px}
+.card output{display:block;font-size:clamp(1.05rem,2.4vw,1.65rem);font-weight:730;font-variant-numeric:tabular-nums}
+.card span{font-size:.86rem;color:#a7bac5}
+progress{display:block;width:100%;height:13px;accent-color:#70ddb0;margin-bottom:18px}
+.panels{display:grid;grid-template-columns:1.15fr 1fr;gap:14px}
+svg,canvas{width:100%;display:block;background:#101a23;border-radius:8px}
+.line{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-top:8px;font-size:.9rem}
+button{background:#243643;color:#eaf5f2;border:1px solid #476272;border-radius:6px;padding:5px 12px;cursor:pointer}
+.green{color:#7deab4}.blue{color:#9baeff}ol{padding-left:22px;margin-bottom:0}li{margin:6px 0}
+@media(max-width:780px){.panels{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <p class="brand">SNAKE ARENA / MASKABLEPPO</p>
+ <h1>Обучение змейки</h1>
+ <p id="status" class="status muted" role="status">Ждём первый замер</p>
+</header>
+<div class="metrics">
+ <div class="card"><output id="steps">—</output><span>Шаги обучения</span></div>
+ <div class="card"><output id="fps">—</output><span>Шагов в секунду</span></div>
+ <div class="card"><output id="reward">—</output><span>Средняя награда</span></div>
+ <div class="card"><output id="saved">—</output><span>Сохранённый чекпоинт</span></div>
+</div>
+<progress id="progress" max="500000" value="0" aria-label="Прогресс обучения"></progress>
+<div class="panels">
+ <section>
+  <h2>Контрольная партия</h2>
+  <canvas id="board" width="640" height="480" aria-label="Повтор партии нейросети"></canvas>
+  <div class="line"><span><span class="green">● Нейросеть</span> &nbsp; <span class="blue">● Food Hunter</span></span><button id="pause" type="button">Пауза</button></div>
+  <p id="round" class="muted status">Повтор появится после записи весов</p>
+ </section>
+ <section>
+  <h2>Средняя награда за последние партии</h2>
+  <svg id="chart" viewBox="0 0 420 150" role="img" aria-label="График средней награды"></svg>
+  <p class="muted status">При смене карт и соперников награда сравнивается внутри этапа.</p>
+  <ol>
+   <li>Движок даёт сети 48 признаков об окружающих клетках и состоянии змейки. Сеть оценивает четыре направления.</li>
+   <li>Во время сбора опыта агент пробует разные разрешённые ходы. Движок считает еду, столкновения и исход партии.</li>
+   <li>PPO обновляет веса на сыгранных тактах. В контрольной партии сохранённая сеть всегда выбирает самое высоко оценённое разрешённое направление.</li>
+  </ol>
+ </section>
+</div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const format = (value, digits = 0) => new Intl.NumberFormat('ru', { maximumFractionDigits: digits }).format(value);
+const canvas = byId('board'), ctx = canvas.getContext('2d');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let replay, index = 0, paused = reduced, ended = false;
+const pause = byId('pause');
+function pauseLabel() { pause.textContent = ended ? 'Повторить' : paused ? 'Воспроизвести' : 'Пауза'; }
+pause.addEventListener('click', () => {
+ if (ended) { index = 0; ended = false; paused = false; }
+ else paused = !paused;
+ pauseLabel();
+});
+pauseLabel();
+
+function draw(frame) {
+ const { width, height } = frame, size = 40;
+ if (canvas.width !== width * size || canvas.height !== height * size) {
+   canvas.width = width * size; canvas.height = height * size;
+ }
+ ctx.fillStyle = '#101a23'; ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.strokeStyle = '#263743'; ctx.lineWidth = 1; ctx.beginPath();
+ for (let x = 1; x < width; x++) { ctx.moveTo(x * size, 0); ctx.lineTo(x * size, canvas.height); }
+ for (let y = 1; y < height; y++) { ctx.moveTo(0, y * size); ctx.lineTo(canvas.width, y * size); }
+ ctx.stroke();
+ function icon([x,y], color, radius, label) {
+   ctx.fillStyle = color; ctx.beginPath();
+   ctx.roundRect(x*size+size/2-radius,y*size+size/2-radius,radius*2,radius*2,Math.min(radius,6));
+   ctx.fill();
+   if (label) {
+     ctx.fillStyle = '#101a23'; ctx.font = 'bold 16px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+     ctx.fillText(label,x*size+size/2,y*size+size/2);
+   }
+ }
+ frame.water.forEach(cell => icon(cell,'#254c69',18));
+ frame.obstacles.forEach(cell => icon(cell,'#596a79',16));
+ frame.food.forEach(({cell,kind}) => icon(cell,kind==='gold'?'#ffcd72':'#f68d81',kind==='gold'?10:7));
+ frame.poison.forEach(cell => icon(cell,'#da9fee',10,'×'));
+ frame.powerups.forEach(({cell}) => icon(cell,'#89dce6',10,'+'));
+ for (const snake of frame.snakes) {
+   if (!snake.alive) continue;
+   const agent = snake.id === replay.agent_id, color = agent ? '#77e2a9' : '#9baeff';
+   ctx.lineCap='round'; ctx.lineJoin='round'; ctx.lineWidth=24; ctx.strokeStyle=color; ctx.beginPath();
+   [snake.head,...snake.body].forEach(([x,y],i) => ctx[i ? 'lineTo' : 'moveTo'](x*size+size/2,y*size+size/2));
+   ctx.stroke();
+   icon(snake.head,color,15,agent?'ИИ':'Б');
+ }
+ const score = frame.snakes.find(snake => snake.id === replay.agent_id).score;
+ byId('round').textContent = 'Модель ' + format(replay.step) + ' · Такт ' + frame.tick + ' · Очки агента ' + score +
+   (frame.finished ? (frame.winners.includes(replay.agent_id) ? (frame.winners.length > 1 ? ' · Ничья' : ' · Победа') : ' · Раунд завершён') : '');
+}
+
+function chart(history) {
+ const svg=byId('chart'), values=history.filter(point=>point.reward!==null);
+ svg.replaceChildren();
+ if (!values.length) return;
+ const ns='http://www.w3.org/2000/svg', min=Math.min(0,...values.map(point=>point.reward));
+ const max=Math.max(min+1,...values.map(point=>point.reward)), start=history[0].step;
+ const span=Math.max(1,history.at(-1).step-start);
+ function add(type, attrs, value) {
+   const node=document.createElementNS(ns,type);
+   for (const [key,val] of Object.entries(attrs)) node.setAttribute(key,val);
+   if (value) node.textContent=value;
+   svg.append(node);
+ }
+ for (const percent of [0,.5,1]) {
+   const y=122-100*percent;
+   add('line',{x1:42,y1:y,x2:405,y2:y,stroke:'#354450'});
+   add('text',{x:5,y:y+4,fill:'#a7bac5','font-size':11},format(min+(max-min)*percent,1));
+ }
+ add('text',{x:42,y:141,fill:'#a7bac5','font-size':11},format(start));
+ add('text',{x:405,y:141,fill:'#a7bac5','font-size':11,'text-anchor':'end'},format(history.at(-1).step));
+ const points=values.map(point=>[42+363*(point.step-start)/span,122-100*(point.reward-min)/(max-min)]);
+ add('polyline',{points:points.map(point=>point.join(',')).join(' '),fill:'none',stroke:'#77e2a9','stroke-width':2.5});
+ add('circle',{cx:points.at(-1)[0],cy:points.at(-1)[1],r:3.5,fill:'#b1f5d2'});
+}
+
+async function get(path) {
+ try { const response=await fetch(path,{cache:'no-store'}); return response.ok ? await response.json() : null; }
+ catch { return null; }
+}
+async function update() {
+ const [data, next] = await Promise.all([get('/progress.json'),get('/replay.json')]);
+ if (data) {
+   const point=data.history.at(-1);
+   byId('status').textContent = data.status + (point ? ' · ' + point.phase + ' · ' + point.device.toUpperCase() : '');
+   byId('steps').textContent = format(point?.step ?? data.start) + ' / ' + format(data.target);
+   byId('progress').max = data.target; byId('progress').value = point?.step ?? data.start;
+   byId('fps').textContent = point ? format(point.fps) : '—';
+   byId('reward').textContent = point?.reward != null ? format(point.reward,2) : '—';
+   byId('saved').textContent = data.saved ? format(data.saved) : '—';
+   chart(data.history);
+ }
+ if (next && replay?.step !== next.step) { replay=next; index=0; ended=false; pauseLabel(); draw(replay.frames[0]); }
+}
+setInterval(() => {
+ if (!replay || paused || ended) return;
+ draw(replay.frames[index++]);
+ if (index >= replay.frames.length) { ended=true; pauseLabel(); }
+},150);
+update(); setInterval(update,2000);
+</script>
+</body>
+</html>

@@ -12,6 +12,9 @@ from starlette.websockets import WebSocketDisconnect
 
 from backend.auth import find_session, session_key
 from backend.models import TrainingMap
+from backend.neural.controller import ControllerInput
+from backend.neural.format import controller_payload
+from backend.neural.storage import owned_model
 from backend.training.bots import NAMES, BotKind
 from backend.training.executor import AlgorithmError, ExecutorUnavailable
 from backend.training.maps import (
@@ -55,7 +58,7 @@ class MapInput(BaseModel):
     bots: Bots | None = None
 
 
-class RunInput(Source):
+class RunInput(ControllerInput):
     draft: MapDraft | None = None
     map_id: int | None = None
     bots: Bots | None = None
@@ -232,8 +235,18 @@ def make_router(engine, executor):
             raise HTTPException(422, "Сначала подготовьте карту.")
         return materialize(data.draft), data.bots
 
+    def run_controller(data: RunInput, team_id: int):
+        if data.model_id is None:
+            return data.source
+        with Session(engine) as db:
+            model = owned_model(db, team_id, data.model_id)
+            if model is None:
+                raise HTTPException(404, "Модель не найдена.")
+            return controller_payload(model.parameters)
+
     @router.post("/runs", status_code=201)
     async def start(data: RunInput, team_id: TeamId):
+        controller = await run_in_threadpool(run_controller, data, team_id)
         state, choices = await run_in_threadpool(run_map, data, team_id)
         if choices is None or len(choices) != len(state.snakes) - 1:
             raise HTTPException(422, "Выберите бота для каждого соперника.")
@@ -267,7 +280,7 @@ def make_router(engine, executor):
                 )
             }
         )
-        run = Run(uuid4().hex, team_id, state, data.source, bots)
+        run = Run(uuid4().hex, team_id, state, controller, bots)
         runs[run.id] = run
         return run.view()
 
