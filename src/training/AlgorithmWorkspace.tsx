@@ -1,3 +1,5 @@
+import BlockEditor from '../blocks/BlockEditor'
+import { assignRuleColors, loadProgram } from '../blocks/program'
 import { EditorView } from '@codemirror/view'
 import {
   useCallback,
@@ -24,6 +26,13 @@ import {
 import NeuralWorkspace from '../neural/NeuralWorkspace'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
+
+function versionKind(version?: AlgorithmVersion): ControllerType {
+  if (version?.blocks) return 'blocks'
+  return version?.model_id === undefined ? 'python' : 'neural'
+}
+
+const soloControllers: ControllerType[] = ['python', 'blocks']
 
 const workspaceTabs = [
   { id: 'editor', label: 'Алгоритм' },
@@ -76,7 +85,7 @@ function VersionRow({
       <div>
         <strong>{version.name}</strong>
         <span className="match-muted">
-          {version.model_id === undefined ? 'Python' : 'Нейросеть'}
+          {controllerLabels[versionKind(version)]}
         </span>
         <time dateTime={new Date(version.submitted_at * 1000).toISOString()}>
           {timeFormat.format(version.submitted_at * 1000)}
@@ -123,7 +132,11 @@ function VersionRow({
       ) : (
         <div className="match-actions">
           <button className="match-link" onClick={onOpen}>
-            {version.model_id === undefined ? 'Открыть код' : 'Открыть модель'}
+            {version.blocks
+              ? 'Открыть блоки'
+              : version.model_id === undefined
+                ? 'Открыть код'
+                : 'Открыть модель'}
           </button>
           <button
             className="match-link"
@@ -174,27 +187,28 @@ export default function AlgorithmWorkspace({
       return template
     }
   })
+  const blocksKey = `${key}-blocks`
+  const [blocks, setBlocks] = useState(() => loadProgram(blocksKey))
   const [tab, setTab] = useState<WorkspaceTab>('editor')
   const [helpTab, setHelpTab] = useState<'docs' | 'rules'>('docs')
   const helpButton = useRef<HTMLButtonElement>(null)
   const helpDialog = useRef<HTMLDialogElement>(null)
   const helpTabs = useRef<HTMLDivElement>(null)
   const [training, setTraining] = useState(!data)
-  const allowedControllers =
-    data?.allowed_controller_types ?? defaultControllerTypes
+  const allowedControllers = data
+    ? (data.allowed_controller_types ?? defaultControllerTypes)
+    : soloControllers
   const selectedVersion = data?.versions.find((item) => item.selected)
   const matchVersion = selectedVersion ?? data?.versions.at(-1)
   const teamName = data?.participants.find(
     (team) => team.id === data.my_team_id,
   )?.name
   const [preferredController, setControllerMode] = useState<ControllerType>(
-    matchVersion?.model_id === undefined ? 'python' : 'neural',
+    versionKind(matchVersion),
   )
-  const controllerMode = data
-    ? allowedControllers.includes(preferredController)
-      ? preferredController
-      : allowedControllers[0]
-    : 'python'
+  const controllerMode = allowedControllers.includes(preferredController)
+    ? preferredController
+    : allowedControllers[0]
   const [modelId, setModelId] = useState(matchVersion?.model_id)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -219,6 +233,14 @@ export default function AlgorithmWorkspace({
     }
   }, [key, source])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(blocksKey, JSON.stringify(blocks))
+    } catch {
+      // Черновик остаётся доступен в редакторе.
+    }
+  }, [blocksKey, blocks])
+
   async function act(action: string, payload: object, id?: string) {
     if (!socket || !data) return false
     setBusy(true)
@@ -240,9 +262,11 @@ export default function AlgorithmWorkspace({
   }
 
   async function submit() {
-    if (submission.current?.source !== source)
-      submission.current = { id: requestId(), source }
-    if (await act('submit_version', { source }, submission.current.id)) {
+    const payload = controllerMode === 'blocks' ? { blocks } : { source }
+    const fingerprint = JSON.stringify(payload)
+    if (submission.current?.source !== fingerprint)
+      submission.current = { id: requestId(), source: fingerprint }
+    if (await act('submit_version', payload, submission.current.id)) {
       submission.current = undefined
       setNotice('Версия отправлена.')
     }
@@ -263,7 +287,8 @@ export default function AlgorithmWorkspace({
   function chooseController(mode: ControllerType) {
     if (controllerMode === mode) return
     setControllerMode(mode)
-    setTraining(false)
+    setTraining(!data)
+    setNotice('')
     setActionError('')
   }
 
@@ -351,7 +376,7 @@ export default function AlgorithmWorkspace({
         </button>
       </div>
       {(tab === 'versions' ||
-        (tab === 'editor' && controllerMode === 'python')) &&
+        (tab === 'editor' && controllerMode !== 'neural')) &&
         actionError && (
           <p className="match-error" role="alert">
             {actionError}
@@ -371,30 +396,29 @@ export default function AlgorithmWorkspace({
               <span className="match-muted">Python · {size} / 8000 байт</span>
             )}
           </div>
-          {data &&
-            (allowedControllers.length > 1 ? (
-              <fieldset className="controller-switch">
-                <legend>Способ управления</legend>
-                <div className="match-actions">
-                  {allowedControllers.map((kind) => (
-                    <label key={kind}>
-                      <input
-                        type="radio"
-                        name="controller-mode"
-                        checked={controllerMode === kind}
-                        onChange={() => chooseController(kind)}
-                      />
-                      {controllerLabels[kind]}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            ) : (
-              <p className="match-muted">
-                Способ управления для всех команд ·{' '}
-                {controllerLabels[controllerMode]}
-              </p>
-            ))}
+          {allowedControllers.length > 1 ? (
+            <fieldset className="controller-switch">
+              <legend>Способ управления</legend>
+              <div className="match-actions">
+                {allowedControllers.map((kind) => (
+                  <label key={kind}>
+                    <input
+                      type="radio"
+                      name="controller-mode"
+                      checked={controllerMode === kind}
+                      onChange={() => chooseController(kind)}
+                    />
+                    {controllerLabels[kind]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <p className="match-muted">
+              Способ управления для всех команд ·{' '}
+              {controllerLabels[controllerMode]}
+            </p>
+          )}
           {data && (
             <p
               role="status"
@@ -402,7 +426,7 @@ export default function AlgorithmWorkspace({
             >
               {teamName && <strong>Команда {teamName} · </strong>}
               {matchVersion
-                ? `К раунду готова версия «${matchVersion.name}» (${controllerLabels[matchVersion.model_id === undefined ? 'python' : 'neural']})`
+                ? `К раунду готова версия «${matchVersion.name}» (${controllerLabels[versionKind(matchVersion)]})`
                 : 'Алгоритм для раунда ещё не отправлен'}
             </p>
           )}
@@ -425,23 +449,39 @@ export default function AlgorithmWorkspace({
             />
           ) : (
             <>
-              <AlgorithmEditor
-                editorRef={editor}
-                source={source}
-                onChange={setSource}
-              />
+              {controllerMode === 'blocks' ? (
+                <BlockEditor
+                  program={blocks}
+                  onChange={(program) => {
+                    setBlocks(assignRuleColors(program))
+                    setNotice('')
+                  }}
+                />
+              ) : (
+                <AlgorithmEditor
+                  editorRef={editor}
+                  source={source}
+                  onChange={setSource}
+                />
+              )}
               <div className="match-actions">
-                <button
-                  className="match-button"
-                  disabled={checking || !canSubmit}
-                  onClick={() => void check()}
-                >
-                  {checking ? 'Проверяем…' : 'Проверить код'}
-                </button>
+                {controllerMode === 'python' && (
+                  <button
+                    className="match-button"
+                    disabled={checking || !canSubmit}
+                    onClick={() => void check()}
+                  >
+                    {checking ? 'Проверяем…' : 'Проверить код'}
+                  </button>
+                )}
                 {data && (
                   <button
                     className="match-button is-primary"
-                    disabled={busy || !online || !canSubmit}
+                    disabled={
+                      busy ||
+                      !online ||
+                      (controllerMode === 'python' && !canSubmit)
+                    }
                     onClick={() => void submit()}
                   >
                     Отправить версию
@@ -467,10 +507,10 @@ export default function AlgorithmWorkspace({
                   {notice}
                 </p>
               )}
-              {validation?.ok && (
+              {controllerMode === 'python' && validation?.ok && (
                 <p role="status">На контрольном снимке решение корректно.</p>
               )}
-              {validation?.error && (
+              {controllerMode === 'python' && validation?.error && (
                 <div className="match-error" role="alert">
                   {validation.error.message}
                   {validation.error.line && (
@@ -490,6 +530,7 @@ export default function AlgorithmWorkspace({
           <TrainingScreen
             source={controllerMode === 'python' ? source : undefined}
             modelId={controllerMode === 'neural' ? modelId : undefined}
+            blocks={controllerMode === 'blocks' ? blocks : undefined}
             teamId={data?.my_team_id ?? `solo-${username}`}
             snakeColor={data?.snake_colors[data.my_team_id]}
             snakeSkin={data?.snake_skins[data.my_team_id]}
@@ -517,7 +558,13 @@ export default function AlgorithmWorkspace({
                     }
                     onOpen={() => {
                       setTab('editor')
-                      if (version.model_id !== undefined) {
+                      if (version.blocks) {
+                        chooseController('blocks')
+                        setBlocks(assignRuleColors(version.blocks))
+                        setNotice(
+                          `Блоки «${version.name}» открыты в редакторе.`,
+                        )
+                      } else if (version.model_id !== undefined) {
                         chooseController('neural')
                         setTraining(false)
                         setModelId(version.model_id)

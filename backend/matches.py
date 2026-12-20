@@ -10,6 +10,7 @@ from backend import game
 from backend.models import (
     AlgorithmSelection,
     AlgorithmVersion,
+    BlockVersion,
     Match,
     MatchFrame,
     MatchMembership,
@@ -71,7 +72,7 @@ class CreateMatch(BaseModel):
     tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
     allowed_controller_types: Annotated[
         list[ControllerType],
-        Field(min_length=1, max_length=len(DEFAULT_CONTROLLER_TYPES)),
+        Field(min_length=1, max_length=3),
     ] = Field(default_factory=lambda: list(DEFAULT_CONTROLLER_TYPES))
     round_schedule: (
         Annotated[list[RoundScheduleEntry], Field(min_length=1, max_length=20)] | None
@@ -92,7 +93,7 @@ class CreateMatch(BaseModel):
     def validate_controller_types(cls, value):
         if len(set(value)) != len(value):
             raise ValueError("Укажите каждый способ управления один раз.")
-        return [kind for kind in DEFAULT_CONTROLLER_TYPES if kind in value]
+        return [kind for kind in (*DEFAULT_CONTROLLER_TYPES, "blocks") if kind in value]
 
 
 def controller_types(match: Match) -> tuple[ControllerType, ...]:
@@ -750,8 +751,15 @@ def change_version(
         previous = versions.find_request(db, data.match_id, team_id, key)
         if previous:
             link = db.get(NeuralVersion, previous.id)
+            block = db.get(BlockVersion, previous.id)
             if (
-                previous.source != (data.source or "")
+                (block.program if block else None)
+                != (
+                    data.blocks.model_dump(exclude_defaults=True)
+                    if data.blocks
+                    else None
+                )
+                or (block is None and previous.source != (data.source or ""))
                 or (link.model_id if link else None) != data.model_id
             ):
                 raise MatchError(
@@ -771,15 +779,22 @@ def change_version(
     if match.status != "preparing" or pending is None or pending.next_at <= now:
         raise MatchError("preparation_ended", "Подготовка завершена.")
     if isinstance(data, SubmitVersion):
-        require_controller_type(
-            match, "neural" if data.model_id is not None else "python"
-        )
+        require_controller_type(match, data.kind)
         model = None
         if data.model_id is not None:
             model = owned_model(db, team_id, data.model_id)
             if model is None:
                 raise MatchError("model_not_found", "Модель не найдена.")
-        versions.submit(db, data.match_id, team_id, data.source or "", key, now, model)
+        versions.submit(
+            db,
+            data.match_id,
+            team_id,
+            data.python_source(),
+            key,
+            now,
+            model,
+            data.blocks,
+        )
         return True
     version = db.get(AlgorithmVersion, data.version_id)
     if (
@@ -793,7 +808,7 @@ def change_version(
     else:
         require_controller_type(
             match,
-            "neural" if db.get(NeuralVersion, version.id) is not None else "python",
+            versions.version_kind(db, version.id),
         )
         db.merge(
             AlgorithmSelection(

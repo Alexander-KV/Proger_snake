@@ -1,3 +1,4 @@
+import type { BlockProgram } from '../blocks/program'
 import AlgorithmStatistics, {
   type AlgorithmSample,
 } from './AlgorithmStatistics'
@@ -50,12 +51,14 @@ import AlgorithmWarning from './AlgorithmWarning'
 export default function TrainingScreen({
   source,
   modelId,
+  blocks,
   teamId,
   snakeColor,
   snakeSkin,
 }: {
   source?: string
   modelId?: number
+  blocks?: BlockProgram
   teamId: number | string
   snakeColor: string | undefined
   snakeSkin: number | undefined
@@ -317,15 +320,22 @@ export default function TrainingScreen({
     })
   }
 
+  const hasAlgorithm =
+    blocks !== undefined || modelId !== undefined || !!source?.trim()
+
   function start() {
-    if (!map || (modelId === undefined && !source?.trim())) return
+    if (!map || !hasAlgorithm) return
     setPlaying(false)
     setPausing(false)
     void perform(async () => {
       const next = await trainingRequest<Run>('/runs', {
         method: 'POST',
         body: {
-          ...(modelId === undefined ? { source } : { model_id: modelId }),
+          ...(blocks
+            ? { blocks }
+            : modelId === undefined
+              ? { source }
+              : { model_id: modelId }),
           ...(map.id === undefined ? { draft: map.draft } : { map_id: map.id }),
           bots: selectedBots,
           replace_run: current.current,
@@ -516,12 +526,7 @@ export default function TrainingScreen({
         ) : (
           <button
             className="match-button is-primary"
-            disabled={
-              !map ||
-              busy ||
-              changed ||
-              (modelId === undefined && !source?.trim())
-            }
+            disabled={!map || busy || changed || !hasAlgorithm}
             aria-describedby={changed ? 'training-map-warning' : undefined}
             onClick={start}
           >

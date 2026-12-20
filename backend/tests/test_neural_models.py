@@ -192,7 +192,7 @@ def test_neural_library_rejects_bad_files_and_is_private(tmp_path):
         assert client.delete(path, headers=owner).status_code == 204
 
 
-@pytest.mark.parametrize("kind", ["python", "neural"])
+@pytest.mark.parametrize("kind", ["python", "neural", "blocks"])
 def test_match_restricts_controller_and_updates_organizer_readiness(tmp_path, kind):
     path = tmp_path / "arena.db"
     with TestClient(create_app(path)) as client:
@@ -228,16 +228,44 @@ def test_match_restricts_controller_and_updates_organizer_readiness(tmp_path, ki
             initial = subscribe(organizer, "lobby", **target)
             assert initial["allowed_controller_types"] == [kind]
             assert initial["ready_team_ids"] == []
+            blocks = {
+                "rules": [
+                    {
+                        "match": "any",
+                        "color": 2,
+                        "conditions": [
+                            {
+                                "turn": "straight",
+                                "metric": "water",
+                                "comparison": "eq",
+                                "target": 1,
+                            },
+                            {
+                                "turn": "straight",
+                                "metric": "poison",
+                                "comparison": "eq",
+                                "target": 1,
+                            },
+                        ],
+                        "action": {"space": 1, "food": 3, "poison": 15, "water": 2},
+                    }
+                ],
+                "fallback": "space",
+            }
             for index, (player, model_id) in enumerate(zip((a, b), model_ids)):
                 code = {"source": "def decide(state, memory): return None"}
                 model = {"model_id": model_id}
-                accepted, rejected = (
-                    (model, code) if kind == "neural" else (code, model)
-                )
-                assert (
-                    send(player, "submit_version", target | rejected)["code"]
-                    == "controller_type_not_allowed"
-                )
+                candidates = {
+                    "python": code,
+                    "neural": model,
+                    "blocks": {"blocks": blocks},
+                }
+                accepted = candidates.pop(kind)
+                for rejected in candidates.values():
+                    assert (
+                        send(player, "submit_version", target | rejected)["code"]
+                        == "controller_type_not_allowed"
+                    )
                 assert (
                     send(player, "submit_version", target | accepted)["type"]
                     == "result"
@@ -250,6 +278,7 @@ def test_match_restricts_controller_and_updates_organizer_readiness(tmp_path, ki
             assert private[0].get("model_id") == (
                 model_ids[1] if kind == "neural" else None
             )
+            assert private[0].get("blocks") == (blocks if kind == "blocks" else None)
             assert send(organizer, "start_match_early", target)["type"] == "result"
             while True:
                 status = organizer.receive_json()["payload"]

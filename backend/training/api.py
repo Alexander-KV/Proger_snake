@@ -237,7 +237,7 @@ def make_router(engine, executor):
 
     def run_controller(data: RunInput, team_id: int):
         if data.model_id is None:
-            return data.source
+            return data.python_source()
         with Session(engine) as db:
             model = owned_model(db, team_id, data.model_id)
             if model is None:

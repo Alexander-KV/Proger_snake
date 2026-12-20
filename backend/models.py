@@ -113,6 +113,13 @@ class AlgorithmVersion(SQLModel, table=True):
     request_id: str
 
 
+class BlockVersion(SQLModel, table=True):
+    __tablename__ = "block_versions"
+
+    version_id: int = Field(primary_key=True, foreign_key="algorithm_versions.id")
+    program: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
 class AlgorithmSelection(SQLModel, table=True):
     __tablename__ = "algorithm_selections"
 

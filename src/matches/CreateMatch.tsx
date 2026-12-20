@@ -8,7 +8,7 @@ import type { PreparedMap } from '../training/api'
 import { MatchError, MatchSocket, requestId } from './socket'
 import {
   controllerLabels,
-  defaultControllerTypes,
+  availableControllerTypes,
   type ControllerType,
 } from './controllerTypes'
 
@@ -35,7 +35,7 @@ export default function CreateMatch({
   const [capacity, setCapacity] = useState(2)
   const [allowedControllers, setAllowedControllers] = useState<
     ControllerType[]
-  >(defaultControllerTypes)
+  >(availableControllerTypes)
   const [rounds, setRounds] = useState([
     {
       id: 1,
@@ -189,11 +189,11 @@ export default function CreateMatch({
             <fieldset className="match-controller-options" disabled={busy}>
               <legend>Доступные способы управления</legend>
               <p id="match-controller-help" className="match-muted">
-                С одним способом все команды используют его. С двумя команды
-                выбирают сами.
+                С одним способом все команды используют его. Если способов
+                несколько, команды выбирают сами.
               </p>
               <div className="match-actions">
-                {defaultControllerTypes.map((kind) => (
+                {availableControllerTypes.map((kind) => (
                   <label key={kind}>
                     <input
                       type="checkbox"

@@ -1,0 +1,205 @@
+.block-editor,
+.block-rule {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.block-editor > button {
+  justify-self: start;
+}
+
+.block-rule {
+  --rule-border: hsl(var(--rule-hue) 65% 38%);
+  border: 1px solid var(--rule-border);
+  border-inline-start-width: 4px;
+  padding: 0.8rem;
+  background: hsl(var(--rule-hue) 48% 94%);
+}
+
+.block-rule legend {
+  padding-inline: 0.4rem;
+  font-weight: 700;
+}
+
+.block-clause {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.65rem;
+}
+
+.block-editor > .block-action {
+  --rule-border: #b7bfbe;
+  border: 1px solid var(--rule-border);
+  background: #f4f6f5;
+}
+
+.block-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.4rem 0.35rem;
+}
+
+.block-flow .block-clause {
+  padding-inline: 0;
+}
+
+.block-conditions {
+  flex: 0 1 max-content;
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.block-flow > .block-action {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+.block-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-inline-size: 0;
+  font-size: 0.95rem;
+}
+
+.block-choice,
+.block-sentence input {
+  max-width: 100%;
+  min-inline-size: 0;
+  min-height: 2rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid #8e8580;
+  background: #fff;
+  color: inherit;
+}
+
+.block-choice {
+  field-sizing: content;
+  cursor: pointer;
+}
+
+.block-choice:hover {
+  border-color: var(--rule-border);
+}
+
+.block-choice:focus-visible {
+  outline: 2px solid var(--rule-border);
+  outline-offset: 2px;
+}
+
+@supports (appearance: base-select) {
+  .block-choice,
+  .block-choice::picker(select) {
+    appearance: base-select;
+  }
+
+  .block-choice {
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .block-choice::picker-icon {
+    content: '';
+    inline-size: 0.42rem;
+    block-size: 0.42rem;
+    margin-inline: auto 0.1rem;
+    border-inline-end: 2px solid currentColor;
+    border-block-end: 2px solid currentColor;
+    transform: translateY(-0.1rem) rotate(45deg);
+  }
+
+  .block-choice:open::picker-icon {
+    transform: translateY(0.1rem) rotate(225deg);
+  }
+
+  .block-choice::picker(select) {
+    margin-block: 0.3rem;
+    padding: 0.2rem;
+    border: 1px solid var(--rule-border);
+    background: #fff;
+    box-shadow: 0 0.5rem 1.25rem rgb(35 29 26 / 14%);
+  }
+
+  .block-choice option {
+    padding: 0.4rem 0.55rem;
+  }
+
+  .block-choice option:checked {
+    background: color-mix(in srgb, var(--rule-border) 11%, white);
+    font-weight: 600;
+  }
+
+  .block-choice option:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--rule-border) 18%, white);
+  }
+}
+
+.block-flow:has(.block-clause-condition + .block-clause-condition)
+  > .block-conditions {
+  flex-basis: 100%;
+}
+
+.block-action > .block-sentence {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.block-arrow {
+  position: relative;
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  color: var(--rule-border);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.block-arrow::before,
+.block-arrow::after {
+  position: absolute;
+  content: '';
+}
+
+.block-arrow::before {
+  inset-block-start: calc(50% - 1px);
+  inset-inline: 0.38rem;
+  border-block-start: 2px solid;
+}
+
+.block-arrow::after {
+  inset-block-start: 50%;
+  inset-inline-end: 0.39rem;
+  inline-size: 0.47rem;
+  block-size: 0.47rem;
+  border-block-start: 2px solid;
+  border-inline-end: 2px solid;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.block-count {
+  width: 5rem;
+}
+
+.block-clause-condition > .match-link {
+  justify-self: start;
+}
+
+.block-weights {
+  display: grid;
+  gap: 0.4rem;
+  min-inline-size: 0;
+}
+
+.block-weights {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--rule-border);
+}
+
+.block-weights p {
+  margin: 0 0 0.3rem;
+}

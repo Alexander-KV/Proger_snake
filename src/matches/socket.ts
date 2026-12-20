@@ -1,3 +1,4 @@
+import type { BlockProgram } from '../blocks/program'
 import type { AlgorithmIssue, Arena, PreparedMap } from '../training/api'
 import type { ControllerType } from './controllerTypes'
 
@@ -49,7 +50,9 @@ export type AlgorithmVersion = {
   selected: boolean
   submitted_at: number
 } & (
-  { source: string; model_id?: never } | { model_id: number; source?: never }
+  | { source: string; model_id?: never; blocks?: never }
+  | { model_id: number; source?: never; blocks?: never }
+  | { blocks: BlockProgram; model_id?: never; source?: never }
 )
 
 export type RoundResult = Pick<

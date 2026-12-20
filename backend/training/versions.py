@@ -4,12 +4,14 @@ from sqlmodel import Session, select
 from backend.models import (
     AlgorithmSelection,
     AlgorithmVersion,
+    BlockVersion,
     MatchPreparation,
     MatchRound,
 )
 from backend.neural.controller import DEFAULT_CONTROLLER_TYPES, ControllerType
 from backend.neural.format import controller_payload
 from backend.neural.storage import NeuralModel, NeuralVersion
+from backend.training.blocks import BlockProgram
 from backend.training.maps import ArenaConfig, MapDraft, generate_map, materialize_map
 from backend.training.state import ArenaState, encode_state
 
@@ -30,13 +32,18 @@ def personal_versions(db: Session, match_id: int, team_id: int):
             "id": v.id,
             "name": v.name,
             **(
-                {"model_id": model_id} if model_id is not None else {"source": v.source}
+                {"model_id": model_id}
+                if model_id is not None
+                else {"blocks": program}
+                if program is not None
+                else {"source": v.source}
             ),
             "submitted_at": v.submitted_at,
             "selected": selected is not None and selected.version_id == v.id,
         }
-        for v, model_id in db.exec(
-            select(AlgorithmVersion, NeuralVersion.model_id)
+        for v, model_id, program in db.exec(
+            select(AlgorithmVersion, NeuralVersion.model_id, BlockVersion.program)
+            .outerjoin(BlockVersion, BlockVersion.version_id == AlgorithmVersion.id)
             .outerjoin(NeuralVersion, NeuralVersion.version_id == AlgorithmVersion.id)
             .where(
                 AlgorithmVersion.match_id == match_id,
@@ -57,7 +64,16 @@ def find_request(db, match_id, team_id, key):
     ).first()
 
 
-def submit(db, match_id, team_id, source, key, now, model: NeuralModel | None = None):
+def submit(
+    db,
+    match_id,
+    team_id,
+    source,
+    key,
+    now,
+    model: NeuralModel | None = None,
+    blocks: BlockProgram | None = None,
+):
     number = (
         db.exec(
             select(func.max(AlgorithmVersion.number)).where(
@@ -77,6 +93,13 @@ def submit(db, match_id, team_id, source, key, now, model: NeuralModel | None = 
         request_id=key,
     )
     db.add(version)
+    if blocks is not None:
+        db.flush()
+        db.add(
+            BlockVersion(
+                version_id=version.id, program=blocks.model_dump(exclude_defaults=True)
+            )
+        )
     if model is not None:
         db.flush()
         db.add(NeuralVersion(version_id=version.id, model_id=model.id))
@@ -85,6 +108,12 @@ def submit(db, match_id, team_id, source, key, now, model: NeuralModel | None = 
                 match_id=match_id, team_id=team_id, version_id=version.id
             )
         )
+
+
+def version_kind(db: Session, version_id: int) -> ControllerType:
+    if db.get(BlockVersion, version_id) is not None:
+        return "blocks"
+    return "neural" if db.get(NeuralVersion, version_id) is not None else "python"
 
 
 def version_controller(db: Session, version_id: int):
@@ -100,7 +129,14 @@ def round_versions(
     allowed: tuple[ControllerType, ...] = DEFAULT_CONTROLLER_TYPES,
 ):
     rows = (
-        select(AlgorithmVersion.team_id, AlgorithmVersion.id, AlgorithmVersion.name)
+        select(
+            AlgorithmVersion.team_id,
+            AlgorithmVersion.id,
+            AlgorithmVersion.name,
+            NeuralVersion.model_id,
+            BlockVersion.version_id,
+        )
+        .outerjoin(BlockVersion, BlockVersion.version_id == AlgorithmVersion.id)
         .outerjoin(NeuralVersion, NeuralVersion.version_id == AlgorithmVersion.id)
         .outerjoin(
             AlgorithmSelection,
@@ -114,13 +150,17 @@ def round_versions(
             AlgorithmVersion.number.desc(),
         )
     )
-    if "python" not in allowed:
-        rows = rows.where(NeuralVersion.model_id.is_not(None))
-    elif "neural" not in allowed:
-        rows = rows.where(NeuralVersion.model_id.is_(None))
     chosen = {}
-    for team_id, version_id, name in db.exec(rows):
-        chosen.setdefault(team_id, (version_id, name))
+    for team_id, version_id, name, model_id, block_id in db.exec(rows):
+        kind = (
+            "blocks"
+            if block_id is not None
+            else "neural"
+            if model_id is not None
+            else "python"
+        )
+        if kind in allowed:
+            chosen.setdefault(team_id, (version_id, name))
     return chosen
 
 
