@@ -8,6 +8,7 @@ import {
 } from 'react'
 import AuthDialog, { type Team } from './AuthDialog'
 import MyMaps from './maps/MapLibrary'
+import { RulesTabs } from './matches/MatchGuide'
 import MatchScreen from './matches/MatchScreen'
 import {
   getMatchRoute,
@@ -40,8 +41,6 @@ const sections = [
     title: 'Правила',
     public: true,
     description: 'Узнай, как устроено соревнование.',
-    detail:
-      'Ваша змейка получает направление от Python-алгоритма. Все змейки двигаются одновременно, собирают еду и избегают столкновений.',
   },
   { title: 'Тренировка', description: 'Проверь алгоритм на карте с ботами.' },
 ]
@@ -394,15 +393,10 @@ function App() {
                   {selected.title}
                 </h2>
                 <div className="fading-line" />
-                <p className="placeholder-copy">{selected.detail}</p>
-                {selected.public && (
-                  <p className="placeholder-copy">
-                    Обычная еда даёт 10 очков, золотая — 30. Вода замедляет
-                    движение, яд уменьшает длину, а щит защищает от обоих
-                    эффектов. В Survival побеждает последняя выжившая змейка или
-                    лидер среди выживших по лимиту тактов. В Score Attack
-                    учитываются очки всех команд, включая выбывшие.
-                  </p>
+                {selected.public ? (
+                  <RulesTabs />
+                ) : (
+                  <p className="placeholder-copy">{selected.detail}</p>
                 )}
                 <button
                   className="fill-button back-button"
