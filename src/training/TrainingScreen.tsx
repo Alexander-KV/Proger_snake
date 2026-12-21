@@ -417,19 +417,21 @@ export default function TrainingScreen({
     : undefined
   const trainingSkins = snakeSkin === undefined ? undefined : { 1: snakeSkin }
   const status =
-    reviewTick !== undefined
-      ? 'Просмотр записи'
-      : run?.arena.finished
-        ? 'Матч завершён'
-        : playing
-          ? pausing
-            ? 'Ставится на паузу…'
-            : 'Идёт тестовый матч'
-          : run
-            ? busy
-              ? 'Завершается такт…'
-              : 'Пауза'
-            : undefined
+    !map && !error
+      ? 'Готовим карту…'
+      : reviewTick !== undefined
+        ? 'Просмотр записи'
+        : run?.arena.finished
+          ? 'Матч завершён'
+          : playing
+            ? pausing
+              ? 'Ставится на паузу…'
+              : 'Идёт тестовый матч'
+            : run
+              ? busy
+                ? 'Завершается такт…'
+                : 'Пауза'
+              : undefined
 
   return (
     <section className="algorithm-training" aria-labelledby="training-title">
@@ -530,7 +532,7 @@ export default function TrainingScreen({
             aria-describedby={changed ? 'training-map-warning' : undefined}
             onClick={start}
           >
-            Запустить тест
+            {busy ? 'Подождите…' : 'Запустить тест'}
           </button>
         )}
         <label className="arena-speed">

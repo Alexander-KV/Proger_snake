@@ -115,6 +115,7 @@ export default function MatchScreen({
           online={online}
           onOpen={navigate}
           onCreate={() => navigate('new-from-list')}
+          onTraining={() => navigate('training')}
         />
       ) : (
         <MatchLobby

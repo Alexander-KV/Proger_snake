@@ -57,19 +57,11 @@
   color: var(--color-ink);
 }
 
-.match-button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
 .match-button.is-primary {
+  --control-hover-fill: #841428;
+  --control-hover-color: white;
   border-color: var(--color-accent);
   background: var(--color-accent);
-  color: white;
-}
-
-.match-button.is-primary:hover:not(:disabled) {
-  background: #841428;
   color: white;
 }
 
@@ -148,7 +140,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.2rem 0.6rem 0.2rem 0;
+  padding: 0.25rem 0.6rem;
   cursor: pointer;
 }
 
@@ -227,8 +219,19 @@
   padding-left: 0.25rem;
 }
 
-.match-table tbody tr:hover {
+.match-table tbody tr:is(:hover, :focus-within) {
   background: #faf6f7;
+}
+
+@media (max-width: 650px) {
+  .match-table {
+    white-space: normal;
+  }
+
+  .match-table th,
+  .match-table td {
+    padding: 0.6rem 0.35rem;
+  }
 }
 
 .match-lobby {
@@ -502,7 +505,8 @@
 
 .match-create-steps {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
   margin-bottom: 1rem;
   color: #5e585c;
   font-size: 0.9rem;

@@ -1,0 +1,334 @@
+.assistant-launcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
+.assistant-launcher[aria-expanded='true'] {
+  background: #fff3f5;
+}
+
+.assistant-robot {
+  position: relative;
+  display: grid;
+  inline-size: 1.65rem;
+  block-size: 1.65rem;
+  flex: none;
+  place-items: center;
+  padding-block-start: 0.25rem;
+}
+
+.assistant-robot::before {
+  position: absolute;
+  inset: 0.06rem calc(50% - 0.09rem) auto;
+  block-size: 0.44rem;
+  background: var(--color-accent);
+  content: '';
+}
+
+.assistant-robot-face {
+  position: relative;
+  inline-size: 1.38rem;
+  block-size: 1.12rem;
+  background: var(--color-accent);
+  border-radius: 0.32rem 0.32rem 0.5rem 0.5rem;
+  transform-origin: center bottom;
+}
+
+.assistant-robot-face::before {
+  position: absolute;
+  inset: 0.38rem auto auto 0.33rem;
+  inline-size: 0.24rem;
+  block-size: 0.24rem;
+  background: white;
+  box-shadow: 0.48rem 0 white;
+  content: '';
+}
+
+.assistant-chat {
+  --assistant-width: min(27rem, calc(100% - 1.5rem));
+  --assistant-height: min(36rem, calc(100dvh - 1.5rem));
+  position: fixed;
+  inset: auto max(0.75rem, env(safe-area-inset-right))
+    max(0.75rem, env(safe-area-inset-bottom)) auto;
+  inline-size: var(--assistant-width);
+  block-size: var(--assistant-height);
+  margin: 0;
+  overflow: hidden;
+  background: white;
+  border: 1px solid #d7cdcf;
+  border-block-start: 3px solid var(--color-accent);
+  color: var(--color-ink);
+  box-shadow: 0 1.15rem 3rem #38202a2b;
+}
+
+.assistant-chat[data-positioned] {
+  inset: clamp(0px, var(--assistant-top), calc(100% - var(--assistant-height)))
+    auto auto
+    clamp(0px, var(--assistant-left), calc(100% - var(--assistant-width)));
+}
+
+.assistant-chat[data-expanded] {
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100dvh;
+  border: 0;
+  box-shadow: none;
+}
+
+.assistant-chat:popover-open {
+  display: block;
+}
+
+.assistant-surface {
+  display: grid;
+  block-size: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: white;
+}
+
+.assistant-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid #e8dee1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.assistant-chat[data-dragging] .assistant-header {
+  cursor: grabbing;
+}
+
+.assistant-chat[data-expanded] .assistant-header {
+  cursor: default;
+  touch-action: auto;
+}
+
+.assistant-header h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.assistant-header h3:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.assistant-expand,
+.assistant-close {
+  block-size: 2.5rem;
+  flex: none;
+}
+
+.assistant-expand {
+  padding-inline: 0.5rem;
+  color: var(--color-accent);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.assistant-close {
+  inline-size: 2.5rem;
+  color: var(--color-ink);
+}
+
+.assistant-close-mark::before,
+.assistant-close-mark::after {
+  position: absolute;
+  inset: calc(50% - 0.06rem) calc(50% - 0.45rem);
+  background: currentColor;
+  transform: rotate(45deg);
+  content: '';
+}
+
+.assistant-close-mark::after {
+  transform: rotate(-45deg);
+}
+
+.assistant-content {
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem;
+}
+
+.assistant-content:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.assistant-intro {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.assistant-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.assistant-examples .match-button {
+  min-block-size: 2.3rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.87rem;
+}
+
+.assistant-thread {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.assistant-message {
+  display: grid;
+  gap: 0.4rem;
+  min-inline-size: 0;
+  padding: 0.7rem 0.85rem;
+  background: #f7f4f5;
+  font-size: 0.94rem;
+}
+
+.assistant-message.is-user {
+  justify-self: end;
+  max-inline-size: 90%;
+  background: #fcebf0;
+}
+
+.assistant-message h4 {
+  color: #77334a;
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+
+.assistant-message p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.assistant-code {
+  min-inline-size: 0;
+  background: white;
+}
+
+.assistant-code > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid #e8dee1;
+  font-size: 0.78rem;
+}
+
+.assistant-code pre {
+  max-inline-size: 100%;
+  padding: 0.6rem;
+  overflow: auto;
+  font-size: 0.84rem;
+}
+
+.assistant-waiting {
+  margin-block-start: 0.7rem;
+  color: #6a565e;
+  font-size: 0.88rem;
+}
+
+.assistant-form {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  border-top: 1px solid #e8dee1;
+}
+
+.assistant-chat[data-expanded]
+  :is(.assistant-intro, .assistant-thread, .assistant-waiting) {
+  max-inline-size: 54rem;
+  margin-inline: auto;
+}
+
+.assistant-chat[data-expanded] .assistant-form {
+  inline-size: min(100%, 56rem);
+  margin-inline: auto;
+  padding-block-end: max(0.85rem, env(safe-area-inset-bottom));
+}
+
+.assistant-compose,
+.assistant-send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.assistant-compose label {
+  font-weight: 700;
+}
+
+.assistant-compose button {
+  font-size: 0.87rem;
+}
+
+.assistant-form textarea {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 3.2rem;
+  max-block-size: 9rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #a4a0a2;
+  font: inherit;
+  resize: vertical;
+}
+
+.assistant-form textarea:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.assistant-send p {
+  flex: 1 1 9rem;
+  color: #625b60;
+  font-size: 0.79rem;
+}
+
+.assistant-send button {
+  margin-inline-start: auto;
+}
+
+.assistant-form button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.assistant-connection,
+.assistant-error {
+  padding: 0.55rem 0.65rem;
+  background: #fbf2f4;
+  color: #763043;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.assistant-connection button {
+  margin-block-start: 0.25rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-launcher .assistant-robot-face {
+    transition: transform var(--control-transition-duration)
+      var(--motion-easing);
+  }
+
+  .assistant-launcher:is(:hover, :focus-visible) .assistant-robot-face {
+    transform: translateY(-0.15rem);
+  }
+}

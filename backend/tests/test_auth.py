@@ -23,15 +23,15 @@ def test_registration_session_and_logout(tmp_path):
             },
         )
         assert response.status_code == 201
-        assert client.get("/api/auth/me").json()["name"] == "123"
+        account = response.json()
+        assert account["id"] > 0 and account["name"] == "123"
+        assert client.get("/api/auth/me").json() == account
         assert client.post("/api/auth/logout").status_code == 204
         assert client.get("/api/auth/me").status_code == 401
-        assert (
-            client.post(
-                "/api/auth/login", json={"username": "snake_1", "password": "1234"}
-            ).status_code
-            == 200
+        login = client.post(
+            "/api/auth/login", json={"username": "snake_1", "password": "1234"}
         )
+        assert login.status_code == 200 and login.json() == account
 
 
 def test_validation_and_unique_username(tmp_path):
@@ -192,6 +192,7 @@ def test_existing_database_and_session_remain_usable(tmp_path):
     with TestClient(create_app(path)) as client:
         client.cookies.set("session", token)
         assert client.get("/api/auth/me").json() == {
+            "id": 1,
             "username": "OldTeam",
             "name": "123",
             "role": "participant",

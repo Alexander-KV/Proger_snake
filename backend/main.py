@@ -26,6 +26,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from backend.assistant import make_assistant_router
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
 from backend.matches import replay_frames, round_statistics
@@ -67,6 +68,15 @@ class Registration(Login):
         if len(value) < 4:
             raise ValueError("Пароль должен содержать минимум 4 символа")
         return value
+
+
+def account_view(team: Team):
+    return {
+        "id": team.id,
+        "username": team.username,
+        "name": team.name,
+        "role": team.role,
+    }
 
 
 def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
@@ -157,6 +167,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     matches = MatchSocket(engine, executor)
     app.include_router(make_router(engine, executor))
     app.include_router(make_neural_router(engine, executor))
+    app.include_router(make_assistant_router(engine))
     app.include_router(matches.router)
 
     @app.middleware("http")
@@ -220,8 +231,9 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(409, "Username уже занят")
             assert team.id is not None
             set_session(db, team.id, response)
+            account = account_view(team)
             db.commit()
-        return {"username": data.username, "name": data.name, "role": data.role}
+            return account
 
     @app.post("/api/auth/login")
     def login(data: Login, response: Response):
@@ -235,8 +247,9 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(401, "Неверный username или пароль")
             assert team.id is not None
             set_session(db, team.id, response)
+            account = account_view(team)
             db.commit()
-            return {"username": team.username, "name": team.name, "role": team.role}
+            return account
 
     @app.get("/api/auth/me")
     def me(request: Request):
@@ -246,7 +259,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if identity is None:
                 raise HTTPException(401, "Требуется вход")
             team, _ = identity
-            return {"username": team.username, "name": team.name, "role": team.role}
+            return account_view(team)
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response, background: BackgroundTasks):

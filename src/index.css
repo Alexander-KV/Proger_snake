@@ -15,12 +15,13 @@
   -webkit-font-smoothing: antialiased;
   --motion-duration: 550ms;
   --motion-easing: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --control-transition-duration: 240ms;
   color-scheme: light;
 }
 
 body {
   margin: 0;
-  min-width: 360px;
+  min-width: 320px;
 }
 button,
 a {
@@ -38,4 +39,103 @@ a:focus-visible {
 ::selection {
   background: var(--color-accent);
   color: white;
+}
+
+:is(
+  .fill-button,
+  .match-button,
+  .preparation-tabs button,
+  .header-auth button,
+  .auth-primary,
+  .auth-actions button,
+  .dialog-close,
+  .auth-role-options span,
+  .sound-trigger,
+  .number-field-buttons button,
+  .match-controller-options label,
+  .controller-switch label,
+  .training-settings-panel summary,
+  .assistant-expand,
+  .assistant-close
+) {
+  --control-active-color: initial;
+  --control-fill-progress: 0;
+  position: relative;
+  isolation: isolate;
+  transition:
+    color var(--control-transition-duration) var(--motion-easing),
+    border-color var(--control-transition-duration) var(--motion-easing);
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--control-hover-fill, #f7dfe5);
+    transform: scaleX(var(--control-fill-progress));
+    transform-origin: right;
+    transition: transform var(--control-transition-duration)
+      var(--motion-easing);
+    pointer-events: none;
+    content: '';
+  }
+
+  &:not(
+    :where(
+      :disabled,
+      [aria-disabled='true'],
+      label:has(> input:disabled),
+      .neural-file-input:disabled + .neural-file-label,
+      .auth-role-options input:disabled + span
+    )
+  ) {
+    &:is(
+      :active,
+      :focus-visible,
+      label:has(> input:focus-visible),
+      .neural-file-input:focus-visible + .neural-file-label,
+      .auth-role-options input:focus-visible + span
+    ) {
+      --control-active-color: var(--control-hover-color, var(--color-accent));
+      --control-fill-progress: 1;
+      border-color: var(--color-accent);
+      color: var(--control-active-color);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        --control-active-color: var(--control-hover-color, var(--color-accent));
+        --control-fill-progress: 1;
+        border-color: var(--color-accent);
+        color: var(--control-active-color);
+      }
+    }
+
+    &:active::before {
+      filter: brightness(0.9);
+    }
+  }
+}
+
+:is(.match-link, .auth-switch) {
+  transition: text-underline-offset var(--control-transition-duration)
+    var(--motion-easing);
+}
+
+:is(.match-link, .auth-switch):not(:disabled):is(:hover, :focus-visible) {
+  text-underline-offset: 0.36em;
+}
+
+:is(
+  .auth-field input,
+  .match-settings input,
+  .match-settings select,
+  .neural-model-choice select,
+  .assistant-form textarea
+) {
+  transition: border-color var(--control-transition-duration)
+    var(--motion-easing);
+
+  &:not([aria-invalid='true']):focus-visible {
+    border-color: var(--color-accent);
+  }
 }

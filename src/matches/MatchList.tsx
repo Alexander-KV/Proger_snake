@@ -9,12 +9,14 @@ export default function MatchList({
   online,
   onOpen,
   onCreate,
+  onTraining,
 }: {
   role: AccountRole
   socket: MatchSocket
   online: boolean
   onOpen: (id: number) => void
   onCreate: () => void
+  onTraining: () => void
 }) {
   const { data, error, retry } = useMatchSubscription(socket, { view: 'list' })
   const [actionError, setActionError] = useState<MatchError>()
@@ -70,7 +72,7 @@ export default function MatchList({
         <table className="match-table" aria-label={label}>
           <thead>
             <tr>
-              <th scope="col">ID</th>
+              <th scope="col">Матч</th>
               <th scope="col">Команды</th>
               <th scope="col">Карта</th>
               <th scope="col">Статус</th>
@@ -126,7 +128,7 @@ export default function MatchList({
                         !full &&
                         !hasCurrentMatch && (
                           <button
-                            className="match-link"
+                            className="match-button is-primary"
                             disabled={!online || joining !== undefined}
                             onClick={() => void join(match.id)}
                           >
@@ -164,9 +166,13 @@ export default function MatchList({
       {data.matches.length === 0 ? (
         <div className="match-empty">
           <p>Пока нет матчей.</p>
-          {role === 'organizer' && (
+          {role === 'organizer' ? (
             <button className="match-button is-primary" onClick={onCreate}>
               Создать матч
+            </button>
+          ) : (
+            <button className="match-button is-primary" onClick={onTraining}>
+              Перейти к тренировке
             </button>
           )}
         </div>
@@ -182,7 +188,14 @@ export default function MatchList({
           {active.length > 0 ? (
             renderTable(active, 'Текущие матчи')
           ) : (
-            <p className="match-muted">Сейчас нет текущих матчей.</p>
+            <div className="match-empty">
+              <p className="match-muted">Сейчас нет текущих матчей.</p>
+              {role === 'participant' && (
+                <button className="match-button" onClick={onTraining}>
+                  Перейти к тренировке
+                </button>
+              )}
+            </div>
           )}
           {finished.length > 0 && (
             <section

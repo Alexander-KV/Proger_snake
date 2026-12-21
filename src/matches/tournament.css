@@ -92,17 +92,6 @@
       box-shadow: 0 0 10px 2px #edb72b88;
     }
   }
-  .phase,
-  .cup-title,
-  .arena-notice:not(:empty),
-  .match-form > .match-setup-panel,
-  .match-connection {
-    animation: arena-enter 0.22s var(--motion-easing);
-  }
-  .cup-table strong {
-    display: inline-block;
-    animation: arena-enter 0.3s var(--motion-easing);
-  }
   .algorithm-board .arena-gold {
     animation: arena-glint 1.5s ease-in-out infinite alternate;
   }

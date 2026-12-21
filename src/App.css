@@ -170,33 +170,15 @@ h1 > span:first-child {
   letter-spacing: -0.5px;
 }
 .fill-button {
-  position: relative;
-  isolation: isolate;
+  --control-transition-duration: var(--motion-duration);
+  --control-hover-fill: var(--color-accent);
+  --control-hover-color: white;
   overflow: hidden;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--color-ink);
   text-align: left;
-  transition: color var(--motion-duration) var(--motion-easing);
-}
-.fill-button::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: var(--color-accent);
-  transform: scaleX(0);
-  transform-origin: right;
-  transition: transform var(--motion-duration) var(--motion-easing);
-}
-.fill-button:hover::before,
-.fill-button:focus-visible::before {
-  transform: scaleX(1);
-}
-.fill-button:hover,
-.fill-button:focus-visible {
-  color: white;
 }
 .menu-button {
   display: flex;
@@ -225,7 +207,7 @@ h1 > span:first-child {
   min-height: 112px;
 }
 .menu-number {
-  color: var(--color-accent);
+  color: var(--control-active-color, var(--color-accent));
   font-size: 30px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -233,9 +215,6 @@ h1 > span:first-child {
   transform: scaleY(1.25);
   flex-shrink: 0;
   transition: color var(--motion-duration) var(--motion-easing);
-}
-.primary-button .menu-number {
-  color: var(--color-accent);
 }
 .menu-copy {
   display: flex;
@@ -251,7 +230,7 @@ h1 > span:first-child {
   font-size: 26px;
 }
 .menu-description {
-  color: #555159;
+  color: var(--control-active-color, #555159);
   font-size: 15px;
   line-height: 1.5;
   transition: color var(--motion-duration) var(--motion-easing);
@@ -259,12 +238,8 @@ h1 > span:first-child {
 .menu-arrow {
   font-size: 24px;
   font-weight: 400;
-  color: var(--color-accent);
+  color: var(--control-active-color, var(--color-accent));
   transition: color var(--motion-duration) var(--motion-easing);
-}
-.fill-button:is(:hover, :focus-visible)
-  :is(.menu-description, .menu-number, .menu-arrow) {
-  color: white;
 }
 .placeholder {
   min-height: 550px;
@@ -404,6 +379,7 @@ h1 > span:first-child {
   flex: none;
 }
 .sound-trigger {
+  --control-hover-fill: #f0d7df;
   display: grid;
   place-items: center;
   min-width: 46px;
@@ -411,7 +387,6 @@ h1 > span:first-child {
   border: 1px solid var(--color-accent);
   background: white;
 }
-.sound-trigger:hover,
 .sound-trigger[aria-expanded='true'] {
   background: #f9edf0;
 }
@@ -478,15 +453,11 @@ h1 > span:first-child {
   color: var(--color-accent);
   font: inherit;
 }
-.header-auth button:hover {
-  background: #f9edf0;
-}
 .header-auth .header-register {
+  --control-hover-fill: #841428;
+  --control-hover-color: white;
   background: var(--color-accent);
   color: white;
-}
-.header-auth .header-register:hover {
-  background: #831429;
 }
 .auth-dialog {
   position: fixed;
@@ -515,6 +486,8 @@ h1 > span:first-child {
 }
 .dialog-close {
   border: 0;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
   background: transparent;
   font-size: 30px;
   line-height: 1;
@@ -526,6 +499,11 @@ h1 > span:first-child {
 .auth-role legend {
   margin-bottom: 6px;
   font-weight: 700;
+}
+.auth-role-hint {
+  display: block;
+  margin-block-start: 0.5rem;
+  color: #555;
 }
 .auth-role-options {
   display: flex;
@@ -552,6 +530,8 @@ h1 > span:first-child {
   border-inline-start: 0;
 }
 .auth-role-options input:checked + span {
+  --control-hover-fill: #841428;
+  --control-hover-color: white;
   background: var(--color-accent);
   color: white;
 }
@@ -592,6 +572,8 @@ h1 > span:first-child {
 }
 .auth-primary,
 .auth-actions button {
+  --control-hover-fill: #841428;
+  --control-hover-color: white;
   border: 1px solid var(--color-accent);
   padding: 11px 16px;
   background: var(--color-accent);
@@ -599,6 +581,8 @@ h1 > span:first-child {
   cursor: pointer;
 }
 .auth-actions .auth-secondary {
+  --control-hover-fill: #f7dfe5;
+  --control-hover-color: var(--color-accent);
   background: white;
   color: var(--color-accent);
 }
@@ -615,6 +599,7 @@ h1 > span:first-child {
   padding: 0;
   text-align: left;
   text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 .auth-actions {
   display: flex;
