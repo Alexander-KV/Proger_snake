@@ -3,7 +3,7 @@ from time import time
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, field_validator
-from sqlalchemy import delete, func, text
+from sqlalchemy import case, delete, func, or_, text
 from sqlmodel import Session, select
 
 from backend import game
@@ -63,7 +63,13 @@ def match_tick_limit(match: Match) -> int:
 MatchId = Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]
 
 
+MatchName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
 class CreateMatch(BaseModel):
+    name: MatchName | None = None
     rules: MatchRules | None = None
     capacity: Literal[2, 3, 4]
     board_size: Literal[16, 24, 32] | None = None
@@ -111,6 +117,10 @@ def require_controller_type(match: Match, kind: ControllerType):
 class MatchTarget(BaseModel):
     match_id: MatchId
     invited: bool = False
+
+
+class RenameMatch(MatchTarget):
+    name: MatchName | None
 
 
 class UpdateRoundSettings(MatchTarget):
@@ -175,9 +185,45 @@ def player_count(db: Session, match_id: int) -> int:
     ).one()
 
 
-def summarize(match: Match, count: int) -> dict:
+def played_rounds_expression():
+    archived = (
+        select(func.count())
+        .select_from(MatchRoundResult)
+        .where(
+            MatchRoundResult.match_id == Match.id,
+            or_(
+                MatchRoundResult.number < Match.round_number,
+                Match.status == "closed",
+            ),
+            func.json_extract(MatchRoundResult.game, "$.finish_reason").is_(None),
+        )
+        .correlate(Match)
+        .scalar_subquery()
+    )
+    current = case(
+        (
+            Match.status.in_(("break", "finished"))
+            & MatchRound.match_id.is_not(None)
+            & func.json_extract(MatchRound.game, "$.finish_reason").is_(None),
+            1,
+        ),
+        else_=0,
+    )
+    return archived + current
+
+
+def round_progress(match: Match, played_rounds: int) -> dict:
+    return {
+        "round_number": match.round_number,
+        "round_count": len(round_schedule(match)),
+        "played_rounds": played_rounds,
+    }
+
+
+def summarize(match: Match, count: int, played_rounds: int) -> dict:
     return {
         "id": match.id,
+        "name": match.name,
         "capacity": match.capacity,
         "board_size": match.board_size,
         **(
@@ -187,6 +233,7 @@ def summarize(match: Match, count: int) -> dict:
         ),
         "participant_count": count,
         "status": match.status,
+        **round_progress(match, played_rounds),
     }
 
 
@@ -244,22 +291,26 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
                     func.json_array_length(MatchRound.game, "$.snakes"),
                     0,
                 ),
+                played_rounds_expression(),
             )
             .outerjoin(counts, Match.id == counts.c.match_id)
             .outerjoin(
                 MatchPreparation,
-                (MatchPreparation.match_id == Match.id) & (Match.status == "finished"),
+                (MatchPreparation.match_id == Match.id)
+                & Match.status.in_(("finished", "closed")),
             )
             .outerjoin(
                 MatchRound,
-                (MatchRound.match_id == Match.id) & (Match.status == "finished"),
+                (MatchRound.match_id == Match.id)
+                & Match.status.in_(("break", "finished")),
             )
-            .where(Match.status != "closed")
             .order_by(Match.created_at.desc(), Match.id.desc())
         )
         return {
             "current_match_id": membership.match_id if membership else None,
-            "matches": [summarize(match, count) for match, count in rows],
+            "matches": [
+                summarize(match, count, played) for match, count, played in rows
+            ],
         }
 
     if view.match_id is None:
@@ -348,8 +399,15 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     completed = [entry["arena"] for entry in archived]
     if arena and match.status in ("break", "finished"):
         completed.append(arena)
+    played = sum(entry["finish_reason"] is None for entry in archived)
+    if (
+        match.status in ("break", "finished")
+        and round_data
+        and not game_data.get("finish_reason")
+    ):
+        played += 1
     return {
-        **summarize(match, len(players)),
+        **summarize(match, len(players), played),
         "rules": rules.model_dump(),
         "standings": standings(players, completed) if rules.championship else [],
         "algorithm_sample": game_data.get("samples", {}).get(str(team_id))
@@ -373,7 +431,6 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "preparation_minutes": schedule[
             match.round_number - (0 if match.status == "break" else 1)
         ]["preparation_minutes"],
-        "round_number": match.round_number,
         "round_schedule": schedule,
         "round_results": archived,
         "break_ends_at": round_data.next_at
@@ -465,7 +522,8 @@ def create_match(
         ] or any(
             getattr(previous, key) != value
             for key, value in options.items()
-            if key != "allowed_controller_types"
+            # Название могло измениться после создания матча.
+            if key not in ("allowed_controller_types", "name")
         ):
             raise MatchError(
                 "request_id_reused",
@@ -650,14 +708,21 @@ def organize(db: Session, team_id: int, match: Match, action: str):
             return False
         if match.status == "finished":
             raise MatchError("match_finished", "Матч уже завершён.")
+        if match.status == "waiting":
+            db.merge(
+                MatchPreparation(
+                    match_id=match.id,
+                    participants=[
+                        {"id": player_id, "name": name}
+                        for player_id, name in participants(db, match.id)
+                    ],
+                )
+            )
         match.status = "closed"
         round_data = db.get(MatchRound, match.id)
         if round_data is not None:
             db.delete(round_data)
         db.execute(delete(MatchFrame).where(MatchFrame.match_id == match.id))
-        db.execute(
-            delete(MatchRoundResult).where(MatchRoundResult.match_id == match.id)
-        )
         clear_memberships(db, match.id)
     return True
 
@@ -960,6 +1025,7 @@ def select_skin(db: Session, team_id: int, data: SelectSkin) -> bool:
 def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
     model = {
         "create_match": CreateMatch,
+        "rename_match": RenameMatch,
         "submit_version": SubmitVersion,
         "select_version": SelectVersion,
         "select_skin": SelectSkin,
@@ -976,6 +1042,17 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         match_id = data.match_id
         if isinstance(data, (SubmitVersion, SelectVersion)):
             changed = change_version(db, team_id, data, key)
+        elif isinstance(data, RenameMatch):
+            match = require_match(db, match_id)
+            if team_id != match.organizer_team_id:
+                raise MatchError(
+                    "forbidden", "Только организатор может переименовать матч."
+                )
+            require_role(db, team_id, "organizer")
+            if match.status == "closed":
+                raise MatchError("match_closed", "Организатор отменил матч.")
+            changed = match.name != data.name
+            match.name = data.name
         elif isinstance(data, UpdateRoundSettings):
             match = require_match(db, match_id)
             if (

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from sqlalchemy import JSON, Column, Float, Integer, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, Float, Integer, LargeBinary, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 AccountRole = Literal["participant", "organizer"]
@@ -18,6 +18,14 @@ class Team(SQLModel, table=True):
     role: AccountRole = Field(sa_type=Text, nullable=False)
 
 
+class AccountPhoto(SQLModel, table=True):
+    __tablename__ = "account_photos"
+
+    team_id: int = Field(primary_key=True, foreign_key="teams.id")
+    revision: str
+    content: bytes = Field(sa_type=LargeBinary)
+
+
 class AuthSession(SQLModel, table=True):
     __tablename__ = "sessions"
 
@@ -33,6 +41,7 @@ class Match(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     organizer_team_id: int = Field(foreign_key="teams.id")
     organizer_role: str
+    name: str | None = None
     capacity: int
     board_size: int
     map_draft: dict | None = Field(default=None, sa_column=Column(JSON))

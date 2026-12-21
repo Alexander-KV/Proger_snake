@@ -299,3 +299,46 @@ def test_ipv4_mapped_address_shares_ipv4_limit(tmp_path):
             ).status_code
             == 429
         )
+
+
+def test_update_account_preserves_session_and_changes_login(tmp_path):
+    with TestClient(create_app(tmp_path / "test.db")) as client:
+        profile = {"username": "new_login", "name": "Новое название"}
+        assert client.put("/api/auth/me", json=profile).status_code == 401
+
+        registration = {"name": "Змейка", "password": "1234", "role": "participant"}
+        assert (
+            client.post(
+                "/api/auth/register", json=registration | {"username": "Taken"}
+            ).status_code
+            == 201
+        )
+        account = client.post(
+            "/api/auth/register", json=registration | {"username": "old_login"}
+        ).json()
+
+        assert (
+            client.put("/api/auth/me", json=profile | {"username": "tAKEN"}).status_code
+            == 409
+        )
+        assert (
+            client.put("/api/auth/me", json=profile | {"name": " "}).status_code == 422
+        )
+        assert client.get("/api/auth/me").json() == account
+
+        response = client.put("/api/auth/me", json=profile)
+        assert response.status_code == 200 and response.json() == account | profile
+        assert client.get("/api/auth/me").json() == account | profile
+        assert client.post("/api/auth/logout").status_code == 204
+        assert (
+            client.post(
+                "/api/auth/login", json={"username": "old_login", "password": "1234"}
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/api/auth/login", json={"username": "NEW_LOGIN", "password": "1234"}
+            ).json()
+            == account | profile
+        )

@@ -34,6 +34,7 @@ class Message(BaseModel):
         "unsubscribe",
         "ping",
         "create_match",
+        "rename_match",
         "next_round",
         "finish_match",
         "update_round_settings",

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -21,7 +22,8 @@ from fastapi import (
     Path as PathParam,
 )
 from pydantic import BaseModel, field_validator
-from sqlalchemy import inspect, text
+from sqlalchemy import func, inspect, or_, text
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -29,8 +31,22 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from backend.assistant import make_assistant_router
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
-from backend.matches import replay_frames, round_statistics
-from backend.models import AccountRole, AuthSession, Match, Team
+from backend.matches import (
+    played_rounds_expression,
+    replay_frames,
+    round_progress,
+    round_statistics,
+)
+from backend.models import (
+    AccountPhoto,
+    AccountRole,
+    AuthSession,
+    Match,
+    MatchMembership,
+    MatchPreparation,
+    MatchRound,
+    Team,
+)
 from backend.neural.api import make_neural_router
 from backend.training.api import make_router
 from backend.training.executor import Executor
@@ -41,9 +57,9 @@ class Login(BaseModel):
     password: str
 
 
-class Registration(Login):
+class AccountProfile(BaseModel):
+    username: str
     name: str
-    role: AccountRole
 
     @field_validator("username")
     @classmethod
@@ -62,6 +78,11 @@ class Registration(Login):
             )
         return value
 
+
+class Registration(AccountProfile):
+    password: str
+    role: AccountRole
+
     @field_validator("password")
     @classmethod
     def valid_password(cls, value):
@@ -70,13 +91,20 @@ class Registration(Login):
         return value
 
 
-def account_view(team: Team):
-    return {
+def account_view(db: Session, team: Team):
+    account = {
         "id": team.id,
         "username": team.username,
         "name": team.name,
         "role": team.role,
     }
+
+    revision = db.exec(
+        select(AccountPhoto.revision).where(AccountPhoto.team_id == team.id)
+    ).first()
+    if revision:
+        account["photo_url"] = f"/api/auth/me/photo?v={revision}"
+    return account
 
 
 def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
@@ -130,6 +158,8 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             match_columns = {
                 column["name"] for column in inspect(connection).get_columns("matches")
             }
+            if "name" not in match_columns:
+                connection.execute(text("ALTER TABLE matches ADD COLUMN name VARCHAR"))
             if "rules" not in match_columns:
                 connection.execute(text("ALTER TABLE matches ADD COLUMN rules JSON"))
             if "round_schedule" not in match_columns:
@@ -231,7 +261,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(409, "Username уже занят")
             assert team.id is not None
             set_session(db, team.id, response)
-            account = account_view(team)
+            account = account_view(db, team)
             db.commit()
             return account
 
@@ -247,19 +277,146 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 raise HTTPException(401, "Неверный username или пароль")
             assert team.id is not None
             set_session(db, team.id, response)
-            account = account_view(team)
+            account = account_view(db, team)
             db.commit()
             return account
 
+    def current_account(db: Session, request: Request):
+        identity = find_session(db, session_key(request.cookies.get("session", "")))
+        if identity is None:
+            raise HTTPException(401, "Требуется вход")
+        return identity[0]
+
     @app.get("/api/auth/me")
     def me(request: Request):
-        token = request.cookies.get("session", "")
         with Session(engine) as db:
-            identity = find_session(db, session_key(token))
-            if identity is None:
-                raise HTTPException(401, "Требуется вход")
-            team, _ = identity
-            return account_view(team)
+            team = current_account(db, request)
+            return account_view(db, team)
+
+    @app.put("/api/auth/me")
+    def update_account(data: AccountProfile, request: Request):
+        with Session(engine) as db:
+            team = current_account(db, request)
+            team.name = data.name
+            team.username = data.username
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                raise HTTPException(409, "Username уже занят")
+            return account_view(db, team)
+
+    @app.get("/api/auth/me/matches")
+    def account_matches(
+        request: Request,
+        before: int | None = Query(default=None, gt=0, le=2**63 - 1),
+    ):
+        with Session(engine) as db:
+            team = current_account(db, request)
+            participated = select(MatchMembership.match_id).where(
+                MatchMembership.team_id == team.id,
+                MatchMembership.role == "participant",
+            )
+            prepared_player = func.json_each(
+                MatchPreparation.participants
+            ).table_valued("value", joins_implicitly=True)
+            prepared = select(MatchPreparation.match_id).where(
+                func.json_extract(prepared_player.c.value, "$.id") == team.id
+            )
+            legacy_player = func.json_each(MatchRound.game, "$.snakes").table_valued(
+                "value", joins_implicitly=True
+            )
+            played = select(MatchRound.match_id).where(
+                func.json_extract(legacy_player.c.value, "$.id") == team.id
+            )
+            in_history = or_(
+                Match.organizer_team_id == team.id,
+                Match.id.in_(participated),
+                Match.id.in_(prepared),
+                Match.id.in_(played),
+            )
+            history = select(Match.id, Match.status).where(in_history).subquery()
+            total, finished = db.exec(
+                select(
+                    func.count(), func.count().filter(history.c.status == "finished")
+                ).select_from(history)
+            ).one()
+            page_size = 5
+            page = select(Match, played_rounds_expression()).where(in_history)
+            if before is not None:
+                page = page.where(Match.id < before)
+            rows = db.exec(
+                page.outerjoin(
+                    MatchRound,
+                    (MatchRound.match_id == Match.id)
+                    & Match.status.in_(("break", "finished")),
+                )
+                .order_by(Match.id.desc())
+                .limit(page_size + 1)
+            ).all()
+            return {
+                "next_before": rows[page_size - 1][0].id
+                if len(rows) > page_size
+                else None,
+                "total": total,
+                "finished": finished,
+                "matches": [
+                    {
+                        "id": match.id,
+                        "name": match.name,
+                        "status": match.status,
+                        "created_at": match.created_at,
+                        **round_progress(match, played),
+                    }
+                    for match, played in rows[:page_size]
+                ],
+            }
+
+    @app.get("/api/auth/me/photo")
+    def account_photo(request: Request):
+        with Session(engine) as db:
+            team = current_account(db, request)
+            photo = db.get(AccountPhoto, team.id)
+            if photo is None:
+                raise HTTPException(404, "Фото не найдено")
+            return Response(
+                content=photo.content,
+                media_type="image/jpeg",
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+
+    @app.put("/api/auth/me/photo")
+    async def upload_account_photo(request: Request):
+        with Session(engine) as db:
+            current_account(db, request)
+        if request.headers.get("content-type") != "image/jpeg":
+            raise HTTPException(415, "Ожидается изображение JPEG")
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > 256 * 1024:
+                raise HTTPException(413, "Фото слишком большое")
+            content.extend(chunk)
+        if not content.startswith(b"\xff\xd8\xff") or not content.endswith(b"\xff\xd9"):
+            raise HTTPException(422, "Не удалось прочитать изображение")
+        with Session(engine) as db:
+            team = current_account(db, request)
+            photo = insert(AccountPhoto).values(
+                team_id=team.id, revision=uuid4().hex, content=bytes(content)
+            )
+            db.execute(
+                photo.on_conflict_do_update(
+                    index_elements=[AccountPhoto.team_id],
+                    set_={
+                        "revision": photo.excluded.revision,
+                        "content": photo.excluded.content,
+                    },
+                )
+            )
+            db.commit()
+            return account_view(db, team)
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response, background: BackgroundTasks):

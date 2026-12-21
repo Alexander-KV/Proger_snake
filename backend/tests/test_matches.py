@@ -106,7 +106,17 @@ def test_snapshots_create_retry_join_leave_and_close(server):
         )
         assert send(a, "close_match", {"match_id": match})["type"] == "result"
         assert b.receive_json()["code"] == "match_closed"
-        assert subscribe(b, "list") == {"matches": [], "current_match_id": None}
+        listing = subscribe(b, "list")
+        assert listing["current_match_id"] is None
+        assert [(row["id"], row["status"]) for row in listing["matches"]] == [
+            (match, "closed")
+        ]
+        assert (
+            server.get("/api/auth/me/matches", headers=player).json()["matches"][0][
+                "status"
+            ]
+            == "closed"
+        )
 
 
 def test_last_slot_and_team_membership_are_atomic(server):
@@ -218,10 +228,11 @@ def test_close_and_join_are_atomic(server):
             assert closing.result()["type"] == "result"
             joined = joining.result()
             assert joined["type"] == "result" or joined["code"] == "match_closed"
-        assert subscribe(participant, "list") == {
-            "current_match_id": None,
-            "matches": [],
-        }
+        listing = subscribe(participant, "list")
+        assert listing["current_match_id"] is None
+        assert [(row["id"], row["status"]) for row in listing["matches"]] == [
+            (match_id, "closed")
+        ]
 
 
 def test_invalid_command_preserves_subscription(server):
@@ -291,7 +302,9 @@ def test_organizer_starts_with_two_players_and_can_pause_and_resume_preparation(
             < 1
         )
         assert send(a, "close_match", target)["type"] == "result"
-        assert subscribe(b, "list") == {"matches": [], "current_match_id": None}
+        listing = subscribe(b, "list")
+        assert listing["current_match_id"] is None
+        assert [row["status"] for row in listing["matches"]] == ["closed"]
 
 
 def seed_legacy_round(path, match_id, status, delay=0):
@@ -396,3 +409,163 @@ def test_organizer_can_save_and_use_rectangular_map(server):
         )
         lobby = subscribe(socket, "lobby", match_id=match["payload"]["id"])
         assert (lobby["board_size"], lobby["board_height"]) == (20, 12)
+
+
+def test_account_history_pages_include_archived_participation(server, tmp_path):
+    from backend.models import MatchPreparation
+
+    host = register(server, "HistoryHost", "organizer")
+    player = register(server, "HistoryPlayer")
+    another = register(server, "AnotherHost", "organizer")
+    host_id = server.get("/api/auth/me", headers=host).json()["id"]
+    player_id = server.get("/api/auth/me", headers=player).json()["id"]
+    another_id = server.get("/api/auth/me", headers=another).json()["id"]
+
+    with Session(create_engine(f"sqlite:///{tmp_path / 'matches.db'}")) as db:
+        ids = []
+        for number in range(12):
+            match = Match(
+                organizer_team_id=host_id,
+                organizer_role="organizer_observer",
+                capacity=2,
+                board_size=24,
+                status="finished",
+                created_at=number,
+                request_id=f"history-{number}",
+            )
+            db.add(match)
+            db.flush()
+            ids.append(match.id)
+            db.add(
+                MatchPreparation(
+                    match_id=match.id,
+                    participants=[{"id": player_id, "name": "HistoryPlayer"}],
+                )
+            )
+        db.add(
+            Match(
+                organizer_team_id=another_id,
+                organizer_role="organizer_observer",
+                capacity=2,
+                board_size=24,
+                status="finished",
+                created_at=99,
+                request_id="other-history",
+            )
+        )
+        db.commit()
+
+    for identity in (host, player):
+        first = server.get("/api/auth/me/matches", headers=identity).json()
+        assert first["finished"] == first["total"] == 12
+        assert [row["id"] for row in first["matches"]] == ids[::-1][:5]
+        second = server.get(
+            "/api/auth/me/matches",
+            params={"before": first["next_before"]},
+            headers=identity,
+        ).json()
+        assert [row["id"] for row in second["matches"]] == ids[::-1][5:10]
+        third = server.get(
+            "/api/auth/me/matches",
+            params={"before": second["next_before"]},
+            headers=identity,
+        ).json()
+        assert [row["id"] for row in third["matches"]] == ids[::-1][10:]
+        assert third["next_before"] is None
+
+
+def test_match_name_in_live_views_and_history(server):
+    host = register(server, "NamingHost", "organizer")
+    other = register(server, "OtherHost", "organizer")
+    with (
+        server.websocket_connect("/api/ws", headers=host) as organizer,
+        server.websocket_connect("/api/ws", headers=other) as spectator,
+    ):
+        key = uuid4().hex
+        options = {"name": "  Открытый кубок  ", "capacity": 2, "board_size": 24}
+        match_id = send(organizer, "create_match", options, key)["payload"]["id"]
+        assert subscribe(spectator, "list")["matches"][0]["name"] == "Открытый кубок"
+        assert (
+            subscribe(organizer, "lobby", match_id=match_id)["name"] == "Открытый кубок"
+        )
+
+        rename = {"match_id": match_id, "name": "  Чемпионат 2026  "}
+        assert send(spectator, "rename_match", rename)["code"] == "forbidden"
+        assert (
+            send(organizer, "rename_match", rename | {"name": "ж" * 81})["code"]
+            == "invalid_request"
+        )
+        assert send(organizer, "rename_match", rename)["type"] == "result"
+        assert organizer.receive_json()["payload"]["name"] == "Чемпионат 2026"
+        assert (
+            spectator.receive_json()["payload"]["matches"][0]["name"]
+            == "Чемпионат 2026"
+        )
+        assert (
+            send(organizer, "create_match", options, key)["payload"]["id"] == match_id
+        )
+        history = server.get("/api/auth/me/matches", headers=host)
+        assert history.json()["matches"][0]["name"] == "Чемпионат 2026"
+
+        assert (
+            send(organizer, "rename_match", rename | {"name": None})["type"] == "result"
+        )
+        assert organizer.receive_json()["payload"]["name"] is None
+
+
+@pytest.mark.parametrize(
+    ("action", "status"),
+    [("finish_match", "finished"), ("close_match", "closed")],
+)
+def test_incomplete_match_counts_only_played_rounds(server, tmp_path, action, status):
+    from backend.models import MatchRoundResult
+
+    host = register(server, "RoundHost", "organizer")
+    target = {}
+    with server.websocket_connect("/api/ws", headers=host) as organizer:
+        result = send(
+            organizer,
+            "create_match",
+            {
+                "capacity": 2,
+                "board_size": 24,
+                "round_schedule": [
+                    {"preparation_minutes": 10, "break_before_minutes": pause}
+                    for pause in (None, 5, 5)
+                ],
+            },
+        )
+        target["match_id"] = match_id = result["payload"]["id"]
+
+        with Session(create_engine(f"sqlite:///{tmp_path / 'matches.db'}")) as db:
+            match = db.get_one(Match, match_id)
+            match.status = "break"
+            match.round_number = 2
+            db.add(
+                MatchRound(match_id=match_id, next_at=time() + 300, game={"snakes": []})
+            )
+            db.add_all(
+                [
+                    MatchRoundResult(
+                        match_id=match_id,
+                        number=1,
+                        game={"finish_reason": "not_enough_algorithms"},
+                    ),
+                    MatchRoundResult(match_id=match_id, number=2, game={}),
+                ]
+            )
+            db.commit()
+
+        def assert_progress(row, expected_status):
+            assert row["status"] == expected_status
+            assert (row["played_rounds"], row["round_count"], row["round_number"]) == (
+                1,
+                3,
+                2,
+            )
+
+        assert_progress(subscribe(organizer, "list")["matches"][0], "break")
+        assert send(organizer, action, target)["type"] == "result"
+        assert_progress(organizer.receive_json()["payload"]["matches"][0], status)
+        history = server.get("/api/auth/me/matches", headers=host).json()
+        assert_progress(history["matches"][0], status)
