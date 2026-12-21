@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -9,6 +10,7 @@ import {
 import AuthDialog, { type Team } from './AuthDialog'
 import MyMaps from './maps/MapLibrary'
 import SoundMenu from './SoundMenu'
+import ScreenStage from './ScreenStage'
 import { RulesTabs } from './matches/MatchGuide'
 import MatchScreen from './matches/MatchScreen'
 import {
@@ -19,7 +21,6 @@ import {
 import useSiteAudio from './useSiteAudio'
 import './App.css'
 
-const menuTransitionDuration = 1000
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
 const sections = [
   {
@@ -101,9 +102,17 @@ function App() {
   const [sessionLoading, setSessionLoading] = useState(true)
   const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
   const [activeSection, setActiveSection] = useState<number | null>(null)
-  const [transition, setTransition] = useState<'section' | 'menu' | null>(null)
-  const pendingNavigation = useRef<number>(undefined)
-  const isMainMenu = matchRoute === null && activeSection === null
+  const page = useMemo(
+    () => ({
+      key:
+        matchRoute === null
+          ? `menu:${activeSection ?? ''}`
+          : `route:${matchRoute}`,
+      matchRoute,
+      activeSection,
+    }),
+    [matchRoute, activeSection],
+  )
   const {
     musicVolume,
     musicNeedsGesture,
@@ -120,21 +129,9 @@ function App() {
       .catch(() => {})
       .finally(() => setSessionLoading(false))
   }, [])
-  useEffect(() => {
-    if (!transition) return
-    const timer = window.setTimeout(
-      () => setTransition(null),
-      menuTransitionDuration,
-    )
-    return () => window.clearTimeout(timer)
-  }, [transition])
-  useEffect(() => {
-    return () => window.clearTimeout(pendingNavigation.current)
-  }, [])
 
   const headingRef = useRef<HTMLHeadingElement>(null)
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
-  const selected = activeSection === null ? null : sections[activeSection]
 
   const visibleSections = sections
     .map((section, index) => ({ section, index }))
@@ -148,14 +145,12 @@ function App() {
     )
 
   function openSection(index: number) {
-    if (sessionLoading || transition) return
+    if (sessionLoading) return
     if (!team && !sections[index].public) {
       setAuthMode('required')
       return
     }
-    animateMenuTransition('section', () => {
-      if (getMatchRoute() === null) showSection(index)
-    })
+    showSection(index)
   }
 
   function showSection(index: number) {
@@ -178,28 +173,6 @@ function App() {
   const [logoutPending, setLogoutPending] = useState(false)
   const [logoutError, setLogoutError] = useState(false)
 
-  function cancelMenuTransition() {
-    window.clearTimeout(pendingNavigation.current)
-    pendingNavigation.current = undefined
-    setTransition(null)
-  }
-
-  function animateMenuTransition(
-    direction: 'section' | 'menu',
-    navigate: () => void,
-  ) {
-    cancelMenuTransition()
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      navigate()
-      return
-    }
-    setTransition(direction)
-    pendingNavigation.current = window.setTimeout(() => {
-      pendingNavigation.current = undefined
-      navigate()
-    }, menuTransitionDuration / 4)
-  }
-
   async function confirmLogout() {
     setLogoutPending(true)
     setLogoutError(false)
@@ -210,7 +183,6 @@ function App() {
         return
       }
       logoutDialog.current?.close()
-      cancelMenuTransition()
       setTeam(null)
       openMatchRoute(null)
       setActiveSection(null)
@@ -227,7 +199,6 @@ function App() {
   }
 
   function navigateToMenu(scrollToTop: boolean) {
-    if (transition === 'menu') return
     const previous =
       matchRoute === 'training'
         ? 5
@@ -247,24 +218,11 @@ function App() {
           buttonRefs.current[previous]?.focus({ preventScroll: true })
       })
     }
-    if (isMainMenu) {
-      cancelMenuTransition()
-      showMenu()
-      return
-    }
-    animateMenuTransition('menu', showMenu)
+    showMenu()
   }
 
   return (
     <div className="app-shell" onPointerOver={playHover}>
-      {transition && (
-        <div
-          key={transition}
-          className="menu-blink"
-          style={{ animationDuration: `${menuTransitionDuration}ms` }}
-          aria-hidden="true"
-        />
-      )}
       {authMode && (
         <AuthDialog
           key={authMode}
@@ -384,143 +342,158 @@ function App() {
         </div>
       </dialog>
 
-      {matchRoute === 'maps' ? (
-        team?.role === 'organizer' ? (
-          <MyMaps key={team.username} onMenu={returnToMenu} />
-        ) : (
-          <main id="main" className="match-screen">
-            <p role="status">
-              {sessionLoading
-                ? 'Проверяем сессию…'
-                : 'Мои карты доступны организатору.'}
-            </p>
-            <button
-              type="button"
-              className="match-button"
-              onClick={returnToMenu}
-            >
-              ← Главное меню
-            </button>
-          </main>
-        )
-      ) : matchRoute !== null ? (
-        team ? (
-          matchRoute === 'training' ? (
-            team.role !== 'participant' ? (
+      <ScreenStage
+        page={page}
+        render={({ matchRoute, activeSection }) => {
+          const selected =
+            activeSection === null ? null : sections[activeSection]
+          return matchRoute === 'maps' ? (
+            team?.role === 'organizer' ? (
+              <MyMaps key={team.username} onMenu={returnToMenu} />
+            ) : (
               <main id="main" className="match-screen">
-                <p>Тренировка доступна только командам.</p>
-                <button className="match-link" onClick={returnToMenu}>
+                <p
+                  role="status"
+                  data-screen-pending={sessionLoading || undefined}
+                >
+                  {sessionLoading
+                    ? 'Проверяем сессию…'
+                    : 'Мои карты доступны организатору.'}
+                </p>
+                <button
+                  type="button"
+                  className="match-button"
+                  onClick={returnToMenu}
+                >
                   ← Главное меню
                 </button>
               </main>
-            ) : (
-              <Suspense fallback={<p role="status">Загружаем тренировку…</p>}>
-                <SoloTraining
-                  key={team.username}
-                  username={team.username}
+            )
+          ) : matchRoute !== null ? (
+            team ? (
+              matchRoute === 'training' ? (
+                team.role !== 'participant' ? (
+                  <main id="main" className="match-screen">
+                    <p>Тренировка доступна только командам.</p>
+                    <button className="match-link" onClick={returnToMenu}>
+                      ← Главное меню
+                    </button>
+                  </main>
+                ) : (
+                  <Suspense
+                    fallback={<p data-screen-pending>Загружаем тренировку…</p>}
+                  >
+                    <SoloTraining
+                      key={team.username}
+                      username={team.username}
+                      onMenu={returnToMenu}
+                    />
+                  </Suspense>
+                )
+              ) : (
+                <MatchScreen
+                  route={matchRoute}
+                  role={team.role}
+                  onExpired={() => {
+                    setTeam(null)
+                    setAuthMode('login')
+                  }}
                   onMenu={returnToMenu}
                 />
-              </Suspense>
+              )
+            ) : (
+              <main className="match-screen" id="main">
+                <p
+                  role="status"
+                  data-screen-pending={sessionLoading || undefined}
+                >
+                  {sessionLoading
+                    ? 'Проверяем сессию…'
+                    : matchRoute === 'training'
+                      ? 'Войдите, чтобы открыть тренировку.'
+                      : 'Войдите, чтобы открыть матчи.'}
+                </p>
+                {!sessionLoading && (
+                  <button
+                    className="match-button is-primary"
+                    onClick={() => setAuthMode('required')}
+                  >
+                    Войти или зарегистрироваться
+                  </button>
+                )}
+              </main>
             )
           ) : (
-            <MatchScreen
-              route={matchRoute}
-              role={team.role}
-              onExpired={() => {
-                setTeam(null)
-                setAuthMode('login')
-              }}
-              onMenu={returnToMenu}
-            />
-          )
-        ) : (
-          <main className="match-screen" id="main">
-            <p role="status">
-              {sessionLoading
-                ? 'Проверяем сессию…'
-                : matchRoute === 'training'
-                  ? 'Войдите, чтобы открыть тренировку.'
-                  : 'Войдите, чтобы открыть матчи.'}
-            </p>
-            {!sessionLoading && (
-              <button
-                className="match-button is-primary"
-                onClick={() => setAuthMode('required')}
-              >
-                Войти или зарегистрироваться
-              </button>
-            )}
-          </main>
-        )
-      ) : (
-        <main id="main" className="main-layout">
-          <section className="hero" aria-labelledby="hero-title">
-            <div className="hero-copy">
-              <h1 id="hero-title">
-                SNAKE
-                <br />
-                <span>ARENA</span>
-                <span className="title-dot">.</span>
-              </h1>
-              <p className="hero-slogan">
-                Твой код. Твоя стратегия.
-                <br />
-                <span>Твоя арена.</span>
-              </p>
-            </div>
-            <ArenaVisual />
-          </section>
+            <main id="main" className="main-layout">
+              <section className="hero" aria-labelledby="hero-title">
+                <div className="hero-copy">
+                  <h1 id="hero-title">
+                    SNAKE
+                    <br />
+                    <span>ARENA</span>
+                    <span className="title-dot">.</span>
+                  </h1>
+                  <p className="hero-slogan">
+                    Твой код. Твоя стратегия.
+                    <br />
+                    <span>Твоя арена.</span>
+                  </p>
+                </div>
+                <ArenaVisual />
+              </section>
 
-          <section className="control-panel" aria-label="Управление ареной">
-            {selected ? (
-              <div className="placeholder">
-                <h2 ref={headingRef} tabIndex={-1}>
-                  {selected.title}
-                </h2>
-                <div className="fading-line" />
-                {selected.public ? (
-                  <RulesTabs />
-                ) : (
-                  <p className="placeholder-copy">{selected.detail}</p>
-                )}
-                <button
-                  className="fill-button back-button"
-                  onClick={returnToMenu}
-                >
-                  <span>← Главное меню</span>
-                </button>
-              </div>
-            ) : (
-              <>
-                <h2 className="panel-heading">Главное меню</h2>
-                <nav aria-label="Главное меню">
-                  {visibleSections.map(({ section, index }, position) => (
+              <section className="control-panel" aria-label="Управление ареной">
+                {selected ? (
+                  <div className="placeholder">
+                    <h2 ref={headingRef} tabIndex={-1}>
+                      {selected.title}
+                    </h2>
+                    <div className="fading-line" />
+                    {selected.public ? (
+                      <RulesTabs />
+                    ) : (
+                      <p className="placeholder-copy">{selected.detail}</p>
+                    )}
                     <button
-                      key={section.title}
-                      ref={(element) => {
-                        buttonRefs.current[index] = element
-                      }}
-                      className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
-                      onClick={() => openSection(index)}
+                      className="fill-button back-button"
+                      onClick={returnToMenu}
                     >
-                      <span className="menu-number">0{position + 1}</span>
-                      <span className="menu-copy">
-                        <span className="menu-title">{section.title}</span>
-                        <span className="menu-description">
-                          {section.description}
-                        </span>
-                      </span>
-                      <span className="menu-arrow" aria-hidden="true">
-                        ↗
-                      </span>
+                      <span>← Главное меню</span>
                     </button>
-                  ))}
-                </nav>
-              </>
-            )}
-          </section>
-        </main>
-      )}
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="panel-heading">Главное меню</h2>
+                    <nav aria-label="Главное меню">
+                      {visibleSections.map(({ section, index }, position) => (
+                        <button
+                          key={section.title}
+                          ref={(element) => {
+                            buttonRefs.current[index] = element
+                          }}
+                          className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                          onClick={() => openSection(index)}
+                        >
+                          <span className="menu-number">0{position + 1}</span>
+                          <span className="menu-copy">
+                            <span className="menu-title">{section.title}</span>
+                            <span className="menu-description">
+                              {section.description}
+                            </span>
+                          </span>
+                          <span className="menu-arrow" aria-hidden="true">
+                            ↗
+                          </span>
+                        </button>
+                      ))}
+                    </nav>
+                  </>
+                )}
+              </section>
+            </main>
+          )
+        }}
+      />
     </div>
   )
 }

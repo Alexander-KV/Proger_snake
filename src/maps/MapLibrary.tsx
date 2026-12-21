@@ -95,7 +95,9 @@ export function MapLibrary({
           </button>
         </div>
       ) : !maps ? (
-        <p role="status">Загружаем карты…</p>
+        <p role="status" data-screen-pending>
+          Загружаем карты…
+        </p>
       ) : (
         <>
           {maps.length === 0 && (

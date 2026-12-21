@@ -145,7 +145,11 @@ function MatchLobbyContent({
       </>
     )
   if (!data || !('participants' in data))
-    return <p role="status">Загружаем состав…</p>
+    return (
+      <p role="status" data-screen-pending>
+        Загружаем состав…
+      </p>
+    )
   if (guide && data.status !== 'waiting') setGuide(undefined)
   if (guide && data.status === 'waiting')
     return (

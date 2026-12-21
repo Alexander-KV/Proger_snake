@@ -53,7 +53,11 @@ export default function MatchList({
       </>
     )
   if (!data || !('matches' in data))
-    return <p role="status">Загружаем матчи…</p>
+    return (
+      <p role="status" data-screen-pending>
+        Загружаем матчи…
+      </p>
+    )
 
   const currentMatch = data.current_match_id
   const hasCurrentMatch = currentMatch !== null
