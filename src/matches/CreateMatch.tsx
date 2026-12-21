@@ -55,13 +55,13 @@ export default function CreateMatch({
   const [error, setError] = useState<MatchError>()
   const [busy, setBusy] = useState(false)
   const key = useRef<string | undefined>(undefined)
-  const heading = useRef<HTMLHeadingElement>(null)
+  const activeStep = useRef<HTMLLIElement>(null)
   const focusStep = useRef(false)
 
   useLayoutEffect(() => {
     if (focusStep.current) {
       focusStep.current = false
-      heading.current?.focus()
+      activeStep.current?.focus()
     }
   }, [step])
 
@@ -139,18 +139,18 @@ export default function CreateMatch({
     >
       <ol className="match-create-steps" aria-label="Этапы создания матча">
         {steps.map((title, index) => (
-          <li key={title} aria-current={index === step ? 'step' : undefined}>
+          <li
+            key={title}
+            id={index === step ? 'match-create-step' : undefined}
+            ref={index === step ? activeStep : undefined}
+            aria-current={index === step ? 'step' : undefined}
+            tabIndex={index === step ? -1 : undefined}
+          >
             {title}
           </li>
         ))}
       </ol>
-      <section
-        className="match-setup-panel"
-        aria-labelledby="match-create-step"
-      >
-        <h2 id="match-create-step" ref={heading} tabIndex={-1}>
-          {steps[step]}
-        </h2>
+      <section aria-labelledby="match-create-step">
         {step === 0 ? (
           <>
             <fieldset
