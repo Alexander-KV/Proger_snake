@@ -106,17 +106,22 @@
   margin: 0;
 }
 
-.match-settings label {
+.match-settings label:not(.match-controller-options label) {
   display: grid;
   gap: 0.35rem;
 }
 
-.match-settings label > span {
+.match-settings label:not(.match-controller-options label) > span {
   font-weight: 700;
 }
 
+.match-settings .match-optional {
+  color: #5e585c;
+  font-weight: 400;
+}
+
 .match-settings select,
-.match-settings input:not([type='number']) {
+.match-settings input:not([type='number'], [type='checkbox']) {
   min-height: var(--field-control-height);
   width: 100%;
   border-radius: 0;
@@ -126,25 +131,83 @@
 }
 
 .match-controller-options {
-  display: grid;
-  gap: 0.6rem;
-  margin-top: 1.25rem;
+  min-inline-size: 0;
+  grid-column: 1 / -1;
 }
 
 .match-controller-options legend {
+  margin-bottom: 0.75rem;
   font-weight: 700;
 }
 
+.match-controller-options .match-actions {
+  gap: 0.35rem;
+}
+
+.match-controller-options > .match-error {
+  margin-top: 0.75rem;
+}
+
 .match-controller-options label {
+  --controller-check-size: calc(var(--field-control-height) - 2px);
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.6rem;
+  block-size: var(--field-control-height);
+  border: 1px solid #a4a0a2;
+  background: white;
   cursor: pointer;
 }
 
 .match-controller-options input {
-  accent-color: var(--color-accent);
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.match-controller-options label:has(input:checked) {
+  border-color: var(--color-accent);
+}
+
+.match-controller-options label:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.match-controller-options label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.match-controller-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--controller-check-size);
+  block-size: 100%;
+  border-inline-end: 1px solid #a4a0a2;
+  background: #f8f4f5;
+}
+
+.match-controller-options input:checked + .match-controller-check {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: white;
+}
+
+.match-controller-options input:checked + .match-controller-check::after {
+  inline-size: 0.4rem;
+  block-size: 0.75rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.1rem) rotate(45deg);
+  content: '';
+}
+
+.match-controller-label {
+  padding-inline: 0.35rem;
 }
 
 .match-actions {
@@ -527,10 +590,6 @@
   border-color: var(--color-accent);
   color: var(--color-accent);
   font-weight: 700;
-}
-
-.match-form > .match-actions {
-  justify-content: space-between;
 }
 
 .match-form > .match-actions,

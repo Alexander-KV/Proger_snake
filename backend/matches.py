@@ -26,7 +26,7 @@ from backend.neural.controller import (
 )
 from backend.neural.storage import NeuralVersion, owned_model
 from backend.training import versions
-from backend.training.maps import MapDraft, materialize_map
+from backend.training.maps import MAX_SNAKES, MapDraft, materialize_map, snake_limit
 from backend.training.state import (
     ArenaState,
     MatchRules,
@@ -71,7 +71,7 @@ MatchName = Annotated[
 class CreateMatch(BaseModel):
     name: MatchName | None = None
     rules: MatchRules | None = None
-    capacity: Literal[2, 3, 4]
+    capacity: Annotated[StrictInt, Field(ge=2, le=MAX_SNAKES)]
     board_size: Literal[16, 24, 32] | None = None
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
@@ -503,7 +503,10 @@ def create_match(
                 "invalid_speed", "Для ускорения уменьшите конечный интервал."
             )
     if data.map_draft is not None:
-        if data.map_draft.config.snake_count < data.capacity:
+        if data.capacity > min(
+            data.map_draft.config.snake_count,
+            snake_limit(data.map_draft.config.width, data.map_draft.config.height),
+        ):
             raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
         try:
             options["board_size"] = materialize_map(data.map_draft).width
@@ -511,6 +514,8 @@ def create_match(
             raise MatchError("invalid_map", str(exc)) from exc
     elif data.board_size is None:
         raise MatchError("invalid_map", "Выберите карту для матча.")
+    elif data.capacity > snake_limit(data.board_size, data.board_size):
+        raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
     previous = db.exec(
         select(Match).where(
             Match.organizer_team_id == team_id, Match.request_id == request_id
@@ -520,9 +525,14 @@ def create_match(
         if list(controller_types(previous)) != options[
             "allowed_controller_types"
         ] or any(
-            getattr(previous, key) != value
+            (
+                MapDraft.model_validate(previous.map_draft).model_dump(mode="json")
+                if key == "map_draft" and previous.map_draft is not None
+                else getattr(previous, key)
+            )
+            != value
             for key, value in options.items()
-            # Название могло измениться после создания матча.
+            # У ранее сохранённых матчей название могло измениться.
             if key not in ("allowed_controller_types", "name")
         ):
             raise MatchError(
@@ -1076,7 +1086,12 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
                     "Лимит тиков и время подготовки можно менять во время перерыва.",
                 )
             if data.map_draft is not None:
-                if data.map_draft.config.snake_count < match.capacity:
+                if match.capacity > min(
+                    data.map_draft.config.snake_count,
+                    snake_limit(
+                        data.map_draft.config.width, data.map_draft.config.height
+                    ),
+                ):
                     raise MatchError(
                         "invalid_map", "На карте не хватает стартовых позиций."
                     )
@@ -1085,6 +1100,10 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
                 except ValueError as exc:
                     raise MatchError("invalid_map", str(exc)) from exc
             elif data.board_size is not None:
+                if match.capacity > snake_limit(data.board_size, data.board_size):
+                    raise MatchError(
+                        "invalid_map", "На карте не хватает стартовых позиций."
+                    )
                 match.board_size = data.board_size
             else:
                 raise MatchError("invalid_map", "Выберите карту для матча.")

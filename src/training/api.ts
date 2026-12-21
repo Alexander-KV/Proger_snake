@@ -8,6 +8,14 @@ export const botNames: Record<Bot, string> = {
   survival: 'Survival Bot',
 }
 
+export const maxSnakes = 16
+
+export function snakeLimit(width: number, height: number) {
+  return Math.min(maxSnakes, Math.floor((width * height) / 32))
+}
+
+export const standardBoardSizes = [16, 24, 32]
+
 export type Config = {
   width: number
   height: number
@@ -78,6 +86,7 @@ export type Placement = { cell: Cell; kind: MapObject }
 export type Draft = {
   config: Config
   seed: number
+  random_starts?: boolean
   cleared: boolean
   objects?: Placement[] | null
 }

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { Cell } from '../matches/socket'
 import {
   defaultConfig,
+  snakeLimit,
   trainingRequest,
   type Config,
   type MapObject,
@@ -11,7 +12,7 @@ import {
   type PreparedMap,
 } from '../training/api'
 import MapPreview, { MapDetails, MapMarker } from './MapPreview'
-import { objectNames, placements, resizeLayout } from './mapObjects'
+import { objectNames, placements } from './mapObjects'
 
 const counts = {
   obstacle: 'obstacles',
@@ -164,13 +165,23 @@ export default function MapEditor({
   const dimensionsValid = [config.width, config.height].every(
     (value) => Number.isInteger(value) && value >= 8 && value <= 32,
   )
-  const generationDisabled = busy || !dimensionsValid || !generatesValid
+  const maxStarts = dimensionsValid
+    ? snakeLimit(config.width, config.height)
+    : 0
+  const minStarts = capacity ?? 2
+  const startsValid =
+    config.snake_count >= minStarts && config.snake_count <= maxStarts
+  const generationDisabled =
+    busy || !dimensionsValid || !generatesValid || !startsValid
   const awaitingFirstGeneration = matchMode && !initial && !hasGenerated
   const objectConfig = { ...config }
   for (const key of countKeys) objectConfig[key] = 0
   for (const item of objects) objectConfig[counts[item.kind]] += 1
   const draft =
-    map && dimensionsValid
+    map &&
+    dimensionsValid &&
+    map.arena.width === config.width &&
+    map.arena.height === config.height
       ? { ...map.draft, config: objectConfig, objects, cleared: false }
       : undefined
 
@@ -197,27 +208,29 @@ export default function MapEditor({
   }
 
   function resizeMap(key: 'width' | 'height', value: number | '') {
+    if (busy) return
     const next = { ...config, [key]: value === '' ? NaN : value }
-    setConfig(next)
     const { width, height } = next
     if (
-      !map ||
       ![width, height].every(
         (size) => Number.isInteger(size) && size >= 8 && size <= 32,
       )
-    )
+    ) {
+      setConfig(next)
       return
-    const resized = resizeLayout(map, width, height)
-    if (resized === map) return
-    const reserved = new Set(resized.reserved?.map(String))
-    remember()
-    setMap(resized)
-    setObjects(
-      objects.filter(
-        ({ cell: [x, y] }) =>
-          x < width && y < height && !reserved.has(String([x, y])),
-      ),
-    )
+    }
+    const limit = snakeLimit(width, height)
+    if (limit < minStarts) {
+      setConfig(next)
+      setError(`Для ${minStarts} стартовых позиций увеличьте карту.`)
+      return
+    }
+    if (map?.arena.width === width && map.arena.height === height) {
+      setConfig({ ...next, snake_count: map.arena.snakes.length })
+      setError('')
+      return
+    }
+    updateLayout({ ...next, snake_count: Math.min(next.snake_count, limit) })
   }
 
   function restoreEdit(edit: MapEdit) {
@@ -263,28 +276,41 @@ export default function MapEditor({
     }
   }
 
-  function changeStartCount(snakeCount: number) {
-    if (busy || !dimensionsValid || snakeCount === config.snake_count) return
-
+  function updateLayout(next: Config) {
     void request(async () => {
-      const next = { ...config, snake_count: snakeCount }
       const layout = await trainingRequest<PreparedMap>('/maps/clear', {
         method: 'POST',
         body: {
-          config: { ...objectConfig, snake_count: snakeCount },
+          config: {
+            ...objectConfig,
+            width: next.width,
+            height: next.height,
+            snake_count: next.snake_count,
+          },
           seed: map?.draft.seed,
+          random_starts: true,
         },
       })
       const reserved = new Set(layout.reserved?.map(String))
       remember()
       setConfig(next)
       setMap({ ...layout, id: map?.id, name: map?.name, bots: map?.bots })
-      setObjects(objects.filter(({ cell }) => !reserved.has(String(cell))))
+      setObjects(
+        objects.filter(
+          ({ cell: [x, y] }) =>
+            x < next.width && y < next.height && !reserved.has(String([x, y])),
+        ),
+      )
     })
   }
 
   function prepare(kind: 'generate' | 'clear') {
-    if (!dimensionsValid || (kind === 'generate' && !generatesValid)) return
+    if (
+      !dimensionsValid ||
+      !startsValid ||
+      (kind === 'generate' && !generatesValid)
+    )
+      return
     void request(async () => {
       const generationConfig = matchMode
         ? getMatchGenerationConfig(config, densitySettings)
@@ -368,7 +394,7 @@ export default function MapEditor({
       },
       clear: {
         label: 'Очистить карту',
-        disabled: busy || !dimensionsValid,
+        disabled: busy || !dimensionsValid || !startsValid,
         action: () => prepare('clear'),
       },
       reset: {
@@ -445,7 +471,10 @@ export default function MapEditor({
     <div className={`map-editor${matchMode ? ' map-editor-match' : ''}`}>
       <div className="map-editor-board">
         {map ? (
-          <fieldset disabled={busy || !dimensionsValid} className="map-paint">
+          <fieldset
+            disabled={busy || !dimensionsValid || !startsValid}
+            className="map-paint"
+          >
             <MapPreview
               arena={map.arena}
               objects={objects}
@@ -615,16 +644,25 @@ export default function MapEditor({
                       <span>Стартовые позиции</span>
                       <select
                         value={config.snake_count}
-                        disabled={!dimensionsValid}
+                        disabled={!dimensionsValid || maxStarts < minStarts}
                         onChange={(event) =>
-                          changeStartCount(Number(event.target.value))
+                          updateLayout({
+                            ...config,
+                            snake_count: Number(event.target.value),
+                          })
                         }
                       >
-                        {[2, 3, 4]
-                          .filter((count) => count >= (capacity ?? 2))
-                          .map((count) => (
-                            <option key={count}>{count}</option>
-                          ))}
+                        {!startsValid && (
+                          <option value={config.snake_count} disabled>
+                            {config.snake_count}
+                          </option>
+                        )}
+                        {Array.from(
+                          { length: Math.max(0, maxStarts - minStarts + 1) },
+                          (_, index) => minStarts + index,
+                        ).map((count) => (
+                          <option key={count}>{count}</option>
+                        ))}
                       </select>
                     </label>
                   </fieldset>

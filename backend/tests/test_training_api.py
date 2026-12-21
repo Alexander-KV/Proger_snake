@@ -123,3 +123,40 @@ def test_training_stream_pushes_ticks_and_releases_run_for_manual_step(tmp_path)
         )
         assert response.status_code == 200
         assert response.json()["arena"]["tick"] == tick + 1
+
+
+def test_regeneration_and_training_with_fifteen_bots(tmp_path):
+    with TestClient(create_app(tmp_path / "large.db", executor=Decisions())) as client:
+        owner = register(client, "Owner")
+        root = "/api/training"
+        config = {"width": 24, "height": 24, "snake_count": 16}
+        first = client.post(
+            root + "/maps/generate", json={"seed": 1, "config": config}, headers=owner
+        )
+        next_map = client.post(
+            root + "/maps/generate", json={"seed": 2, "config": config}, headers=owner
+        )
+        assert first.status_code == next_map.status_code == 200
+        assert first.json()["reserved"] != next_map.json()["reserved"]
+        layout = next_map.json()
+        saved = client.post(
+            root + "/maps",
+            json={
+                "name": "Большая карта",
+                "draft": layout["draft"],
+                "bots": ["hunter"] * 15,
+            },
+            headers=owner,
+        )
+        assert saved.status_code == 201
+        assert saved.json()["reserved"] == layout["reserved"]
+        run = client.post(
+            root + "/runs",
+            json={
+                "map_id": saved.json()["id"],
+                "source": "fixture",
+            },
+            headers=owner,
+        )
+        assert run.status_code == 201
+        assert len(run.json()["arena"]["snakes"]) == 16

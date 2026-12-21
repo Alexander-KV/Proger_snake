@@ -1,6 +1,7 @@
+import { maxSnakes, snakeLimit, standardBoardSizes } from '../training/api'
 import { MATCH_NAME_LIMIT } from './title'
 import RuleFields from './RuleFields'
-import { ruleSummary, defaultRules } from './rules'
+import { defaultRules } from './rules'
 import NumberField from '../components/NumberField'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { MapLibrary } from '../maps/MapLibrary'
@@ -73,7 +74,12 @@ export default function CreateMatch({
   }, [rounds.length])
 
   const editing = mapPanel === 'new' || mapPanel === 'edit'
-  const compatible = !custom || custom.arena.snakes.length >= capacity
+  const compatible =
+    !custom ||
+    Math.min(
+      custom.arena.snakes.length,
+      snakeLimit(custom.arena.width, custom.arena.height),
+    ) >= capacity
 
   function selectMap(value: PreparedMap | undefined) {
     setCustom(value)
@@ -152,65 +158,67 @@ export default function CreateMatch({
       </ol>
       <section aria-labelledby="match-create-step">
         {step === 0 ? (
-          <>
-            <fieldset
-              disabled={busy}
-              className="match-settings"
-              onChange={optionsChanged}
-            >
-              <label>
-                <span>Название матча (необязательно)</span>
-                <input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={MATCH_NAME_LIMIT}
-                  placeholder="Чемпионат 2026"
-                />
-              </label>
-              <label>
-                <span>Количество команд</span>
-                <select
-                  value={capacity}
-                  onChange={(event) => setCapacity(Number(event.target.value))}
-                >
-                  {[2, 3, 4].map((count) => (
-                    <option key={count}>{count}</option>
-                  ))}
-                </select>
-              </label>
-              <RuleFields
-                rules={rules}
-                onChange={(next) => {
-                  setRules(next)
-                  optionsChanged()
-                }}
-                rounds={rounds.length}
+          <fieldset
+            disabled={busy}
+            className="match-settings"
+            onChange={optionsChanged}
+          >
+            <label>
+              <span>
+                Название матча{' '}
+                <span className="match-optional">(необязательно)</span>
+              </span>
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={MATCH_NAME_LIMIT}
+                placeholder="Чемпионат 2026"
               />
-              <NumberField
-                label="Лимит тиков"
-                min={1}
-                max={1000}
-                required
-                value={tickLimit}
-                onValueChange={(value) => {
-                  setTickLimit(value)
-                  optionsChanged()
+            </label>
+            <label>
+              <span>Количество команд</span>
+              <select
+                value={capacity}
+                onChange={(event) => {
+                  const count = Number(event.target.value)
+                  setCapacity(count)
+                  if (snakeLimit(boardSize, boardSize) < count) setBoardSize(24)
                 }}
-              />
-            </fieldset>
-            <fieldset className="match-controller-options" disabled={busy}>
-              <legend>Доступные способы управления</legend>
-              <p id="match-controller-help" className="match-muted">
-                С одним способом все команды используют его. Если способов
-                несколько, команды выбирают сами.
-              </p>
+              >
+                {Array.from(
+                  { length: maxSnakes - 1 },
+                  (_, index) => index + 2,
+                ).map((count) => (
+                  <option key={count}>{count}</option>
+                ))}
+              </select>
+            </label>
+            <RuleFields
+              rules={rules}
+              onChange={(next) => {
+                setRules(next)
+                optionsChanged()
+              }}
+            />
+            <NumberField
+              label="Лимит тиков"
+              min={1}
+              max={1000}
+              required
+              value={tickLimit}
+              onValueChange={(value) => {
+                setTickLimit(value)
+                optionsChanged()
+              }}
+            />
+            <fieldset className="match-controller-options">
+              <legend>Способы создания алгоритма</legend>
               <div className="match-actions">
                 {availableControllerTypes.map((kind) => (
                   <label key={kind}>
                     <input
                       type="checkbox"
                       checked={allowedControllers.includes(kind)}
-                      aria-describedby="match-controller-help"
                       onChange={(event) => {
                         setAllowedControllers(
                           event.target.checked
@@ -222,7 +230,13 @@ export default function CreateMatch({
                         optionsChanged()
                       }}
                     />
-                    {controllerLabels[kind]}
+                    <span
+                      className="match-controller-check"
+                      aria-hidden="true"
+                    />
+                    <span className="match-controller-label">
+                      {controllerLabels[kind]}
+                    </span>
                   </label>
                 ))}
               </div>
@@ -232,7 +246,7 @@ export default function CreateMatch({
                 </p>
               )}
             </fieldset>
-          </>
+          </fieldset>
         ) : step === 1 ? (
           <div className="match-map-step">
             {!editing && (
@@ -314,11 +328,13 @@ export default function CreateMatch({
                       setBoardSize(Number(event.target.value))
                     }
                   >
-                    {[16, 24, 32].map((size) => (
-                      <option key={size} value={size}>
-                        {size} × {size}
-                      </option>
-                    ))}
+                    {standardBoardSizes
+                      .filter((size) => snakeLimit(size, size) >= capacity)
+                      .map((size) => (
+                        <option key={size} value={size}>
+                          {size} × {size}
+                        </option>
+                      ))}
                   </select>
                 </label>
               </div>
@@ -326,12 +342,6 @@ export default function CreateMatch({
           </div>
         ) : step === 2 ? (
           <>
-            {rules.championship && (
-              <p>
-                Чемпионат · до 5 раундов. Для автоматической подготовки без
-                перерыва укажите 0 минут.
-              </p>
-            )}
             <div className="match-round-plan" ref={roundPlan}>
               {rounds.map((round, index) => (
                 <div className="match-round-plan-entry" key={round.id}>
@@ -407,7 +417,7 @@ export default function CreateMatch({
             <button
               type="button"
               className="match-button"
-              disabled={rounds.length >= (rules.championship ? 5 : 20)}
+              disabled={rounds.length >= 20}
               onClick={() => {
                 showAddedRound.current = true
                 setRounds([
@@ -439,10 +449,6 @@ export default function CreateMatch({
                   .map((kind) => controllerLabels[kind])
                   .join(', ')}
               </dd>
-            </div>
-            <div>
-              <dt>Правила</dt>
-              <dd>{ruleSummary(rules)}</dd>
             </div>
             <div>
               <dt>Количество раундов</dt>

@@ -2,15 +2,15 @@ import pytest
 
 from backend.training.bots import decide_bot
 from backend.training.geometry import move
-from backend.training.maps import ArenaConfig, generate_map
+from backend.training.maps import ArenaConfig, MapDraft, generate_map, materialize_map
 from backend.training.state import ArenaState, Snake, build_observation
 
 
 def test_generation_replays_and_leaves_clear_starts():
-    config = ArenaConfig(width=8, height=12, snake_count=4)
+    config = ArenaConfig(width=8, height=12, snake_count=3)
     state = generate_map(config, 18)
     assert state == generate_map(config, 18)
-    assert state != generate_map(config, 19)
+    assert state.snakes != generate_map(config, 19).snakes
     groups = [
         state.obstacles,
         state.water,
@@ -54,3 +54,26 @@ def test_bots_handle_detour_and_mandatory_water_direction():
     )
     for bot in ("random", "hunter", "pathfinding", "survival"):
         assert decide_bot(bot, build_observation(water, 1), 1) == "RIGHT"
+
+
+def test_spawn_limit_and_legacy_positions():
+    with pytest.raises(ValueError):
+        generate_map(ArenaConfig(width=8, height=8, snake_count=3), 42)
+    config = ArenaConfig(width=32, height=24, snake_count=16)
+    state = generate_map(config, 42)
+    assert len(state.snakes) == 16
+    assert (
+        len(
+            {
+                cell
+                for snake in state.snakes
+                for cell in (*snake.body, move(snake.body[0], snake.direction))
+            }
+        )
+        == 48
+    )
+    assert any(
+        5 < x < 26 and 5 < y < 18 for snake in state.snakes for x, y in snake.body
+    )
+    legacy = materialize_map(MapDraft(seed=18))
+    assert [snake.body[0] for snake in legacy.snakes] == [(2, 2), (13, 9)]

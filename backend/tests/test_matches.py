@@ -569,3 +569,46 @@ def test_incomplete_match_counts_only_played_rounds(server, tmp_path, action, st
         assert_progress(organizer.receive_json()["payload"]["matches"][0], status)
         history = server.get("/api/auth/me/matches", headers=host).json()
         assert_progress(history["matches"][0], status)
+
+
+def test_waiting_roster_serves_only_current_team_avatars(server):
+    host = register(server, "Host", "organizer")
+    player = register(server, "Player")
+    photo = b"\xff\xd8\xfftest-photo\xff\xd9"
+    uploaded = server.put(
+        "/api/auth/me/photo",
+        headers=player | {"content-type": "image/jpeg"},
+        content=photo,
+    )
+    assert uploaded.status_code == 200
+    team_id = uploaded.json()["id"]
+    with (
+        server.websocket_connect("/api/ws", headers=host) as organizer,
+        server.websocket_connect("/api/ws", headers=player) as participant,
+    ):
+        match_id = create(organizer)["payload"]["id"]
+        path = f"/api/matches/{match_id}/teams/{team_id}/photo"
+        assert server.get(path, headers=host).status_code == 404
+        assert (
+            send(
+                participant,
+                "join_match",
+                {
+                    "match_id": match_id,
+                    "invited": True,
+                },
+            )["type"]
+            == "result"
+        )
+        team = subscribe(organizer, "lobby", match_id=match_id)["participants"][0]
+        assert team["invited"]
+        assert team["photo_url"].startswith(path + "?v=")
+        assert server.get(path, headers={"cookie": ""}).status_code == 401
+        result = server.get(team["photo_url"], headers=host)
+        assert result.status_code == 200
+        assert result.content == photo
+        assert result.headers["content-type"] == "image/jpeg"
+        assert (
+            send(participant, "leave_match", {"match_id": match_id})["type"] == "result"
+        )
+        assert server.get(path, headers=host).status_code == 404

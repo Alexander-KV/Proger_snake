@@ -19,13 +19,20 @@ OBJECT_KINDS: tuple[ObjectKind, ...] = (
 )
 
 
+MAX_SNAKES = 16
+
+
+def snake_limit(width: int, height: int) -> int:
+    return min(MAX_SNAKES, width * height // 32)
+
+
 Count = Annotated[int, Field(ge=0, le=1024)]
 
 
 class ArenaConfig(BaseModel):
     width: int = Field(default=16, ge=8, le=32)
     height: int = Field(default=12, ge=8, le=32)
-    snake_count: int = Field(default=2, ge=2, le=4)
+    snake_count: int = Field(default=2, ge=2, le=MAX_SNAKES)
     tick_limit: int = Field(default=300, ge=1, le=1000)
     obstacles: Count = 6
     water: Count = 12
@@ -43,6 +50,7 @@ class PlacedObject(BaseModel):
 class MapDraft(BaseModel):
     config: ArenaConfig = Field(default_factory=ArenaConfig)
     seed: int = Field(default_factory=lambda: randbits(53), ge=0, lt=2**53)
+    random_starts: bool = False
     cleared: bool = False
     objects: list[PlacedObject] | None = Field(default=None, max_length=1024)
 
@@ -99,20 +107,58 @@ def place_objects(
     )
 
 
+def random_start_positions(width: int, height: int, count: int, seed: int):
+    directions: tuple[Direction, ...] = ("RIGHT", "LEFT", "DOWN", "UP")
+    candidates = []
+    for y in range(height):
+        for x in range(width):
+            head = (x, y)
+            for direction in directions:
+                tail = move(head, OPPOSITE[direction])
+                front = move(head, direction)
+                if all(
+                    0 <= cx < width and 0 <= cy < height for cx, cy in (tail, front)
+                ):
+                    candidates.append((head, direction, {head, tail, front}))
+    Random(seed).shuffle(candidates)
+    reserved: set[Cell] = set()
+    positions: list[tuple[Cell, Direction]] = []
+    for head, direction, cells in candidates:
+        if reserved.isdisjoint(cells):
+            positions.append((head, direction))
+            reserved.update(cells)
+            if len(positions) == count:
+                return positions
+    raise ValueError("На карте недостаточно места для стартовых позиций.")
+
+
 def generate_map(
     config: ArenaConfig,
     seed: int,
     players: list[tuple[int, str]] | None = None,
     *,
     empty: bool = False,
+    random_starts: bool = True,
 ) -> ArenaState:
     w, h = config.width, config.height
-    spots = [(2, 2), (w - 3, h - 3), (w - 3, 2), (2, h - 3)]
-    directions: tuple[Direction, ...] = ("RIGHT", "LEFT", "DOWN", "UP")
     if players is None:
         players = [
             (i, "Ваш алгоритм" if i == 1 else f"Соперник {i - 1}")
             for i in range(1, config.snake_count + 1)
+        ]
+    if random_starts or len(players) > 4:
+        limit = snake_limit(w, h)
+        if len(players) > limit:
+            raise ValueError(
+                f"Для карты {w} × {h} доступно до {limit} стартовых позиций."
+            )
+        positions = random_start_positions(w, h, len(players), seed)
+    else:
+        positions = [
+            ((2, 2), "RIGHT"),
+            ((w - 3, h - 3), "LEFT"),
+            ((w - 3, 2), "DOWN"),
+            ((2, h - 3), "UP"),
         ]
     snakes = tuple(
         Snake(
@@ -121,7 +167,7 @@ def generate_map(
             body=(head, move(head, OPPOSITE[direction])),
             direction=direction,
         )
-        for (id, name), head, direction in zip(players, spots, directions)
+        for (id, name), (head, direction) in zip(players, positions)
     )
     state = ArenaState(
         width=w, height=h, snakes=snakes, seed=seed, tick_limit=config.tick_limit
@@ -161,7 +207,10 @@ def generate_map(
 
 def materialize_map(draft: MapDraft) -> ArenaState:
     state = generate_map(
-        draft.config, draft.seed, empty=draft.cleared or draft.objects is not None
+        draft.config,
+        draft.seed,
+        empty=draft.cleared or draft.objects is not None,
+        random_starts=draft.random_starts,
     )
     if draft.objects is not None:
         return place_objects(state, ((item.cell, item.kind) for item in draft.objects))

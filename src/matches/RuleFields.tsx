@@ -5,11 +5,9 @@ import { intervals } from './rules'
 export default function RuleFields({
   rules: r,
   onChange,
-  rounds,
 }: {
   rules: MatchRules
   onChange: (value: MatchRules) => void
-  rounds: number
 }) {
   const [period, setPeriod] = useState<number | ''>(r.period)
   function update(next: Partial<MatchRules>) {
@@ -17,42 +15,6 @@ export default function RuleFields({
   }
   return (
     <>
-      <label>
-        <span>Формат</span>
-        <select
-          value={r.championship ? 'cup' : 'match'}
-          onChange={(e) => update({ championship: e.target.value === 'cup' })}
-        >
-          <option value="match">Матч · 1–20 раундов</option>
-          <option value="cup" disabled={rounds > 5}>
-            Чемпионат · 1–5 раундов
-          </option>
-        </select>
-      </label>
-      {rounds > 5 && <p>Для чемпионата оставьте до пяти раундов.</p>}
-      {r.championship && (
-        <p className="match-muted">
-          Победа — 3 очка, участие — 1, пропуск — 0. При равенстве сравниваем
-          сумму игровых очков.
-        </p>
-      )}
-      <label>
-        <span>Режим</span>
-        <select
-          value={r.mode}
-          onChange={(e) =>
-            update({ mode: e.target.value as MatchRules['mode'] })
-          }
-        >
-          <option value="survival">Survival · выживание</option>
-          <option value="score_attack">Score Attack · по очкам</option>
-        </select>
-      </label>
-      <p className="match-muted">
-        {r.mode === 'survival'
-          ? 'Последняя выжившая змейка побеждает. По лимиту сравниваем очки выживших.'
-          : 'Игра до лимита тактов или гибели всех. Выбывшие сохраняют очки и могут победить.'}
-      </p>
       <label>
         <span>Темп</span>
         <select

@@ -1,5 +1,5 @@
 import type { Cell } from '../matches/socket'
-import type { Arena, MapObject, Placement, PreparedMap } from '../training/api'
+import type { Arena, MapObject, Placement } from '../training/api'
 
 export const objectNames: Record<MapObject, string> = {
   obstacle: 'Препятствие',
@@ -40,38 +40,5 @@ export function cellsBetween(from: Cell, to: Cell): Cell[] {
       error += dx
       y += sy
     }
-  }
-}
-
-export function resizeLayout(
-  map: PreparedMap,
-  width: number,
-  height: number,
-): PreparedMap {
-  const { arena, draft } = map
-  if (arena.width === width && arena.height === height) return map
-
-  // Стартовые позиции и клетки первого хода привязаны к углам карты.
-  function moveStart([x, y]: Cell): Cell {
-    return [
-      x < arena.width / 2 ? x : x + width - arena.width,
-      y < arena.height / 2 ? y : y + height - arena.height,
-    ]
-  }
-
-  return {
-    ...map,
-    reserved: map.reserved?.map(moveStart),
-    draft: { ...draft, config: { ...draft.config, width, height } },
-    arena: {
-      ...arena,
-      width,
-      height,
-      snakes: arena.snakes.map((snake) => ({
-        ...snake,
-        body: snake.body.map(moveStart),
-        head: snake.head && moveStart(snake.head),
-      })),
-    },
   }
 }

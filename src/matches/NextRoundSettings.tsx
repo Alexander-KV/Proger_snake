@@ -2,7 +2,11 @@ import { useState } from 'react'
 import NumberField from '../components/NumberField'
 import { MapLibrary } from '../maps/MapLibrary'
 import MapEditor, { SelectedMap } from '../maps/MapEditor'
-import type { PreparedMap } from '../training/api'
+import {
+  snakeLimit,
+  standardBoardSizes,
+  type PreparedMap,
+} from '../training/api'
 import type { MatchLobbyData } from './socket'
 
 export default function NextRoundSettings({
@@ -20,8 +24,11 @@ export default function NextRoundSettings({
     'settings',
   )
   const [map, setMap] = useState<PreparedMap | null>(data.editable_map)
+  const boardSizes = standardBoardSizes.filter(
+    (value) => snakeLimit(value, value) >= data.capacity,
+  )
   const [size, setSize] = useState(
-    [16, 24, 32].includes(data.board_size) ? data.board_size : 24,
+    boardSizes.includes(data.board_size) ? data.board_size : 24,
   )
   const [ticks, setTicks] = useState<number | ''>(data.tick_limit)
   const [minutes, setMinutes] = useState<number | ''>(data.preparation_minutes)
@@ -101,7 +108,7 @@ export default function NextRoundSettings({
                   value={size}
                   onChange={(event) => setSize(Number(event.target.value))}
                 >
-                  {[16, 24, 32].map((value) => (
+                  {boardSizes.map((value) => (
                     <option key={value} value={value}>
                       {value} × {value}
                     </option>

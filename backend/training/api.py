@@ -18,6 +18,7 @@ from backend.neural.storage import owned_model
 from backend.training.bots import NAMES, BotKind
 from backend.training.executor import AlgorithmError, ExecutorUnavailable
 from backend.training.maps import (
+    MAX_SNAKES,
     ArenaConfig,
     MapDraft,
     generate_map,
@@ -47,7 +48,7 @@ class Source(BaseModel):
         return value
 
 
-Bots = Annotated[list[BotKind], Field(min_length=1, max_length=3)]
+Bots = Annotated[list[BotKind], Field(min_length=1, max_length=MAX_SNAKES - 1)]
 
 
 class MapInput(BaseModel):
@@ -145,7 +146,9 @@ def make_router(engine, executor):
 
     @router.post("/maps/generate")
     def generate(draft: MapDraft, _team: OwnerId):
-        draft = draft.model_copy(update={"cleared": False, "objects": None})
+        draft = draft.model_copy(
+            update={"cleared": False, "objects": None, "random_starts": True}
+        )
         state = materialize(draft)
         return {
             "draft": draft,
@@ -155,7 +158,14 @@ def make_router(engine, executor):
 
     @router.post("/maps/clear")
     def clear(draft: MapDraft, _team: OwnerId):
-        draft = draft.model_copy(update={"cleared": True, "objects": None})
+        draft = draft.model_copy(
+            update={
+                "cleared": True,
+                "objects": None,
+                "random_starts": draft.random_starts
+                or "seed" not in draft.model_fields_set,
+            }
+        )
         state = materialize(draft)
         return {
             "draft": draft,

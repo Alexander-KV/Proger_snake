@@ -9,6 +9,8 @@ import { arenaColors } from './arenaColors'
 import {
   botNames,
   defaultConfig,
+  maxSnakes,
+  snakeLimit,
   trainingRequest,
   type Bot,
   type Config,
@@ -25,7 +27,7 @@ const settings: {
 }[] = [
   { key: 'width', label: 'Ширина', min: 8, max: 32 },
   { key: 'height', label: 'Высота', min: 8, max: 32 },
-  { key: 'snake_count', label: 'Змейки', min: 2, max: 4 },
+  { key: 'snake_count', label: 'Змейки', min: 2, max: maxSnakes },
   { key: 'tick_limit', label: 'Лимит тактов', min: 1, max: 1000 },
   { key: 'obstacles', label: 'Препятствия', min: 0, max: 1024 },
   { key: 'water', label: 'Вода', min: 0, max: 1024 },
@@ -35,7 +37,11 @@ const settings: {
   { key: 'shields', label: 'Щиты', min: 0, max: 1024 },
 ]
 
-const initialBots: Bot[] = ['hunter', 'pathfinding', 'survival']
+const botCycle: Bot[] = ['hunter', 'pathfinding', 'survival']
+const initialBots = Array.from(
+  { length: maxSnakes - 1 },
+  (_, index) => botCycle[index % botCycle.length],
+)
 
 function deleteRun(id: string) {
   return trainingRequest<void>(`/runs/${id}`, { method: 'DELETE' })
@@ -266,10 +272,15 @@ export default function TrainingScreen({
 
   const changed =
     !!map && settings.some(({ key }) => map.draft.config[key] !== config[key])
-  const valid = settings.every(
-    ({ key, min, max }) =>
-      Number.isInteger(config[key]) && config[key] >= min && config[key] <= max,
-  )
+  const maxStarts = snakeLimit(config.width, config.height)
+  const valid =
+    config.snake_count <= maxStarts &&
+    settings.every(
+      ({ key, min, max }) =>
+        Number.isInteger(config[key]) &&
+        config[key] >= min &&
+        config[key] <= max,
+    )
   const selectedBots = bots.slice(0, config.snake_count - 1)
 
   function prepare(kind: 'generate' | 'clear') {
@@ -278,7 +289,11 @@ export default function TrainingScreen({
         method: 'POST',
         body:
           kind === 'clear' && map
-            ? { config, seed: map.draft.seed }
+            ? {
+                config,
+                seed: map.draft.seed,
+                random_starts: map.draft.random_starts || changed,
+              }
             : { config },
       })
       if (!active.current) return
@@ -315,7 +330,7 @@ export default function TrainingScreen({
       setMap(result)
       setConfig(result.draft.config)
       setName(result.name ?? '')
-      setBots([...(result.bots ?? []), ...initialBots].slice(0, 3))
+      setBots(initialBots.map((bot, index) => result.bots?.[index] ?? bot))
       setNotice('Карта загружена.')
     })
   }
@@ -578,10 +593,24 @@ export default function TrainingScreen({
                   key={key}
                   label={label}
                   min={min}
-                  max={max}
+                  max={
+                    key === 'snake_count' && Number.isFinite(maxStarts)
+                      ? Math.max(min, maxStarts)
+                      : max
+                  }
                   value={Number.isFinite(config[key]) ? config[key] : ''}
                   onValueChange={(value) =>
-                    setConfig({ ...config, [key]: value === '' ? NaN : value })
+                    setConfig((current) => {
+                      const next = {
+                        ...current,
+                        [key]: value === '' ? NaN : value,
+                      }
+                      const limit = snakeLimit(next.width, next.height)
+                      if ((key === 'width' || key === 'height') && limit >= 2) {
+                        next.snake_count = Math.min(next.snake_count, limit)
+                      }
+                      return next
+                    })
                   }
                 />
               ))}

@@ -16,7 +16,24 @@ from backend.training.maps import ArenaConfig, MapDraft, generate_map, materiali
 from backend.training.state import ArenaState, encode_state
 
 ROUND_FORMAT = 2
-TEAM_COLORS = ("#377a44", "#265e9d", "#ae510b", "#784594", "#9f3053", "#20767b")
+TEAM_COLORS = (
+    "#377a44",
+    "#265e9d",
+    "#ae510b",
+    "#784594",
+    "#9f3053",
+    "#20767b",
+    "#9c6924",
+    "#5844ad",
+    "#a93720",
+    "#566622",
+    "#176884",
+    "#832b79",
+    "#4f525f",
+    "#ac386e",
+    "#256355",
+    "#635241",
+)
 
 
 def round_colors(round_data: MatchRound, players: list[dict]) -> dict:
