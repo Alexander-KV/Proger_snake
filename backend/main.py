@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -105,6 +106,19 @@ def account_view(db: Session, team: Team):
     if revision:
         account["photo_url"] = f"/api/auth/me/photo?v={revision}"
     return account
+
+
+def account_photo_response(photo: AccountPhoto | None) -> Response:
+    if photo is None:
+        raise HTTPException(404, "Фото не найдено")
+    return Response(
+        content=photo.content,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
@@ -377,16 +391,28 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
         with Session(engine) as db:
             team = current_account(db, request)
             photo = db.get(AccountPhoto, team.id)
-            if photo is None:
-                raise HTTPException(404, "Фото не найдено")
-            return Response(
-                content=photo.content,
-                media_type="image/jpeg",
-                headers={
-                    "Cache-Control": "private, no-store",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            )
+            return account_photo_response(photo)
+
+    @app.get("/api/matches/{match_id}/teams/{team_id}/photo")
+    def lobby_team_photo(
+        match_id: Annotated[int, PathParam(gt=0, le=2**63 - 1)],
+        team_id: Annotated[int, PathParam(gt=0, le=2**63 - 1)],
+        request: Request,
+    ):
+        with Session(engine) as db:
+            current_account(db, request)
+            photo = db.exec(
+                select(AccountPhoto)
+                .join(MatchMembership, MatchMembership.team_id == AccountPhoto.team_id)
+                .join(Match, Match.id == MatchMembership.match_id)
+                .where(
+                    MatchMembership.match_id == match_id,
+                    MatchMembership.team_id == team_id,
+                    MatchMembership.role == "participant",
+                    Match.status == "waiting",
+                )
+            ).first()
+            return account_photo_response(photo)
 
     @app.put("/api/auth/me/photo")
     async def upload_account_photo(request: Request):

@@ -1,4 +1,5 @@
 import ModalDialog from './components/ModalDialog'
+import { closeModal } from './components/modalMotion'
 import { useEffect, useRef, useState } from 'react'
 
 export type AccountRole = 'participant' | 'organizer'
@@ -39,6 +40,7 @@ export default function AuthDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const authenticated = useRef(false)
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
@@ -96,7 +98,10 @@ export default function AuthDialog({
         else setError('Не удалось выполнить запрос. Попробуйте ещё раз.')
         return
       }
-      onSuccess((await response.json()) as Team)
+      const team = (await response.json()) as Team
+      authenticated.current = true
+      await closeModal(dialog.current)
+      onSuccess(team)
     } catch {
       setError('Не удалось связаться с сервером.')
     } finally {
@@ -159,20 +164,58 @@ export default function AuthDialog({
   return (
     <ModalDialog
       ref={dialog}
-      className="auth-dialog"
-      aria-labelledby="auth-dialog-title"
-      onClose={onClose}
+      heading={
+        mode === 'required'
+          ? 'Войдите, чтобы продолжить'
+          : mode === 'login'
+            ? 'Вход'
+            : 'Регистрация'
+      }
+      onClose={() => {
+        if (!authenticated.current) onClose()
+      }}
       busy={busy}
+      footer={
+        mode === 'required' ? (
+          <>
+            <button className="auth-primary" onClick={() => onMode('login')}>
+              Войти
+            </button>
+            <button
+              className="auth-secondary"
+              onClick={() => onMode('register')}
+            >
+              Зарегистрироваться
+            </button>
+          </>
+        ) : (
+          <>
+            {' '}
+            <button
+              type="submit"
+              form="auth-dialog-form"
+              className="auth-primary"
+              disabled={busy}
+            >
+              {busy
+                ? 'Подождите…'
+                : mode === 'login'
+                  ? 'Войти'
+                  : 'Зарегистрироваться'}
+            </button>
+            <button
+              className="auth-switch"
+              type="button"
+              onClick={() => onMode(mode === 'login' ? 'register' : 'login')}
+            >
+              {mode === 'login'
+                ? 'Нет аккаунта? Зарегистрироваться'
+                : 'Уже есть аккаунт? Войти'}
+            </button>
+          </>
+        )
+      }
     >
-      <div className="auth-dialog-header">
-        <h2 id="auth-dialog-title">
-          {mode === 'required'
-            ? 'Войдите, чтобы продолжить'
-            : mode === 'login'
-              ? 'Вход'
-              : 'Регистрация'}
-        </h2>
-      </div>
       {mode === 'required' ? (
         <>
           <p>
@@ -187,20 +230,9 @@ export default function AuthDialog({
                 : 'Для этого раздела нужен аккаунт организатора.'}
             </p>
           )}
-          <div className="auth-actions">
-            <button className="auth-primary" onClick={() => onMode('login')}>
-              Войти
-            </button>
-            <button
-              className="auth-secondary"
-              onClick={() => onMode('register')}
-            >
-              Зарегистрироваться
-            </button>
-          </div>
         </>
       ) : (
-        <form onSubmit={submit} noValidate>
+        <form id="auth-dialog-form" onSubmit={submit} noValidate>
           {mode === 'register' && (
             <fieldset
               className="auth-role"
@@ -268,22 +300,6 @@ export default function AuthDialog({
               {error}
             </p>
           )}
-          <button className="auth-primary" disabled={busy}>
-            {busy
-              ? 'Подождите…'
-              : mode === 'login'
-                ? 'Войти'
-                : 'Зарегистрироваться'}
-          </button>
-          <button
-            className="auth-switch"
-            type="button"
-            onClick={() => onMode(mode === 'login' ? 'register' : 'login')}
-          >
-            {mode === 'login'
-              ? 'Нет аккаунта? Зарегистрироваться'
-              : 'Уже есть аккаунт? Войти'}
-          </button>
         </form>
       )}
     </ModalDialog>

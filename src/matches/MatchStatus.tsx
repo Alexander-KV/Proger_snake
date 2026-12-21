@@ -1,4 +1,14 @@
-import type { MatchProgress } from './socket'
+import type { MatchProgress, MatchRole } from './socket'
+
+const roleLabels: Record<MatchRole, string> = {
+  spectator: 'Наблюдатель',
+  participant: 'Участник',
+  organizer: 'Организатор',
+}
+
+export function MatchRoleLabel({ role }: { role: MatchRole }) {
+  return <>{roleLabels[role]}</>
+}
 
 const labels: Record<MatchProgress['status'], string> = {
   waiting: 'Ожидает команды',
@@ -14,9 +24,11 @@ const labels: Record<MatchProgress['status'], string> = {
 export default function MatchStatus({
   match,
   full = false,
+  showProgress = true,
 }: {
   match: MatchProgress
   full?: boolean
+  showProgress?: boolean
 }) {
   const {
     status,
@@ -34,7 +46,7 @@ export default function MatchStatus({
   return (
     <>
       {label}
-      {total > 1 && played < total && (
+      {showProgress && total > 1 && played < total && (
         <small className="match-round-progress">
           {status === 'running' ||
           status === 'countdown' ||

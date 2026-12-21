@@ -524,13 +524,11 @@
   grid-column: auto;
 }
 
-.auth-dialog.preparation-help-dialog {
+.modal-dialog.preparation-help-dialog {
   width: min(60rem, calc(100% - 2rem));
-  padding: 1.5rem 2rem;
 }
 
-.preparation-help-dialog > .preparation-tabs {
-  margin-block: 0.75rem;
+.preparation-help-dialog .preparation-tabs {
   border-bottom: 1px solid #d7d2d4;
 }
 

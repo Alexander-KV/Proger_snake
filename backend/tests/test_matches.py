@@ -239,11 +239,42 @@ def test_invalid_command_preserves_subscription(server):
     host = register(server, "Host", "organizer")
     with server.websocket_connect("/api/ws", headers=host) as socket:
         assert subscribe(socket, "list")["matches"] == []
-        assert create(socket, capacity=5)["code"] == "invalid_request"
+        assert create(socket, capacity=17)["code"] == "invalid_request"
         match_id = create(socket)["payload"]["id"]
         updated = socket.receive_json()["payload"]
         assert updated["current_match_id"] is None
         assert updated["matches"][0]["id"] == match_id
+
+
+def test_large_match_capacity_respects_map_size_and_starts_preparation(server):
+    host = register(server, "Host", "organizer")
+    with server.websocket_connect("/api/ws", headers=host) as organizer:
+        assert (
+            send(
+                organizer,
+                "create_match",
+                {
+                    "capacity": 9,
+                    "board_size": 16,
+                },
+            )["code"]
+            == "invalid_map"
+        )
+        match_id = create(organizer, capacity=16)["payload"]["id"]
+        for index in range(16):
+            participant = register(server, f"Team{index}")
+            with server.websocket_connect("/api/ws", headers=participant) as player:
+                assert (
+                    send(player, "join_match", {"match_id": match_id})["type"]
+                    == "result"
+                )
+        assert (
+            send(organizer, "start_preparation", {"match_id": match_id})["type"]
+            == "result"
+        )
+        lobby = subscribe(organizer, "lobby", match_id=match_id)
+        assert lobby["participant_count"] == 16
+        assert len(set(lobby["snake_colors"].values())) == 16
 
 
 def test_organizer_starts_with_two_players_and_can_pause_and_resume_preparation(server):
@@ -489,28 +520,26 @@ def test_match_name_in_live_views_and_history(server):
             subscribe(organizer, "lobby", match_id=match_id)["name"] == "Открытый кубок"
         )
 
-        rename = {"match_id": match_id, "name": "  Чемпионат 2026  "}
-        assert send(spectator, "rename_match", rename)["code"] == "forbidden"
         assert (
-            send(organizer, "rename_match", rename | {"name": "ж" * 81})["code"]
+            send(
+                organizer,
+                "rename_match",
+                {
+                    "match_id": match_id,
+                    "name": "Чемпионат 2026",
+                },
+            )["code"]
             == "invalid_request"
         )
-        assert send(organizer, "rename_match", rename)["type"] == "result"
-        assert organizer.receive_json()["payload"]["name"] == "Чемпионат 2026"
         assert (
-            spectator.receive_json()["payload"]["matches"][0]["name"]
-            == "Чемпионат 2026"
+            send(organizer, "create_match", options | {"name": "ж" * 81})["code"]
+            == "invalid_request"
         )
         assert (
             send(organizer, "create_match", options, key)["payload"]["id"] == match_id
         )
         history = server.get("/api/auth/me/matches", headers=host)
-        assert history.json()["matches"][0]["name"] == "Чемпионат 2026"
-
-        assert (
-            send(organizer, "rename_match", rename | {"name": None})["type"] == "result"
-        )
-        assert organizer.receive_json()["payload"]["name"] is None
+        assert history.json()["matches"][0]["name"] == "Открытый кубок"
 
 
 @pytest.mark.parametrize(

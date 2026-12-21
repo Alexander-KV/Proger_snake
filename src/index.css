@@ -13,11 +13,13 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --motion-duration: 550ms;
   --motion-easing: cubic-bezier(0.25, 0.1, 0.25, 1);
   --control-transition-duration: 240ms;
   --field-control-height: 2.8rem;
   --modal-edge: 3px solid var(--color-accent);
+  --modal-padding: clamp(1rem, 5vw, 1.75rem);
+  --modal-section-gap: 1.25rem;
+  --modal-motion-duration: 180ms;
   color-scheme: light;
 }
 
@@ -47,23 +49,19 @@ a:focus-visible {
   color: white;
 }
 
-:where(
-  .match-button.is-primary,
-  .header-register,
-  .auth-primary,
-  .auth-actions button:not(.auth-secondary)
-) {
+:where(.match-button.is-primary, .header-register, .auth-primary) {
   --control-hover-fill: white;
   --control-hover-color: var(--color-accent);
 }
 
 :is(
+  button:not(:where(.match-link, .auth-switch, .map-grid button)),
+  .arena-broadcast a,
   .fill-button,
   .match-button,
   .preparation-tabs button,
   .header-auth button,
   .auth-primary,
-  .auth-actions button,
   .dialog-close,
   .auth-role-options span,
   .sound-trigger,
@@ -157,8 +155,67 @@ a:focus-visible {
 }
 
 .modal-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding-block: var(--modal-padding);
+  overflow: hidden;
   border: 1px solid #e8d2d8;
+  background: white;
+  color: #171717;
   overscroll-behavior: contain;
+}
+
+.modal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--modal-section-gap);
+}
+
+.modal-dialog:focus {
+  outline: none;
+}
+
+.modal-header,
+.modal-body,
+.modal-footer {
+  padding-inline: var(--modal-padding);
+}
+
+.modal-header,
+.modal-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.modal-header {
+  justify-content: space-between;
+}
+
+.modal-header h2 {
+  min-width: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-footer {
+  flex-wrap: wrap;
 }
 
 .modal-dialog,
@@ -173,10 +230,74 @@ a:focus-visible {
   backdrop-filter: blur(6px);
 }
 
-.modal-dialog > .modal-close {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  float: right;
-  margin-inline-start: 10px;
+@media (prefers-reduced-motion: no-preference) {
+  .modal-dialog[open],
+  .assistant-chat[data-expanded]:popover-open .assistant-surface {
+    animation: modal-enter var(--modal-motion-duration) var(--motion-easing)
+      both;
+  }
+
+  .modal-dialog[data-closing],
+  .assistant-chat[data-expanded][data-closing] .assistant-surface {
+    animation: modal-exit var(--modal-motion-duration) var(--motion-easing) both;
+  }
+
+  .modal-dialog[open]::backdrop,
+  .assistant-chat[data-expanded]:popover-open::backdrop {
+    animation: modal-backdrop-enter var(--modal-motion-duration) ease both;
+  }
+
+  .modal-dialog[data-closing]::backdrop,
+  .assistant-chat[data-expanded][data-closing]::backdrop {
+    animation: modal-backdrop-exit var(--modal-motion-duration) ease both;
+  }
+}
+
+.modal-dialog[data-closing],
+.assistant-chat[data-closing] {
+  pointer-events: none;
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modal-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes modal-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-backdrop-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.modal-header > .modal-close {
+  flex: none;
 }

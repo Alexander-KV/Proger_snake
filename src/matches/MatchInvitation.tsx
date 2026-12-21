@@ -170,13 +170,23 @@ export default function MatchInvitation({ matchId }: { matchId: number }) {
             readOnly
             onFocus={(event) => event.currentTarget.select()}
           />
-          <button
-            className="match-button"
-            type="button"
-            onClick={() => void copy('link')}
-          >
-            Скопировать ссылку
-          </button>
+          <div className="match-actions">
+            <button
+              className="match-button"
+              type="button"
+              onClick={() => void copy('link')}
+            >
+              Скопировать ссылку
+            </button>
+            <a
+              className="match-button lobby-broadcast-button"
+              href={`#/matches/${matchId}?screen`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Трансляция <span aria-hidden="true">↗</span>
+            </a>
+          </div>
         </div>
         {image && (
           <button

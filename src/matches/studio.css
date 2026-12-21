@@ -92,9 +92,12 @@
   border: 1px solid var(--line);
   padding: 0.52em 0.85em;
   font-size: 0.94em;
-  transition: background 0.18s;
 }
-.arena-broadcast :is(button:hover, a:hover, [aria-pressed='true']) {
+.arena-broadcast :is(button, a) {
+  --control-hover-fill: var(--light);
+  --control-hover-color: var(--night);
+}
+.arena-broadcast [aria-pressed='true'] {
   background: var(--light);
   color: var(--night);
 }
@@ -386,28 +389,14 @@
   color: var(--text);
   background: var(--night);
   border-left: 1px solid var(--line);
-  padding: 0 18px 20px;
   font-size: 16px;
 }
 .arena-broadcast dialog .modal-close {
-  margin-top: 6px;
   color: var(--light);
-  background: var(--night);
 }
 .arena-broadcast form {
   display: grid;
   gap: 10px;
-}
-.arena-broadcast dialog header {
-  position: sticky;
-  top: 0;
-  background: var(--night);
-  padding: 14px 0;
-  z-index: 2;
-}
-.arena-broadcast dialog h2 {
-  font-size: 1.4em;
-  font-weight: bold;
 }
 .arena-broadcast dialog h3 {
   color: var(--light);

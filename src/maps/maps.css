@@ -312,7 +312,6 @@
 .map-help-dialog ul {
   display: grid;
   gap: 0.65rem;
-  margin-block: 1rem;
   padding-inline-start: 1.25rem;
   list-style: disc;
 }

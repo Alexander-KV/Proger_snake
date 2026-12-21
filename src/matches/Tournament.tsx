@@ -9,7 +9,7 @@ import MatchPlaybackControls from './MatchPlaybackControls'
 import PreparationClock from './PreparationClock'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
 import type { MatchLobbyData, RoundResult } from './socket'
-import { ruleSummary, tickDuration } from './rules'
+import { tickDuration } from './rules'
 import useMatchPlayback from './useMatchPlayback'
 import './tournament.css'
 import './studio.css'
@@ -359,7 +359,6 @@ function BroadcastRound({
           <p className="phase" key={data.status}>
             {replay ? 'Повтор' : online ? phases[data.status] : 'Нет связи'}
           </p>
-          <p>{ruleSummary(data.rules)}</p>
           {roundPicker}
           {deadline !== null && (
             <PreparationClock

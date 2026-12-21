@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from backend import game
 from backend.models import (
+    AccountPhoto,
     AlgorithmSelection,
     AlgorithmVersion,
     BlockVersion,
@@ -117,10 +118,6 @@ def require_controller_type(match: Match, kind: ControllerType):
 class MatchTarget(BaseModel):
     match_id: MatchId
     invited: bool = False
-
-
-class RenameMatch(MatchTarget):
-    name: MatchName | None
 
 
 class UpdateRoundSettings(MatchTarget):
@@ -339,16 +336,31 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         ]
 
     if match.status == "waiting":
-        invited_ids = set(
-            db.exec(
-                select(MatchMembership.team_id).where(
-                    MatchMembership.match_id == match.id,
+        roster_details = {
+            member_id: (invited, revision)
+            for member_id, invited, revision in db.exec(
+                select(
+                    MatchMembership.team_id,
                     MatchMembership.invited,
+                    AccountPhoto.revision,
+                )
+                .outerjoin(
+                    AccountPhoto, AccountPhoto.team_id == MatchMembership.team_id
+                )
+                .where(
+                    MatchMembership.match_id == match.id,
+                    MatchMembership.role == "participant",
                 )
             )
-        )
+        }
         for player in players:
-            player["invited"] = player["id"] in invited_ids
+            member_id = player["id"]
+            invited, revision = roster_details.get(member_id, (False, None))
+            player["invited"] = invited
+            if revision:
+                player["photo_url"] = (
+                    f"/api/matches/{match.id}/teams/{member_id}/photo?v={revision}"
+                )
 
     role = "spectator"
     if account.role == "organizer" and team_id == match.organizer_team_id:
@@ -1035,7 +1047,6 @@ def select_skin(db: Session, team_id: int, data: SelectSkin) -> bool:
 def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
     model = {
         "create_match": CreateMatch,
-        "rename_match": RenameMatch,
         "submit_version": SubmitVersion,
         "select_version": SelectVersion,
         "select_skin": SelectSkin,
@@ -1052,17 +1063,6 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         match_id = data.match_id
         if isinstance(data, (SubmitVersion, SelectVersion)):
             changed = change_version(db, team_id, data, key)
-        elif isinstance(data, RenameMatch):
-            match = require_match(db, match_id)
-            if team_id != match.organizer_team_id:
-                raise MatchError(
-                    "forbidden", "Только организатор может переименовать матч."
-                )
-            require_role(db, team_id, "organizer")
-            if match.status == "closed":
-                raise MatchError("match_closed", "Организатор отменил матч.")
-            changed = match.name != data.name
-            match.name = data.name
         elif isinstance(data, UpdateRoundSettings):
             match = require_match(db, match_id)
             if (

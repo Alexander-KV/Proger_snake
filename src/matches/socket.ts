@@ -85,7 +85,7 @@ export type MatchRules = {
 export type MatchLobbyData = MatchSummary & {
   status: Exclude<MatchStatus, 'closed'>
   organizer: TeamLabel
-  participants: (TeamLabel & { invited?: boolean })[]
+  participants: (TeamLabel & { invited?: boolean; photo_url?: string })[]
   allowed_controller_types?: ControllerType[]
   ready_team_ids?: number[]
   my_role: MatchRole

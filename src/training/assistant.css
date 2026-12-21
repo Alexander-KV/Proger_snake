@@ -110,8 +110,13 @@
 }
 
 .assistant-chat[data-expanded] .assistant-header {
+  padding: var(--modal-padding);
   cursor: default;
   touch-action: auto;
+}
+
+.assistant-chat[data-expanded] .assistant-content {
+  padding: var(--modal-padding);
 }
 
 .assistant-header h3 {
@@ -262,7 +267,8 @@
 .assistant-chat[data-expanded] .assistant-form {
   inline-size: min(100%, 56rem);
   margin-inline: auto;
-  padding-block-end: max(0.85rem, env(safe-area-inset-bottom));
+  padding: var(--modal-padding);
+  padding-block-end: max(var(--modal-padding), env(safe-area-inset-bottom));
 }
 
 .assistant-compose,

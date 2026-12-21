@@ -1,5 +1,6 @@
 import { matchTitle } from './matches/title'
 import ModalDialog from './components/ModalDialog'
+import { closeModal } from './components/modalMotion'
 import { useEffect, useRef, useState } from 'react'
 import AccountAvatar from './AccountAvatar'
 import type { Team } from './AuthDialog'
@@ -143,15 +144,12 @@ export default function ProfileDialog({
   return (
     <ModalDialog
       ref={dialog}
-      className="auth-dialog settings-dialog profile-dialog"
-      aria-labelledby="profile-title"
+      className="settings-dialog profile-dialog"
+      heading="Профиль"
       onClose={onClose}
       busy={uploading}
       closeLabel="Закрыть профиль"
     >
-      <div className="auth-dialog-header">
-        <h2 id="profile-title">Профиль</h2>
-      </div>
       <div className="profile-identity">
         <AccountAvatar photo={team.photo_url} />
         <div>
@@ -239,9 +237,9 @@ export default function ProfileDialog({
                       <button
                         type="button"
                         disabled={uploading || match.status === 'closed'}
-                        onClick={() => {
-                          dialog.current?.close()
-                          onMatch(match.id)
+                        onClick={async () => {
+                          if (await closeModal(dialog.current))
+                            onMatch(match.id)
                         }}
                       >
                         <strong>{matchTitle(match)}</strong>

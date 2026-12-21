@@ -719,16 +719,15 @@ export default function MapEditor({
         )}
         <ModalDialog
           ref={helpDialog}
-          className="auth-dialog map-help-dialog"
-          aria-labelledby={tabId + '-help-title'}
-        >
-          <h2 id={tabId + '-help-title'}>
-            {matchMode
+          className="map-help-dialog"
+          heading={
+            matchMode
               ? 'Редактор карты'
               : generationHelp
                 ? 'Генерация карты'
-                : 'Ручное создание карты'}
-          </h2>
+                : 'Ручное создание карты'
+          }
+        >
           {generationHelp ? (
             <ul>
               <li>

@@ -77,15 +77,27 @@ export default function SettingsDialog({
   return (
     <ModalDialog
       ref={dialog}
-      className="auth-dialog settings-dialog"
-      aria-labelledby="settings-title"
+      className="settings-dialog"
+      heading="Настройки"
       onClose={onClose}
       busy={busy}
       closeLabel="Закрыть настройки"
+      footer={
+        tab === 'account' && (
+          <>
+            <button
+              type="submit"
+              form="settings-account-form"
+              className="auth-primary"
+              disabled={busy || !changed}
+            >
+              {busy ? 'Сохраняем…' : 'Сохранить'}
+            </button>
+            {saved && <span role="status">Изменения сохранены.</span>}
+          </>
+        )
+      }
     >
-      <div className="auth-dialog-header">
-        <h2 id="settings-title">Настройки</h2>
-      </div>
       <div
         ref={tabList}
         className="settings-tabs"
@@ -124,6 +136,7 @@ export default function SettingsDialog({
         hidden={tab !== 'account'}
       >
         <form
+          id="settings-account-form"
           onSubmit={save}
           onChange={() => {
             setSaved(false)
@@ -174,16 +187,6 @@ export default function SettingsDialog({
               {error}
             </p>
           )}
-          <div className="settings-actions">
-            <button
-              type="submit"
-              className="auth-primary"
-              disabled={busy || !changed}
-            >
-              {busy ? 'Сохраняем…' : 'Сохранить'}
-            </button>
-            {saved && <span role="status">Изменения сохранены.</span>}
-          </div>
         </form>
       </div>
       <div

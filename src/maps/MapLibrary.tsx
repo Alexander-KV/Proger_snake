@@ -1,7 +1,8 @@
 import ModalDialog from '../components/ModalDialog'
+import { closeModal } from '../components/modalMotion'
 import { useEffect, useRef, useState } from 'react'
 import MatchPageHeader, { MatchBackButton } from '../matches/MatchPageHeader'
-import { trainingRequest, type PreparedMap } from '../training/api'
+import { snakeLimit, trainingRequest, type PreparedMap } from '../training/api'
 import MapEditor from './MapEditor'
 import MapPreview, { MapDetails } from './MapPreview'
 import './maps.css'
@@ -50,7 +51,7 @@ export function MapLibrary({
     try {
       await trainingRequest(`/maps/${target.id}`, { method: 'DELETE' })
       setMaps((previous) => previous?.filter((map) => map.id !== target.id))
-      dialog.current?.close()
+      await closeModal(dialog.current)
       list.current?.focus()
     } catch (failure) {
       setDeleteError(
@@ -108,7 +109,10 @@ export function MapLibrary({
           )}
           <ul className="map-cards">
             {maps.map((map) => {
-              const fits = map.arena.snakes.length >= (capacity ?? 2)
+              const { width, height, snakes } = map.arena
+              const fits =
+                Math.min(snakes.length, snakeLimit(width, height)) >=
+                (capacity ?? 2)
               return (
                 <li key={map.id} className="map-card">
                   <div className="map-card-preview">
@@ -161,23 +165,12 @@ export function MapLibrary({
       )}
       {!onSelect && (
         <ModalDialog
-          className="auth-dialog"
           ref={dialog}
-          aria-labelledby="map-delete-title"
+          heading="Удалить карту?"
           aria-describedby="map-delete-description"
           busy={deleting}
           closeButtonRef={cancel}
-        >
-          <h2 id="map-delete-title">Удалить карту?</h2>
-          <p id="map-delete-description">
-            Карта «{target?.name}» будет удалена из ваших карт.
-          </p>
-          {deleteError && (
-            <p role="alert" className="field-error">
-              {deleteError}
-            </p>
-          )}
-          <div className="auth-actions">
+          footer={
             <button
               type="button"
               className="auth-secondary"
@@ -186,7 +179,16 @@ export function MapLibrary({
             >
               {deleting ? 'Удаляем…' : 'Удалить'}
             </button>
-          </div>
+          }
+        >
+          <p id="map-delete-description">
+            Карта «{target?.name}» будет удалена из ваших карт.
+          </p>
+          {deleteError && (
+            <p role="alert" className="field-error">
+              {deleteError}
+            </p>
+          )}
         </ModalDialog>
       )}
     </div>

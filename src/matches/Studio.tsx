@@ -191,18 +191,23 @@ export function useStudio() {
       <button
         onClick={() => {
           dialog.current?.showModal()
-          dialog.current?.scrollTo(0, 0)
+          dialog.current?.querySelector('.modal-body')?.scrollTo(0, 0)
         }}
       >
         Оформление
       </button>
     ),
     drawer: (
-      <ModalDialog ref={dialog} aria-label="Оформление трансляции">
+      <ModalDialog
+        ref={dialog}
+        heading="Оформление трансляции"
+        footer={
+          <button type="button" onClick={() => update(initial)}>
+            Сбросить настройки
+          </button>
+        }
+      >
         <form method="dialog">
-          <header>
-            <h2>Оформление</h2>
-          </header>
           <small>
             {temporary
               ? 'Настройки действуют до перезагрузки'
@@ -256,9 +261,6 @@ export function useStudio() {
               </label>
             ))}
           </div>
-          <button type="button" onClick={() => update(initial)}>
-            Сбросить настройки
-          </button>
         </form>
       </ModalDialog>
     ),

@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent,
 } from 'react'
+import { dismissModal } from '../components/modalMotion'
 import './assistant.css'
 
 type Message = { role: 'user' | 'assistant'; content: string }
@@ -235,7 +236,19 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
   function toggleExpanded() {
     stopDrag()
     backdropPointer.current = false
-    setExpanded(!expanded)
+    if (expanded) void dismissModal(panel.current, () => setExpanded(false))
+    else setExpanded(true)
+  }
+
+  function closeChat() {
+    const chat = panel.current
+    if (!chat) return
+    function hide() {
+      chat?.hidePopover()
+      launcher.current?.focus()
+    }
+    if (expanded) void dismissModal(chat, hide)
+    else hide()
   }
 
   function keepExpandedFocus(event: ReactKeyboardEvent<HTMLElement>) {
@@ -323,8 +336,7 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
         }}
         onClick={(event) => {
           if (backdropPointer.current && event.target === event.currentTarget) {
-            panel.current?.hidePopover()
-            launcher.current?.focus()
+            closeChat()
           }
           backdropPointer.current = false
         }}
@@ -371,10 +383,7 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
               type="button"
               className="assistant-close"
               aria-label="Закрыть чат"
-              onClick={() => {
-                panel.current?.hidePopover()
-                launcher.current?.focus()
-              }}
+              onClick={closeChat}
             >
               <span className="assistant-close-mark" aria-hidden="true" />
             </button>

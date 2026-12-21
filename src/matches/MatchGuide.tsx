@@ -1,67 +1,95 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import modelGuide from '../../docs/contracts/neural-model.md?url'
 import playerGuide from '../assets/snake-arena-neural-guide.docx?url'
 
-type Guide = 'rules' | 'docs'
-
-export default function MatchGuide({
-  section,
-  onBack,
-}: {
-  section: Guide
-  onBack: () => void
-}) {
+export default function MatchGuide() {
   return (
-    <section className="match-guide">
-      <h2>{section === 'rules' ? 'Правила игры' : 'Документация'}</h2>
-      {section === 'rules' ? (
-        <RulesTabs />
-      ) : (
-        <>
-          <p>
-            Организатор выбирает карту и вместимость. Найдите матч в списке и
-            подключитесь, пока есть свободное место.
-          </p>
-          <p>
-            Организатор задаёт время на написание кода в минутах. Во время
-            подготовки откройте редактор и напишите функцию
-            <code> decide(state, memory)</code>. В редакторе можно проверить
-            код, открыть справку по полям и запустить тестовый матч.
-          </p>
-          <p>
-            Отправьте версию и нажмите «Выбрать для матча». После окончания
-            подготовки игра начнётся автоматически. Если выбор не сделан,
-            используется самая свежая отправка. Команда без отправки пропускает
-            матч.
-          </p>
-        </>
-      )}
-      <button className="match-button" onClick={onBack}>
-        ← В лобби
-      </button>
-    </section>
+    <GuideTabs
+      label="Разделы справки"
+      lobby
+      tabs={[
+        {
+          id: 'rules',
+          label: 'Правила игры',
+          content: (
+            <>
+              <details className="lobby-guide-section" open>
+                <summary>Общее</summary>
+                <MatchRules />
+              </details>
+              <details className="lobby-guide-section">
+                <summary>Нейросети</summary>
+                <NeuralRules />
+              </details>
+            </>
+          ),
+        },
+        { id: 'docs', label: 'Документация', content: <MatchDocumentation /> },
+      ]}
+    />
   )
 }
 
-const ruleTabs = [
-  { id: 'game', label: 'Правила игры' },
-  { id: 'neural', label: 'Нейросети' },
-] as const
+function MatchDocumentation() {
+  return (
+    <>
+      <p>
+        Организатор выбирает карту и вместимость. Найдите матч в списке и
+        подключитесь, пока есть свободное место.
+      </p>
+      <p>
+        Организатор задаёт время на написание кода в минутах. Во время
+        подготовки откройте редактор и напишите функцию
+        <code> decide(state, memory)</code>. В редакторе можно проверить код,
+        открыть справку по полям и запустить тестовый матч.
+      </p>
+      <p>
+        Отправьте версию и нажмите «Выбрать для матча». После окончания
+        подготовки игра начнётся автоматически. Если выбор не сделан,
+        используется самая свежая отправка. Команда без отправки пропускает
+        матч.
+      </p>
+    </>
+  )
+}
 
 export function RulesTabs() {
-  const [active, setActive] = useState<(typeof ruleTabs)[number]['id']>('game')
+  return (
+    <GuideTabs
+      label="Разделы правил"
+      tabs={[
+        { id: 'game', label: 'Правила игры', content: <MatchRules /> },
+        { id: 'neural', label: 'Нейросети', content: <NeuralRules /> },
+      ]}
+    />
+  )
+}
+
+function GuideTabs({
+  label,
+  lobby = false,
+  tabs,
+}: {
+  label: string
+  lobby?: boolean
+  tabs: [
+    { id: string; label: string; content: ReactNode },
+    ...{ id: string; label: string; content: ReactNode }[],
+  ]
+}) {
+  const [active, setActive] = useState(tabs[0].id)
   const id = useId()
   return (
     <div className="rules-tabs">
       <div
-        className="rules-tab-list"
+        className={lobby ? 'preparation-tabs' : 'rules-tab-list'}
         role="tablist"
-        aria-label="Разделы правил"
+        aria-label={label}
       >
-        {ruleTabs.map((tab, index) => (
+        {tabs.map((tab, index) => (
           <button
             type="button"
-            className="match-button"
+            className={lobby ? undefined : 'match-button'}
             key={tab.id}
             id={`${id}-tab-${tab.id}`}
             role="tab"
@@ -74,15 +102,15 @@ export function RulesTabs() {
                 event.key === 'Home'
                   ? 0
                   : event.key === 'End'
-                    ? ruleTabs.length - 1
+                    ? tabs.length - 1
                     : event.key === 'ArrowLeft'
-                      ? (index - 1 + ruleTabs.length) % ruleTabs.length
+                      ? (index - 1 + tabs.length) % tabs.length
                       : event.key === 'ArrowRight'
-                        ? (index + 1) % ruleTabs.length
+                        ? (index + 1) % tabs.length
                         : undefined
               if (next === undefined) return
               event.preventDefault()
-              const nextId = ruleTabs[next].id
+              const nextId = tabs[next].id
               setActive(nextId)
               document.getElementById(`${id}-tab-${nextId}`)?.focus()
             }}
@@ -91,7 +119,7 @@ export function RulesTabs() {
           </button>
         ))}
       </div>
-      {ruleTabs.map((tab) => (
+      {tabs.map((tab) => (
         <section
           key={tab.id}
           role="tabpanel"
@@ -101,7 +129,7 @@ export function RulesTabs() {
           tabIndex={0}
           className="rules-tab-panel"
         >
-          {tab.id === 'game' ? <MatchRules /> : <NeuralRules />}
+          {tab.content}
         </section>
       ))}
     </div>
@@ -138,19 +166,25 @@ function NeuralRules() {
         ZIP-чекпоинт используйте для продолжения обучения. Для загрузки в игру
         экспортируйте его в <code>.snakeai</code>.
       </p>
-      <div className="match-actions">
+      <div className="match-actions guide-downloads">
         <a
-          className="match-button is-primary"
+          className="match-link"
           href={playerGuide}
           download="snake-arena-neural-guide.docx"
         >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+          </svg>
           Скачать руководство Word
         </a>
         <a
-          className="match-button"
+          className="match-link"
           href={modelGuide}
           download="snake-arena-neural-model.md"
         >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+          </svg>
           Спецификация формата
         </a>
       </div>

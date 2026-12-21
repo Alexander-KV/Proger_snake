@@ -670,10 +670,9 @@ export default function AlgorithmWorkspace({
       <ModalDialog
         ref={helpDialog}
         onClose={() => helpButton.current?.focus()}
-        className="auth-dialog preparation-help-dialog"
-        aria-labelledby="preparation-help-title"
+        className="preparation-help-dialog"
+        heading="Справка"
       >
-        <h2 id="preparation-help-title">Справка</h2>
         <div
           ref={helpTabs}
           className="preparation-tabs"

@@ -1,4 +1,5 @@
 import ModalDialog from './components/ModalDialog'
+import { closeModal } from './components/modalMotion'
 import {
   lazy,
   Suspense,
@@ -196,7 +197,7 @@ function App() {
         setLogoutError(true)
         return
       }
-      logoutDialog.current?.close()
+      await closeModal(logoutDialog.current)
       setTeam(null)
       openMatchRoute(null)
       setActiveSection(null)
@@ -368,17 +369,9 @@ function App() {
 
       <ModalDialog
         ref={logoutDialog}
-        className="auth-dialog"
-        aria-labelledby="logout-title"
+        heading="Выйти из аккаунта?"
         busy={logoutPending}
-      >
-        <h2 id="logout-title">Выйти из аккаунта?</h2>
-        {logoutError && (
-          <p className="field-error" role="alert">
-            Не удалось выйти. Попробуйте ещё раз.
-          </p>
-        )}
-        <div className="auth-actions">
+        footer={
           <button
             className="auth-secondary"
             disabled={logoutPending}
@@ -386,7 +379,13 @@ function App() {
           >
             {logoutPending ? 'Выходим…' : 'Выйти'}
           </button>
-        </div>
+        }
+      >
+        {logoutError && (
+          <p className="field-error" role="alert">
+            Не удалось выйти. Попробуйте ещё раз.
+          </p>
+        )}
       </ModalDialog>
 
       <ScreenStage

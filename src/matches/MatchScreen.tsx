@@ -2,25 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { AccountRole } from '../AuthDialog'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
-import MatchRename from './MatchRename'
-import MatchStatus from './MatchStatus'
+import MatchStatus, { MatchRoleLabel } from './MatchStatus'
 import { matchTitle } from './title'
 import MatchLobby from './MatchLobby'
 import MatchPageHeader, { MatchBackButton } from './MatchPageHeader'
 import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
-import {
-  MatchSocket,
-  type Connection,
-  type MatchLobbyData,
-  type MatchRole,
-} from './socket'
+import { MatchSocket, type Connection, type MatchLobbyData } from './socket'
 import './matches.css'
-
-const matchRoles: Record<MatchRole, string> = {
-  spectator: 'Наблюдатель',
-  participant: 'Участник',
-  organizer: 'Организатор',
-}
 
 export default function MatchScreen({
   route,
@@ -71,9 +59,11 @@ export default function MatchScreen({
           title={match ? matchTitle(match) : title}
           headingRef={heading}
         >
-          {match && (
+          {match && match.status !== 'waiting' && (
             <div className="match-header-details">
-              <p className="match-role">{matchRoles[match.my_role]}</p>
+              <p className="match-role">
+                <MatchRoleLabel role={match.my_role} />
+              </p>
               <div>
                 <MatchStatus
                   match={match}
@@ -83,14 +73,6 @@ export default function MatchScreen({
               <p className="match-muted">
                 Организатор матча · {match.organizer.name}
               </p>
-              {match.my_role === 'organizer' && (
-                <MatchRename
-                  key={match.id}
-                  match={match}
-                  socket={socket}
-                  online={online}
-                />
-              )}
             </div>
           )}
         </MatchPageHeader>
