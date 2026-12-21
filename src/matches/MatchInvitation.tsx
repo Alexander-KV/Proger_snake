@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 
-async function createInvitationQr(link: string) {
+async function createShareQr(link: string) {
   const canvas = document.createElement('canvas')
   const { modules } = QRCode.create(link, { errorCorrectionLevel: 'H' })
   const size = modules.size
@@ -107,12 +107,18 @@ async function createInvitationQr(link: string) {
   return canvas.toDataURL()
 }
 
-export default function MatchInvitation({ matchId }: { matchId: number }) {
+export default function MatchInvitation({
+  matchId,
+  broadcast = false,
+}: {
+  matchId: number
+  broadcast?: boolean
+}) {
   const url = new URL(
     window.location.pathname + window.location.search,
     window.location.origin,
   )
-  url.hash = `/matches/${matchId}?invite`
+  url.hash = `/matches/${matchId}?${broadcast ? 'screen' : 'invite'}`
   const link = url.href
   const [image, setImage] = useState('')
   const [qrError, setQrError] = useState(false)
@@ -120,7 +126,7 @@ export default function MatchInvitation({ matchId }: { matchId: number }) {
 
   useEffect(() => {
     let active = true
-    void createInvitationQr(link).then(
+    void createShareQr(link).then(
       (value) => {
         if (active) setImage(value)
       },
@@ -160,10 +166,14 @@ export default function MatchInvitation({ matchId }: { matchId: number }) {
       className="match-setup-panel match-invitation"
       aria-labelledby="match-invitation-title"
     >
-      <h2 id="match-invitation-title">Поделиться матчем</h2>
+      <h2 id="match-invitation-title">
+        {broadcast ? 'Поделиться трансляцией' : 'Поделиться матчем'}
+      </h2>
       <div className="match-invitation-content">
         <div className="match-invitation-link">
-          <label htmlFor="match-invitation-link">Пригласительная ссылка</label>
+          <label htmlFor="match-invitation-link">
+            {broadcast ? 'Ссылка на трансляцию' : 'Пригласительная ссылка'}
+          </label>
           <input
             id="match-invitation-link"
             value={link}
@@ -178,14 +188,16 @@ export default function MatchInvitation({ matchId }: { matchId: number }) {
             >
               Скопировать ссылку
             </button>
-            <a
-              className="match-button lobby-broadcast-button"
-              href={`#/matches/${matchId}?screen`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Трансляция <span aria-hidden="true">↗</span>
-            </a>
+            {!broadcast && (
+              <a
+                className="match-button lobby-broadcast-button"
+                href={`#/matches/${matchId}?screen`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Трансляция <span aria-hidden="true">↗</span>
+              </a>
+            )}
           </div>
         </div>
         {image && (

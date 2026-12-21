@@ -163,6 +163,8 @@ function MatchLobbyContent({
     completedRounds.at(-1)
   const organizerPreparing = isOrganizer && data.status === 'preparing'
   const paused = data.status === 'preparation_paused'
+  const preparing = data.status === 'preparing' || paused
+  const canShareBroadcast = isOrganizer && preparing
   const readyTeams = new Set(data.ready_team_ids)
   const showReadiness =
     isOrganizer &&
@@ -189,7 +191,7 @@ function MatchLobbyContent({
     [
       ['lobby', waiting ? 'Общее' : 'Матч', true],
       ['teams', 'Команды', waiting],
-      ['share', 'Поделиться', waiting],
+      ['share', 'Поделиться', waiting || canShareBroadcast],
       ['help', 'Справка', waiting],
       ['history', 'История раундов', separateHistory],
       ['map', 'Настроить карту', canEditMap],
@@ -459,7 +461,7 @@ function MatchLobbyContent({
           isBreak={onBreak}
         />
       )}
-      {!waiting && (
+      {!waiting && !(preparing && (isOrganizer || isParticipant)) && (
         <div className="tournament-bar">
           <a
             className="match-link"
@@ -540,16 +542,6 @@ function MatchLobbyContent({
             <LobbyTeams data={data} />
           </section>
           <section
-            className="match-round-section lobby-share"
-            id="match-share-panel"
-            role="tabpanel"
-            aria-labelledby="match-share-tab"
-            hidden={activeTab !== 'share'}
-            tabIndex={0}
-          >
-            {activeTab === 'share' && <MatchInvitation matchId={matchId} />}
-          </section>
-          <section
             className="match-round-section lobby-help"
             id="match-help-panel"
             role="tabpanel"
@@ -560,6 +552,24 @@ function MatchLobbyContent({
             {activeTab === 'help' && <MatchGuide />}
           </section>
         </>
+      )}
+      {(waiting || canShareBroadcast) && (
+        <section
+          className="match-round-section lobby-share"
+          id="match-share-panel"
+          role="tabpanel"
+          aria-labelledby="match-share-tab"
+          hidden={activeTab !== 'share'}
+          tabIndex={0}
+        >
+          {activeTab === 'share' && (
+            <MatchInvitation
+              key={canShareBroadcast ? 'broadcast' : 'invitation'}
+              matchId={matchId}
+              broadcast={canShareBroadcast}
+            />
+          )}
+        </section>
       )}
       {canEditMap && (
         <section
