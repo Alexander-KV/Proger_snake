@@ -3,11 +3,13 @@ import soundIcon from './assets/sound.png'
 
 export default function SoundMenu({
   musicVolume,
+  musicNeedsGesture,
   effectsVolume,
   changeMusic,
   changeEffects,
 }: {
   musicVolume: number
+  musicNeedsGesture: boolean
   effectsVolume: number
   changeMusic: (volume: number) => void
   changeEffects: (volume: number) => void
@@ -58,7 +60,12 @@ export default function SoundMenu({
         ref={trigger}
         type="button"
         className="sound-trigger"
-        aria-label="Настройки звука"
+        aria-label={
+          musicNeedsGesture
+            ? 'Включить музыку и открыть настройки звука'
+            : 'Настройки звука'
+        }
+        title={musicNeedsGesture ? 'Нажмите, чтобы включить музыку' : undefined}
         aria-expanded={open}
         aria-controls="sound-levels"
         onClick={({ nativeEvent }) => {

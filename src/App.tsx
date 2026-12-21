@@ -7,7 +7,6 @@ import {
   useSyncExternalStore,
 } from 'react'
 import AuthDialog, { type Team } from './AuthDialog'
-import menuMusic from './assets/veil-of-serenity.mp3'
 import MyMaps from './maps/MapLibrary'
 import SoundMenu from './SoundMenu'
 import { RulesTabs } from './matches/MatchGuide'
@@ -17,9 +16,10 @@ import {
   openMatchRoute,
   watchMatchRoute,
 } from './matches/routes'
-import useMenuAudio, { menuTransitionDuration } from './useMenuAudio'
+import useSiteAudio from './useSiteAudio'
 import './App.css'
 
+const menuTransitionDuration = 1000
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
 const sections = [
   {
@@ -105,13 +105,13 @@ function App() {
   const pendingNavigation = useRef<number>(undefined)
   const isMainMenu = matchRoute === null && activeSection === null
   const {
-    musicRef,
     musicVolume,
+    musicNeedsGesture,
     effectsVolume,
     changeMusic,
     changeEffects,
     playHover,
-  } = useMenuAudio(transition === 'menu' || (transition === null && isMainMenu))
+  } = useSiteAudio()
   useEffect(() => {
     fetch('/api/auth/me')
       .then(async (response) => {
@@ -256,8 +256,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
-      <audio ref={musicRef} src={menuMusic} preload="none" loop />
+    <div className="app-shell" onPointerOver={playHover}>
       {transition && (
         <div
           key={transition}
@@ -345,6 +344,7 @@ function App() {
           </div>
           <SoundMenu
             musicVolume={musicVolume}
+            musicNeedsGesture={musicNeedsGesture}
             effectsVolume={effectsVolume}
             changeMusic={changeMusic}
             changeEffects={changeEffects}
@@ -501,9 +501,6 @@ function App() {
                         buttonRefs.current[index] = element
                       }}
                       className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
-                      onPointerEnter={(event) => {
-                        if (event.pointerType !== 'touch') playHover()
-                      }}
                       onClick={() => openSection(index)}
                     >
                       <span className="menu-number">0{position + 1}</span>
