@@ -12,14 +12,22 @@ type MatchStatus =
   | 'running'
   | 'break'
   | 'finished'
+  | 'closed'
 
-export type MatchSummary = {
+export type MatchProgress = {
+  status: MatchStatus
+  round_number: number
+  round_count: number
+  played_rounds: number
+}
+
+export type MatchSummary = MatchProgress & {
   id: number
+  name: string | null
   capacity: number
   board_size: number
   board_height?: number
   participant_count: number
-  status: MatchStatus
 }
 
 export type MatchListData = {
@@ -75,6 +83,7 @@ export type MatchRules = {
   period: number
 }
 export type MatchLobbyData = MatchSummary & {
+  status: Exclude<MatchStatus, 'closed'>
   organizer: TeamLabel
   participants: (TeamLabel & { invited?: boolean })[]
   allowed_controller_types?: ControllerType[]
@@ -91,7 +100,6 @@ export type MatchLobbyData = MatchSummary & {
   })[]
   algorithm_sample:
     import('../training/AlgorithmStatistics').AlgorithmSample | null
-  round_number: number
   round_schedule: {
     preparation_minutes: number
     break_before_minutes: number | null

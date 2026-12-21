@@ -1,3 +1,4 @@
+import { matchTitle } from './title'
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { EventLayer, Lineup, Victory } from './ShowEffects'
 import { useStudio } from './Studio'
@@ -156,7 +157,7 @@ export function Broadcast({
             />
             <circle cx="29" cy="9" r="2" fill="var(--night)" />
           </svg>
-          Snake Arena <span>Матч #{data.id}</span>
+          Snake Arena <span>{matchTitle(data)}</span>
         </h1>
         <div className="match-actions">
           {replay ? (

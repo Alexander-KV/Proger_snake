@@ -1,3 +1,4 @@
+import ModalDialog from '../components/ModalDialog'
 import BlockEditor from '../blocks/BlockEditor'
 import { assignRuleColors, loadProgram } from '../blocks/program'
 import { EditorView } from '@codemirror/view'
@@ -28,6 +29,7 @@ import {
 import NeuralWorkspace from '../neural/NeuralWorkspace'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
+import { legacyTrainingDraftKey, trainingDraftKey } from './drafts'
 
 function versionKind(version?: AlgorithmVersion): ControllerType {
   if (version?.blocks) return 'blocks'
@@ -185,16 +187,27 @@ export default function AlgorithmWorkspace({
     : workspaceTabs.filter(({ id }) => id !== 'history')
   const key = data
     ? `snake-arena-draft-${data.my_team_id}-${data.id}`
-    : `snake-arena-training-draft-${username}`
+    : trainingDraftKey(teamId)
+  const legacyKey = !data && username ? legacyTrainingDraftKey(username) : key
   const [source, setSource] = useState(() => {
     try {
-      return localStorage.getItem(key) ?? template
+      return (
+        localStorage.getItem(key) ?? localStorage.getItem(legacyKey) ?? template
+      )
     } catch {
       return template
     }
   })
   const blocksKey = `${key}-blocks`
-  const [blocks, setBlocks] = useState(() => loadProgram(blocksKey))
+  const [blocks, setBlocks] = useState(() => {
+    try {
+      if (localStorage.getItem(blocksKey) === null)
+        return loadProgram(`${legacyKey}-blocks`)
+    } catch {
+      // Если хранилище недоступно, редактор откроет пример.
+    }
+    return loadProgram(blocksKey)
+  })
   const [tab, setTab] = useState<WorkspaceTab>('editor')
   const [helpTab, setHelpTab] = useState<'docs' | 'rules'>('docs')
   const helpButton = useRef<HTMLButtonElement>(null)
@@ -558,7 +571,7 @@ export default function AlgorithmWorkspace({
             source={controllerMode === 'python' ? source : undefined}
             modelId={controllerMode === 'neural' ? modelId : undefined}
             blocks={controllerMode === 'blocks' ? blocks : undefined}
-            teamId={data?.my_team_id ?? `solo-${username}`}
+            teamId={data?.my_team_id ?? `solo-${teamId}`}
             snakeColor={data?.snake_colors[data.my_team_id]}
             snakeSkin={data?.snake_skins[data.my_team_id]}
           />
@@ -654,7 +667,7 @@ export default function AlgorithmWorkspace({
           </section>
         </>
       )}
-      <dialog
+      <ModalDialog
         ref={helpDialog}
         onClose={() => helpButton.current?.focus()}
         className="auth-dialog preparation-help-dialog"
@@ -714,16 +727,7 @@ export default function AlgorithmWorkspace({
         >
           <MatchRules />
         </div>
-        <div className="match-actions">
-          <button
-            type="button"
-            className="match-button"
-            onClick={() => helpDialog.current?.close()}
-          >
-            Закрыть
-          </button>
-        </div>
-      </dialog>
+      </ModalDialog>
     </div>
   )
 }

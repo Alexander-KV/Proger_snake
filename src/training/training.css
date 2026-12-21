@@ -550,11 +550,6 @@
   margin-bottom: 0.6rem;
 }
 
-.preparation-help-dialog > .match-actions {
-  justify-content: flex-end;
-  margin-top: 1rem;
-}
-
 .training-toolbar {
   align-items: center;
   padding-block: 0.75rem;

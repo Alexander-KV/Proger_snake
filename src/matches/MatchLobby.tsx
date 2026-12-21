@@ -1,3 +1,4 @@
+import ModalDialog from '../components/ModalDialog'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { ArenaResults } from '../training/ArenaBoard'
 import MatchArena, { MatchScores } from './MatchArena'
@@ -700,8 +701,9 @@ function MatchLobbyContent({
           roster
         )}
         {organizerPreparing && (
-          <dialog
+          <ModalDialog
             ref={earlyStartDialog}
+            closeButtonRef={earlyStartReturn}
             className="auth-dialog match-early-start-dialog"
             aria-labelledby="early-start-title"
             aria-describedby="early-start-warning"
@@ -738,25 +740,16 @@ function MatchLobbyContent({
               >
                 Начать игру досрочно
               </button>
-              <button
-                type="button"
-                className="match-button is-primary"
-                ref={earlyStartReturn}
-                onClick={() => earlyStartDialog.current?.close()}
-              >
-                Вернуться
-              </button>
             </div>
-          </dialog>
+          </ModalDialog>
         )}
         {isOrganizer && !finished && (
-          <dialog
+          <ModalDialog
             ref={dialog}
             className="auth-dialog"
             aria-labelledby="cancel-match-title"
-            onCancel={(event) => {
-              if (busy) event.preventDefault()
-            }}
+            busy={busy}
+            closeButtonRef={returnButton}
           >
             <h2 id="cancel-match-title">
               {onBreak ? 'Завершить матч?' : 'Отменить матч?'}
@@ -781,16 +774,8 @@ function MatchLobbyContent({
               >
                 {onBreak ? 'Завершить матч' : 'Отменить матч'}
               </button>
-              <button
-                className="match-button is-primary"
-                ref={returnButton}
-                disabled={busy}
-                onClick={() => dialog.current?.close()}
-              >
-                Вернуться
-              </button>
             </div>
-          </dialog>
+          </ModalDialog>
         )}
       </div>
     </div>

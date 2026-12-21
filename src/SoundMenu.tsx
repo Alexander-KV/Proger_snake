@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import soundIcon from './assets/sound.png'
 
-export default function SoundMenu({
-  musicVolume,
-  musicNeedsGesture,
-  effectsVolume,
-  changeMusic,
-  changeEffects,
-}: {
+type SoundOptionsProps = {
   musicVolume: number
-  musicNeedsGesture: boolean
   effectsVolume: number
   changeMusic: (volume: number) => void
   changeEffects: (volume: number) => void
-}) {
+}
+
+export default function SoundMenu({
+  musicNeedsGesture,
+  ...levels
+}: SoundOptionsProps & { musicNeedsGesture: boolean }) {
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -80,25 +78,36 @@ export default function SoundMenu({
         <img src={soundIcon} alt="" width="22" height="22" />
       </button>
       <div className="sound-dropdown" id="sound-levels" hidden={!open}>
-        <div className="sound-options" role="group" aria-label="Громкость">
-          {[
-            { label: 'Музыка', volume: musicVolume, change: changeMusic },
-            { label: 'Эффекты', volume: effectsVolume, change: changeEffects },
-          ].map(({ label, volume, change }) => (
-            <label key={label}>
-              {label}
-              <span aria-hidden="true">{volume}%</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={volume}
-                onChange={(event) => change(event.target.valueAsNumber)}
-              />
-            </label>
-          ))}
-        </div>
+        <SoundOptions {...levels} />
       </div>
+    </div>
+  )
+}
+
+export function SoundOptions({
+  musicVolume,
+  effectsVolume,
+  changeMusic,
+  changeEffects,
+}: SoundOptionsProps) {
+  return (
+    <div className="sound-options" role="group" aria-label="Громкость">
+      {[
+        { label: 'Музыка', volume: musicVolume, change: changeMusic },
+        { label: 'Эффекты', volume: effectsVolume, change: changeEffects },
+      ].map(({ label, volume, change }) => (
+        <label key={label}>
+          {label}
+          <span aria-hidden="true">{volume}%</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={volume}
+            onChange={(event) => change(event.target.valueAsNumber)}
+          />
+        </label>
+      ))}
     </div>
   )
 }

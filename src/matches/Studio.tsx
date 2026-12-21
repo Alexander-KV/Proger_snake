@@ -1,3 +1,4 @@
+import ModalDialog from '../components/ModalDialog'
 import { useRef, useState, type CSSProperties } from 'react'
 
 const objects = {
@@ -197,11 +198,10 @@ export function useStudio() {
       </button>
     ),
     drawer: (
-      <dialog ref={dialog} aria-label="Оформление трансляции">
+      <ModalDialog ref={dialog} aria-label="Оформление трансляции">
         <form method="dialog">
           <header>
             <h2>Оформление</h2>
-            <button>Готово</button>
           </header>
           <small>
             {temporary
@@ -260,7 +260,7 @@ export function useStudio() {
             Сбросить настройки
           </button>
         </form>
-      </dialog>
+      </ModalDialog>
     ),
   }
 }

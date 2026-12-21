@@ -118,17 +118,10 @@ function Reply({ text }: { text: string }) {
   })
 }
 
-function exitChatFullscreen(element: HTMLElement | null) {
-  if (!element || document.fullscreenElement !== element) return false
-  void document.exitFullscreen().catch(() => {})
-  return true
-}
-
 export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
   const id = useId()
   const launcher = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
-  const surface = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -136,7 +129,7 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
     null,
   )
   const request = useRef<AbortController>(null)
-  const enteringFullscreen = useRef(false)
+  const backdropPointer = useRef(false)
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [connection, setConnection] = useState<Connection>('checking')
@@ -151,18 +144,6 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
       panel.current.hidePopover()
     }
   }, [visible])
-
-  useEffect(() => {
-    const element = surface.current
-    if (!element) return
-    function syncFullscreen() {
-      const showing = panel.current?.matches(':popover-open')
-      if (!showing) exitChatFullscreen(element)
-      setExpanded(showing === true && document.fullscreenElement === element)
-    }
-    element.addEventListener('fullscreenchange', syncFullscreen)
-    return () => element.removeEventListener('fullscreenchange', syncFullscreen)
-  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -183,15 +164,11 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
     function dismiss(event: KeyboardEvent) {
       if (
         event.key === 'Escape' &&
+        !expanded &&
         !event.defaultPrevented &&
         !document.querySelector('dialog:modal')
       ) {
         event.preventDefault()
-        if (exitChatFullscreen(surface.current)) return
-        if (expanded) {
-          setExpanded(false)
-          return
-        }
         panel.current?.hidePopover()
         launcher.current?.focus()
       }
@@ -255,26 +232,10 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
     moveChat(left + delta[0], top + delta[1])
   }
 
-  async function toggleExpanded() {
-    const element = surface.current
-    if (!element || enteringFullscreen.current) return
-    if (expanded) {
-      if (!exitChatFullscreen(element)) setExpanded(false)
-      return
-    }
+  function toggleExpanded() {
     stopDrag()
-    if (document.fullscreenEnabled && !document.fullscreenElement) {
-      enteringFullscreen.current = true
-      try {
-        await element.requestFullscreen()
-        return
-      } catch {
-        // Если браузер ограничивает полноэкранный режим, разворачиваем чат во вкладке.
-      } finally {
-        enteringFullscreen.current = false
-      }
-    }
-    if (panel.current?.matches(':popover-open')) setExpanded(true)
+    backdropPointer.current = false
+    setExpanded(!expanded)
   }
 
   function keepExpandedFocus(event: ReactKeyboardEvent<HTMLElement>) {
@@ -356,18 +317,28 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
         className="assistant-chat"
         data-expanded={expanded ? '' : undefined}
         onKeyDown={keepExpandedFocus}
+        onPointerDown={(event) => {
+          backdropPointer.current =
+            expanded && event.target === event.currentTarget
+        }}
+        onClick={(event) => {
+          if (backdropPointer.current && event.target === event.currentTarget) {
+            panel.current?.hidePopover()
+            launcher.current?.focus()
+          }
+          backdropPointer.current = false
+        }}
         onToggle={(event) => {
           const opened = event.newState === 'open'
           setOpen(opened)
           if (opened) title.current?.focus()
           else {
             stopDrag()
-            exitChatFullscreen(surface.current)
             setExpanded(false)
           }
         }}
       >
-        <div className="assistant-surface" ref={surface}>
+        <div className="assistant-surface">
           <header
             className="assistant-header"
             onPointerDown={startDrag}
@@ -392,7 +363,7 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
             <button
               type="button"
               className="assistant-expand"
-              onClick={() => void toggleExpanded()}
+              onClick={toggleExpanded}
             >
               {expanded ? 'Свернуть' : 'На весь экран'}
             </button>

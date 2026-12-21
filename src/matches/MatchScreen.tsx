@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { AccountRole } from '../AuthDialog'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
+import MatchRename from './MatchRename'
+import MatchStatus from './MatchStatus'
+import { matchTitle } from './title'
 import MatchLobby from './MatchLobby'
 import MatchPageHeader, { MatchBackButton } from './MatchPageHeader'
 import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
@@ -55,7 +58,7 @@ export default function MatchScreen({
     ? 'Создать матч'
     : route === 'list'
       ? 'Матчи'
-      : 'Матч #' + matchId
+      : matchTitle({ id: matchId, name: null })
   const backToList = lobby || route === 'new-from-list'
   const previous = backToList ? () => openMatchRoute('list') : onMenu
   function navigate(target: MatchRoute) {
@@ -64,13 +67,30 @@ export default function MatchScreen({
   function renderHeader(match?: MatchLobbyData) {
     return (
       <>
-        <MatchPageHeader title={title} headingRef={heading}>
+        <MatchPageHeader
+          title={match ? matchTitle(match) : title}
+          headingRef={heading}
+        >
           {match && (
             <div className="match-header-details">
               <p className="match-role">{matchRoles[match.my_role]}</p>
+              <div>
+                <MatchStatus
+                  match={match}
+                  full={match.participant_count >= match.capacity}
+                />
+              </div>
               <p className="match-muted">
                 Организатор матча · {match.organizer.name}
               </p>
+              {match.my_role === 'organizer' && (
+                <MatchRename
+                  key={match.id}
+                  match={match}
+                  socket={socket}
+                  online={online}
+                />
+              )}
             </div>
           )}
         </MatchPageHeader>

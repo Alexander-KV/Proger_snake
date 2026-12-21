@@ -75,7 +75,11 @@
   inset: 0;
   inline-size: 100%;
   block-size: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 12px;
   border: 0;
+  background: transparent;
   box-shadow: none;
 }
 

@@ -16,6 +16,8 @@
   --motion-duration: 550ms;
   --motion-easing: cubic-bezier(0.25, 0.1, 0.25, 1);
   --control-transition-duration: 240ms;
+  --field-control-height: 2.8rem;
+  --modal-edge: 3px solid var(--color-accent);
   color-scheme: light;
 }
 
@@ -36,9 +38,23 @@ a:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 5px;
 }
+:where(select, input[type='number'], .number-field-control) {
+  block-size: var(--field-control-height);
+}
+
 ::selection {
   background: var(--color-accent);
   color: white;
+}
+
+:where(
+  .match-button.is-primary,
+  .header-register,
+  .auth-primary,
+  .auth-actions button:not(.auth-secondary)
+) {
+  --control-hover-fill: white;
+  --control-hover-color: var(--color-accent);
 }
 
 :is(
@@ -138,4 +154,29 @@ a:focus-visible {
   &:not([aria-invalid='true']):focus-visible {
     border-color: var(--color-accent);
   }
+}
+
+.modal-dialog {
+  border: 1px solid #e8d2d8;
+  overscroll-behavior: contain;
+}
+
+.modal-dialog,
+.assistant-chat[data-expanded] .assistant-surface {
+  border-top: var(--modal-edge);
+  box-shadow: 0 24px 80px rgb(25 25 29 / 24%);
+}
+
+.modal-dialog::backdrop,
+.assistant-chat[data-expanded]::backdrop {
+  background: rgb(25 25 29 / 48%);
+  backdrop-filter: blur(6px);
+}
+
+.modal-dialog > .modal-close {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  float: right;
+  margin-inline-start: 10px;
 }

@@ -70,7 +70,6 @@
 .block-sentence input {
   max-width: 100%;
   min-inline-size: 0;
-  min-height: 2rem;
   padding: 0.25rem 0.55rem;
   border: 1px solid #8e8580;
   background: #fff;

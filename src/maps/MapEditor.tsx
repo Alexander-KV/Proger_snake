@@ -1,3 +1,4 @@
+import ModalDialog from '../components/ModalDialog'
 import NumberField from '../components/NumberField'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Cell } from '../matches/socket'
@@ -678,7 +679,7 @@ export default function MapEditor({
             )}
           </section>
         )}
-        <dialog
+        <ModalDialog
           ref={helpDialog}
           className="auth-dialog map-help-dialog"
           aria-labelledby={tabId + '-help-title'}
@@ -736,12 +737,7 @@ export default function MapEditor({
               </li>
             </ul>
           )}
-          <div className="auth-actions">
-            <button type="button" onClick={() => helpDialog.current?.close()}>
-              Закрыть
-            </button>
-          </div>
-        </dialog>
+        </ModalDialog>
         {activeTab === 'manual' && (
           <p className="match-muted" role="status">
             {toolHelp[brush]}

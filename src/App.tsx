@@ -1,3 +1,4 @@
+import ModalDialog from './components/ModalDialog'
 import {
   lazy,
   Suspense,
@@ -10,6 +11,10 @@ import {
 import AuthDialog, { type Team } from './AuthDialog'
 import MyMaps from './maps/MapLibrary'
 import SoundMenu from './SoundMenu'
+import AccountMenu from './AccountMenu'
+import SettingsDialog from './SettingsDialog'
+import ProfileDialog from './ProfileDialog'
+import { migrateTrainingDraft } from './training/drafts'
 import ScreenStage from './ScreenStage'
 import { RulesTabs } from './matches/MatchGuide'
 import MatchScreen from './matches/MatchScreen'
@@ -34,12 +39,6 @@ const sections = [
   {
     title: 'Мои карты',
     description: 'Создавай карты для своих матчей.',
-  },
-  {
-    title: 'Команды',
-    description: 'Объединяйся, чтобы побеждать.',
-    detail:
-      'Ваша учётная запись представляет команду. Редактор алгоритма открывается в лобби во время подготовки.',
   },
   {
     title: 'Правила',
@@ -101,6 +100,9 @@ function App() {
   >(null)
   const [pendingSection, setPendingSection] = useState<number | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
+  const [accountDialog, setAccountDialog] = useState<
+    'profile' | 'settings' | null
+  >(null)
   const matchRoute = useSyncExternalStore(watchMatchRoute, getMatchRoute)
   const [activeSection, setActiveSection] = useState<number | null>(null)
   const page = useMemo(
@@ -138,11 +140,11 @@ function App() {
     matchRoute === 'new' ||
     matchRoute === 'new-from-list'
       ? 'organizer'
-      : pendingSection === 3 ||
-          pendingSection === 5 ||
-          matchRoute === 'training'
+      : pendingSection === 4 || matchRoute === 'training'
         ? 'participant'
         : undefined
+
+  const primarySection = team?.role === 'participant' ? 1 : 0
 
   const visibleSections = sections
     .map((section, index) => ({ section, index }))
@@ -151,7 +153,7 @@ function App() {
         !(
           (team?.role === 'participant' && index === 0) ||
           (team?.role !== 'organizer' && index === 2) ||
-          (team?.role === 'organizer' && (index === 3 || index === 5))
+          (team?.role === 'organizer' && index === 4)
         ),
     )
 
@@ -166,7 +168,7 @@ function App() {
   }
 
   function showSection(index: number) {
-    if (index === 5) {
+    if (index === 4) {
       setActiveSection(null)
       openMatchRoute('training')
       return
@@ -213,7 +215,7 @@ function App() {
   function navigateToMenu(scrollToTop: boolean) {
     const previous =
       matchRoute === 'training'
-        ? 5
+        ? 4
         : matchRoute === 'new'
           ? 0
           : matchRoute === 'maps'
@@ -257,12 +259,7 @@ function App() {
             setTeam(value)
             setAuthMode(null)
             setPendingSection(null)
-            if (
-              pendingSection !== null &&
-              (pendingSection !== 3 || value.role === 'participant')
-            ) {
-              showSection(pendingSection)
-            }
+            if (pendingSection !== null) showSection(pendingSection)
           }}
         />
       )}
@@ -301,53 +298,79 @@ function App() {
           </span>
         </a>
         <div className="header-controls">
-          <div className="header-auth">
-            {team ? (
+          {team ? (
+            <AccountMenu
+              team={team}
+              onProfile={() => setAccountDialog('profile')}
+              onSettings={() => setAccountDialog('settings')}
+              onLogout={() => {
+                setLogoutError(false)
+                logoutDialog.current?.showModal()
+              }}
+            />
+          ) : (
+            !sessionLoading && (
               <>
-                <span>
-                  {team.role === 'organizer' ? 'Организатор' : 'Команда'}{' '}
-                  {team.name}
-                </span>
-                <button
-                  onClick={() => {
-                    setLogoutError(false)
-                    logoutDialog.current?.showModal()
-                  }}
-                >
-                  Выйти
-                </button>
+                <div className="header-auth">
+                  <button
+                    ref={loginButton}
+                    onClick={() => setAuthMode('login')}
+                  >
+                    Войти
+                  </button>
+                  <button
+                    className="header-register"
+                    onClick={() => setAuthMode('register')}
+                  >
+                    Регистрация
+                  </button>
+                </div>
+                <SoundMenu
+                  musicVolume={musicVolume}
+                  musicNeedsGesture={musicNeedsGesture}
+                  effectsVolume={effectsVolume}
+                  changeMusic={changeMusic}
+                  changeEffects={changeEffects}
+                />
               </>
-            ) : (
-              <>
-                <button ref={loginButton} onClick={() => setAuthMode('login')}>
-                  Войти
-                </button>
-                <button
-                  className="header-register"
-                  onClick={() => setAuthMode('register')}
-                >
-                  Регистрация
-                </button>
-              </>
-            )}
-          </div>
-          <SoundMenu
-            musicVolume={musicVolume}
-            musicNeedsGesture={musicNeedsGesture}
-            effectsVolume={effectsVolume}
-            changeMusic={changeMusic}
-            changeEffects={changeEffects}
-          />
+            )
+          )}
         </div>
       </header>
 
-      <dialog
+      {team && accountDialog === 'profile' && (
+        <ProfileDialog
+          team={team}
+          onClose={() => setAccountDialog(null)}
+          onPhoto={setTeam}
+          onMatch={(id) => {
+            setActiveSection(null)
+            openMatchRoute(id)
+          }}
+        />
+      )}
+
+      {team && accountDialog === 'settings' && (
+        <SettingsDialog
+          team={team}
+          musicVolume={musicVolume}
+          effectsVolume={effectsVolume}
+          changeMusic={changeMusic}
+          changeEffects={changeEffects}
+          onSave={(updated) => {
+            if (updated.username !== team.username)
+              migrateTrainingDraft(team.id, team.username)
+            setTeam(updated)
+          }}
+          onClose={() => setAccountDialog(null)}
+        />
+      )}
+
+      <ModalDialog
         ref={logoutDialog}
         className="auth-dialog"
         aria-labelledby="logout-title"
-        onCancel={(event) => {
-          if (logoutPending) event.preventDefault()
-        }}
+        busy={logoutPending}
       >
         <h2 id="logout-title">Выйти из аккаунта?</h2>
         {logoutError && (
@@ -363,15 +386,8 @@ function App() {
           >
             {logoutPending ? 'Выходим…' : 'Выйти'}
           </button>
-          <button
-            autoFocus
-            disabled={logoutPending}
-            onClick={() => logoutDialog.current?.close()}
-          >
-            Отмена
-          </button>
         </div>
-      </dialog>
+      </ModalDialog>
 
       <ScreenStage
         page={page}
@@ -380,7 +396,7 @@ function App() {
             activeSection === null ? null : sections[activeSection]
           return matchRoute === 'maps' ? (
             team?.role === 'organizer' ? (
-              <MyMaps key={team.username} onMenu={returnToMenu} />
+              <MyMaps key={team.id} onMenu={returnToMenu} />
             ) : (
               <main id="main" className="match-screen">
                 <p
@@ -415,7 +431,7 @@ function App() {
                     fallback={<p data-screen-pending>Загружаем тренировку…</p>}
                   >
                     <SoloTraining
-                      key={team.username}
+                      key={team.id}
                       teamId={team.id}
                       username={team.username}
                       onMenu={returnToMenu}
@@ -428,6 +444,7 @@ function App() {
                   role={team.role}
                   onExpired={() => {
                     setTeam(null)
+                    setAccountDialog(null)
                     setAuthMode('login')
                   }}
                   onMenu={returnToMenu}
@@ -481,11 +498,7 @@ function App() {
                       {selected.title}
                     </h2>
                     <div className="fading-line" />
-                    {selected.public ? (
-                      <RulesTabs />
-                    ) : (
-                      <p className="placeholder-copy">{selected.detail}</p>
-                    )}
+                    <RulesTabs />
                     <button
                       className="fill-button back-button"
                       onClick={returnToMenu}
@@ -503,7 +516,7 @@ function App() {
                           ref={(element) => {
                             buttonRefs.current[index] = element
                           }}
-                          className={`menu-button fill-button ${index === 0 ? 'primary-button' : ''}`}
+                          className={`menu-button fill-button ${index === primarySection ? 'is-featured' : ''}`}
                           onClick={() => openSection(index)}
                         >
                           <span className="menu-number">0{position + 1}</span>
@@ -512,9 +525,6 @@ function App() {
                             <span className="menu-description">
                               {section.description}
                             </span>
-                          </span>
-                          <span className="menu-arrow" aria-hidden="true">
-                            ↗
                           </span>
                         </button>
                       ))}

@@ -1,3 +1,4 @@
+import ModalDialog from '../components/ModalDialog'
 import { useEffect, useRef, useState } from 'react'
 import MatchPageHeader, { MatchBackButton } from '../matches/MatchPageHeader'
 import { trainingRequest, type PreparedMap } from '../training/api'
@@ -159,14 +160,13 @@ export function MapLibrary({
         </>
       )}
       {!onSelect && (
-        <dialog
+        <ModalDialog
           className="auth-dialog"
           ref={dialog}
           aria-labelledby="map-delete-title"
           aria-describedby="map-delete-description"
-          onCancel={(event) => {
-            if (deleting) event.preventDefault()
-          }}
+          busy={deleting}
+          closeButtonRef={cancel}
         >
           <h2 id="map-delete-title">Удалить карту?</h2>
           <p id="map-delete-description">
@@ -186,16 +186,8 @@ export function MapLibrary({
             >
               {deleting ? 'Удаляем…' : 'Удалить'}
             </button>
-            <button
-              type="button"
-              ref={cancel}
-              disabled={deleting}
-              onClick={() => dialog.current?.close()}
-            >
-              Отмена
-            </button>
           </div>
-        </dialog>
+        </ModalDialog>
       )}
     </div>
   )

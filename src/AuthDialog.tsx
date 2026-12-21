@@ -1,3 +1,4 @@
+import ModalDialog from './components/ModalDialog'
 import { useEffect, useRef, useState } from 'react'
 
 export type AccountRole = 'participant' | 'organizer'
@@ -6,6 +7,7 @@ export type Team = {
   username: string
   name: string
   role: AccountRole
+  photo_url?: string
 }
 
 const roles = [
@@ -155,17 +157,12 @@ export default function AuthDialog({
   }
 
   return (
-    <dialog
+    <ModalDialog
       ref={dialog}
       className="auth-dialog"
       aria-labelledby="auth-dialog-title"
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) onClose()
-      }}
+      onClose={onClose}
+      busy={busy}
     >
       <div className="auth-dialog-header">
         <h2 id="auth-dialog-title">
@@ -175,14 +172,6 @@ export default function AuthDialog({
               ? 'Вход'
               : 'Регистрация'}
         </h2>
-        <button
-          type="button"
-          className="dialog-close"
-          onClick={onClose}
-          aria-label="Закрыть"
-        >
-          ×
-        </button>
       </div>
       {mode === 'required' ? (
         <>
@@ -297,6 +286,6 @@ export default function AuthDialog({
           </button>
         </form>
       )}
-    </dialog>
+    </ModalDialog>
   )
 }

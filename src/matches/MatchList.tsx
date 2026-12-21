@@ -1,7 +1,11 @@
+import { matchTitle } from './title'
+import MatchStatus from './MatchStatus'
 import type { AccountRole } from '../AuthDialog'
 import { useState } from 'react'
 import { MatchError, MatchSocket, type MatchSummary } from './socket'
 import useMatchSubscription from './useMatchSubscription'
+
+const pageSize = 5
 
 export default function MatchList({
   role,
@@ -21,6 +25,7 @@ export default function MatchList({
   const { data, error, retry } = useMatchSubscription(socket, { view: 'list' })
   const [actionError, setActionError] = useState<MatchError>()
   const [joining, setJoining] = useState<number>()
+  const [visibleCount, setVisibleCount] = useState(pageSize)
 
   async function join(id: number) {
     setJoining(id)
@@ -63,8 +68,17 @@ export default function MatchList({
 
   const currentMatch = data.current_match_id
   const hasCurrentMatch = currentMatch !== null
-  const active = data.matches.filter((match) => match.status !== 'finished')
-  const finished = data.matches.filter((match) => match.status === 'finished')
+  const active = data.matches.filter(
+    ({ status }) => status !== 'finished' && status !== 'closed',
+  )
+  const finished = data.matches.filter(
+    ({ status }) => status === 'finished' || status === 'closed',
+  )
+  const visibleActive = active.slice(0, visibleCount)
+  const visibleFinished = finished.slice(
+    0,
+    Math.max(0, visibleCount - visibleActive.length),
+  )
 
   function renderTable(matches: MatchSummary[], label: string) {
     return (
@@ -86,7 +100,7 @@ export default function MatchList({
               const waiting = match.status === 'waiting'
               return (
                 <tr key={match.id}>
-                  <th scope="row">#{match.id}</th>
+                  <th scope="row">{matchTitle(match)}</th>
                   <td>
                     {match.participant_count} / {match.capacity}
                   </td>
@@ -95,49 +109,39 @@ export default function MatchList({
                     {match.board_height ?? match.board_size}
                   </td>
                   <td>
-                    {match.status === 'finished'
-                      ? 'Завершён'
-                      : match.status === 'countdown'
-                        ? 'Отсчёт до старта'
-                        : match.status === 'preparing'
-                          ? 'Написание алгоритмов'
-                          : match.status === 'preparation_paused'
-                            ? 'Подготовка на паузе'
-                            : match.status === 'break'
-                              ? 'Перерыв'
-                              : match.status === 'running'
-                                ? 'Идёт игра'
-                                : full
-                                  ? 'Заполнен'
-                                  : 'Ожидает команды'}
+                    <MatchStatus match={match} full={full} />
                   </td>
                   <td>
-                    <div className="match-actions">
-                      <button
-                        className="match-link"
-                        onClick={() => onOpen(match.id)}
-                      >
-                        {match.status === 'finished'
-                          ? 'Смотреть итог'
-                          : isCurrent || role === 'organizer'
-                            ? 'Открыть матч'
-                            : 'Наблюдать'}
-                      </button>
-                      {role === 'participant' &&
-                        waiting &&
-                        !full &&
-                        !hasCurrentMatch && (
-                          <button
-                            className="match-button is-primary"
-                            disabled={!online || joining !== undefined}
-                            onClick={() => void join(match.id)}
-                          >
-                            {joining === match.id
-                              ? 'Подключаемся…'
-                              : 'Присоединиться'}
-                          </button>
-                        )}
-                    </div>
+                    {match.status === 'closed' ? (
+                      <span className="match-muted">—</span>
+                    ) : (
+                      <div className="match-actions">
+                        <button
+                          className="match-link"
+                          onClick={() => onOpen(match.id)}
+                        >
+                          {match.status === 'finished'
+                            ? 'Смотреть итог'
+                            : isCurrent || role === 'organizer'
+                              ? 'Открыть матч'
+                              : 'Наблюдать'}
+                        </button>
+                        {role === 'participant' &&
+                          waiting &&
+                          !full &&
+                          !hasCurrentMatch && (
+                            <button
+                              className="match-button is-primary"
+                              disabled={!online || joining !== undefined}
+                              onClick={() => void join(match.id)}
+                            >
+                              {joining === match.id
+                                ? 'Подключаемся…'
+                                : 'Присоединиться'}
+                            </button>
+                          )}
+                      </div>
+                    )}
                   </td>
                 </tr>
               )
@@ -186,7 +190,7 @@ export default function MatchList({
             </div>
           )}
           {active.length > 0 ? (
-            renderTable(active, 'Текущие матчи')
+            renderTable(visibleActive, 'Текущие матчи')
           ) : (
             <div className="match-empty">
               <p className="match-muted">Сейчас нет текущих матчей.</p>
@@ -197,14 +201,23 @@ export default function MatchList({
               )}
             </div>
           )}
-          {finished.length > 0 && (
+          {visibleFinished.length > 0 && (
             <section
               className="match-history"
               aria-labelledby="finished-matches"
             >
-              <h2 id="finished-matches">Завершённые матчи</h2>
-              {renderTable(finished, 'Завершённые матчи')}
+              <h2 id="finished-matches">Прошедшие матчи</h2>
+              {renderTable(visibleFinished, 'Прошедшие матчи')}
             </section>
+          )}
+          {visibleCount < data.matches.length && (
+            <button
+              type="button"
+              className="match-button mx-auto mt-3 block"
+              onClick={() => setVisibleCount((count) => count + pageSize)}
+            >
+              Загрузить ещё
+            </button>
           )}
         </>
       )}

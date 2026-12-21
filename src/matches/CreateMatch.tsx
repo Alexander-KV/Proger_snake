@@ -1,3 +1,4 @@
+import { MATCH_NAME_LIMIT } from './title'
 import RuleFields from './RuleFields'
 import { ruleSummary, defaultRules } from './rules'
 import NumberField from '../components/NumberField'
@@ -32,6 +33,7 @@ export default function CreateMatch({
 }) {
   const [step, setStep] = useState(0)
   const [rules, setRules] = useState(defaultRules)
+  const [name, setName] = useState('')
   const [capacity, setCapacity] = useState(2)
   const [allowedControllers, setAllowedControllers] = useState<
     ControllerType[]
@@ -109,6 +111,7 @@ export default function CreateMatch({
       const result = await socket.send(
         'create_match',
         {
+          name: name.trim() || null,
           capacity,
           allowed_controller_types: allowedControllers,
           rules,
@@ -155,6 +158,15 @@ export default function CreateMatch({
               className="match-settings"
               onChange={optionsChanged}
             >
+              <label>
+                <span>Название матча (необязательно)</span>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={MATCH_NAME_LIMIT}
+                  placeholder="Чемпионат 2026"
+                />
+              </label>
               <label>
                 <span>Количество команд</span>
                 <select
@@ -410,6 +422,12 @@ export default function CreateMatch({
           </>
         ) : (
           <dl className="match-setting-summary">
+            {name.trim() && (
+              <div>
+                <dt>Название матча</dt>
+                <dd>{name.trim()}</dd>
+              </div>
+            )}
             <div>
               <dt>Количество команд</dt>
               <dd>{capacity}</dd>
