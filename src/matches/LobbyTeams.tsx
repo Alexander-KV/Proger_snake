@@ -1,7 +1,13 @@
 import AccountAvatar from '../AccountAvatar'
 import type { MatchLobbyData } from './socket'
 
-export default function LobbyTeams({ data }: { data: MatchLobbyData }) {
+export default function LobbyTeams({
+  data,
+  readyTeams,
+}: {
+  data: MatchLobbyData
+  readyTeams?: ReadonlySet<number>
+}) {
   return (
     <section className="lobby-team-panel" aria-labelledby="lobby-team-title">
       <div className="lobby-team-heading">
@@ -10,6 +16,12 @@ export default function LobbyTeams({ data }: { data: MatchLobbyData }) {
           {data.participant_count} из {data.capacity} мест занято
         </span>
       </div>
+      {readyTeams && (
+        <p className="lobby-team-readiness" role="status">
+          Алгоритмы отправили {readyTeams.size} из {data.participant_count}{' '}
+          команд.
+        </p>
+      )}
       {data.participants.length > 0 ? (
         <table className="lobby-team-table">
           <thead>
@@ -17,6 +29,7 @@ export default function LobbyTeams({ data }: { data: MatchLobbyData }) {
               <th scope="col">№</th>
               <th scope="col">Команда</th>
               <th scope="col">Как присоединилась</th>
+              {readyTeams && <th scope="col">Состояние</th>}
             </tr>
           </thead>
           <tbody>
@@ -35,6 +48,17 @@ export default function LobbyTeams({ data }: { data: MatchLobbyData }) {
                   </div>
                 </th>
                 <td>{team.invited ? 'По приглашению' : 'Из списка матчей'}</td>
+                {readyTeams && (
+                  <td>
+                    {readyTeams.has(team.id) ? (
+                      <span className="algorithm-selected">
+                        Алгоритм принят
+                      </span>
+                    ) : (
+                      'Ждём алгоритм'
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

@@ -1,3 +1,4 @@
+import DialogIcon from '../components/DialogIcon'
 import ModalDialog from '../components/ModalDialog'
 import NumberField from '../components/NumberField'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -118,10 +119,10 @@ export default function MapEditor({
     snake_count: capacity ?? 2,
   }))
   const [config, setConfig] = useState(initial?.draft.config ?? startingConfig)
+  const [startsInput, setStartsInput] = useState<number | ''>()
   const [name, setName] = useState(initial?.name ?? '')
   const [brush, setBrush] = useState<MapObject | 'erase'>('obstacle')
   const [busy, setBusy] = useState(!initial)
-  const [hasGenerated, setHasGenerated] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [history, setHistory] = useState<MapEdit[]>([])
@@ -173,7 +174,6 @@ export default function MapEditor({
     config.snake_count >= minStarts && config.snake_count <= maxStarts
   const generationDisabled =
     busy || !dimensionsValid || !generatesValid || !startsValid
-  const awaitingFirstGeneration = matchMode && !initial && !hasGenerated
   const objectConfig = { ...config }
   for (const key of countKeys) objectConfig[key] = 0
   for (const item of objects) objectConfig[counts[item.kind]] += 1
@@ -322,7 +322,6 @@ export default function MapEditor({
       remember()
       setMap({ ...result, id: map?.id, name: map?.name, bots: map?.bots })
       setObjects(placements(result.arena))
-      if (kind === 'generate') setHasGenerated(true)
       setNotice(kind === 'clear' ? 'Карта очищена.' : 'Карта сгенерирована.')
     })
   }
@@ -420,12 +419,12 @@ export default function MapEditor({
       },
       generate: {
         label: 'Перегенерировать карту',
-        disabled: generationDisabled || awaitingFirstGeneration,
+        disabled: generationDisabled,
         action: () => prepare('generate'),
       },
     }
     const order = generation
-      ? (['redo', 'undo', 'generate', 'clear', 'reset'] as const)
+      ? (['undo', 'redo', 'generate', 'clear', 'reset'] as const)
       : (['erase', 'undo', 'redo', 'clear'] as const)
 
     return (
@@ -462,7 +461,7 @@ export default function MapEditor({
       aria-haspopup="dialog"
       onClick={() => helpDialog.current?.showModal()}
     >
-      Справка
+      Справка <DialogIcon />
     </button>
   )
   const generationHelp = activeTab === 'generation'
@@ -532,7 +531,7 @@ export default function MapEditor({
           {matchMode && generationHelp && helpButton}
         </div>
         <section
-          className="match-setup-panel map-tool-section"
+          className="map-tool-section"
           role="tabpanel"
           id={tabId + '-general'}
           aria-labelledby={tabId + '-tab-general'}
@@ -590,7 +589,7 @@ export default function MapEditor({
           {activeTab === 'generation' && (
             <>
               {!matchMode && helpButton}
-              <div className="match-setup-panel map-panel-tools">
+              <div className="map-panel-tools">
                 <div className="map-generation-fields">
                   <fieldset
                     disabled={busy}
@@ -640,42 +639,31 @@ export default function MapEditor({
                         />
                       )
                     })}
-                    <label>
-                      <span>Стартовые позиции</span>
-                      <select
-                        value={config.snake_count}
-                        disabled={!dimensionsValid || maxStarts < minStarts}
-                        onChange={(event) =>
-                          updateLayout({
-                            ...config,
-                            snake_count: Number(event.target.value),
-                          })
-                        }
-                      >
-                        {!startsValid && (
-                          <option value={config.snake_count} disabled>
-                            {config.snake_count}
-                          </option>
-                        )}
-                        {Array.from(
-                          { length: Math.max(0, maxStarts - minStarts + 1) },
-                          (_, index) => minStarts + index,
-                        ).map((count) => (
-                          <option key={count}>{count}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </fieldset>
-                  {matchMode && (
-                    <button
-                      type="button"
-                      className="match-button is-primary"
-                      disabled={generationDisabled || !awaitingFirstGeneration}
-                      onClick={() => prepare('generate')}
+                    <fieldset
+                      className="map-start-count"
+                      disabled={!dimensionsValid || maxStarts < minStarts}
                     >
-                      Сгенерировать карту
-                    </button>
-                  )}
+                      <NumberField
+                        label="Стартовые позиции"
+                        min={minStarts}
+                        max={Math.max(minStarts, maxStarts)}
+                        value={startsInput ?? config.snake_count}
+                        onValueChange={setStartsInput}
+                        onValueCommit={(value) => {
+                          setStartsInput(undefined)
+                          if (
+                            typeof value === 'number' &&
+                            Number.isInteger(value) &&
+                            value >= minStarts &&
+                            value <= maxStarts &&
+                            value !== config.snake_count
+                          ) {
+                            updateLayout({ ...config, snake_count: value })
+                          }
+                        }}
+                      />
+                    </fieldset>
+                  </fieldset>
                 </div>
                 {renderTools(true)}
               </div>
@@ -735,12 +723,6 @@ export default function MapEditor({
                   ? 'Выберите плотность для каждого объекта. При увеличении его доли другим объектам достанется меньше клеток. «Убрать» исключает объект, а кнопка сброса возвращает для всех «Нормально».'
                   : 'Укажите количество объектов и стартовых позиций. Кнопка сброса возвращает стандартное количество объектов.'}
               </li>
-              {matchMode && (
-                <li>
-                  Для первой генерации новой карты нажмите «Сгенерировать
-                  карту». После успешной генерации кнопка станет недоступна.
-                </li>
-              )}
               <li>
                 Нажмите кнопку с круговой стрелкой, чтобы получить новую
                 раскладку. Корзина очищает карту, а стрелки отменяют и повторяют

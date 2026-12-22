@@ -44,6 +44,15 @@ a:focus-visible {
   block-size: var(--field-control-height);
 }
 
+.match-button,
+.modal-footer > button:where(:not(.auth-switch)) {
+  min-block-size: 2.7rem;
+  padding: 0.55rem 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
 ::selection {
   background: var(--color-accent);
   color: white;
@@ -218,6 +227,12 @@ a:focus-visible {
   flex-wrap: wrap;
 }
 
+.modal-footer > button:where(:not(.auth-switch)) {
+  align-self: stretch;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
 .modal-dialog,
 .assistant-chat[data-expanded] .assistant-surface {
   border-top: var(--modal-edge);
@@ -300,4 +315,10 @@ a:focus-visible {
 
 .modal-header > .modal-close {
   flex: none;
+}
+
+.dialog-trigger-icon {
+  display: inline-block;
+  margin-inline-start: 0.3em;
+  vertical-align: -0.15em;
 }

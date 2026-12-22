@@ -3,7 +3,6 @@ import {
   useRef,
   type ComponentPropsWithRef,
   type ReactNode,
-  type Ref,
 } from 'react'
 
 import { closeModal } from './modalMotion'
@@ -15,7 +14,7 @@ type Props = Omit<
   heading: ReactNode
   footer?: ReactNode
   busy?: boolean
-  closeButtonRef?: Ref<HTMLButtonElement>
+  cancelAction?: boolean
   closeLabel?: string
 }
 
@@ -29,7 +28,7 @@ export default function ModalDialog({
   heading,
   footer,
   busy = false,
-  closeButtonRef,
+  cancelAction = false,
   closeLabel = 'Закрыть',
   className,
   ...props
@@ -61,7 +60,6 @@ export default function ModalDialog({
       <header className="modal-header">
         <h2 id={headingId}>{heading}</h2>
         <button
-          ref={closeButtonRef}
           type="button"
           className="dialog-close modal-close"
           aria-label={closeLabel}
@@ -76,8 +74,25 @@ export default function ModalDialog({
       {children != null && children !== false && (
         <div className="modal-body">{children}</div>
       )}
-      {footer != null && footer !== false && (
-        <footer className="modal-footer">{footer}</footer>
+      {((footer != null && footer !== false) || cancelAction) && (
+        <footer className="modal-footer">
+          {footer}
+          {cancelAction && (
+            <button
+              ref={(button) => {
+                if (button) button.autofocus = true
+              }}
+              type="button"
+              className="auth-primary"
+              disabled={busy}
+              onClick={(event) =>
+                void closeModal(event.currentTarget.closest('dialog'))
+              }
+            >
+              Отмена
+            </button>
+          )}
+        </footer>
       )}
     </dialog>
   )

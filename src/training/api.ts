@@ -92,7 +92,7 @@ export type Draft = {
 }
 export type PreparedMap = {
   id?: number
-  name?: string
+  name?: string | null
   draft: Draft
   arena: Arena
   reserved?: Cell[]

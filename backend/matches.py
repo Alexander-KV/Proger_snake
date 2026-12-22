@@ -122,6 +122,7 @@ class MatchTarget(BaseModel):
 
 class UpdateRoundSettings(MatchTarget):
     map_draft: MapDraft | None
+    map_name: MatchName | None = None
     board_size: Literal[16, 24, 32] | None = None
     tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
     preparation_minutes: Minutes | None = None
@@ -449,7 +450,10 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         if match.status == "break" and round_data
         else None,
         "editable_map": {
-            "draft": match.map_draft,
+            "draft": {
+                key: value for key, value in match.map_draft.items() if key != "name"
+            },
+            "name": match.map_draft.get("name"),
             "arena": arena_view(
                 materialize_map(MapDraft.model_validate(match.map_draft))
             ),
@@ -1108,7 +1112,9 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
             else:
                 raise MatchError("invalid_map", "Выберите карту для матча.")
             match.map_draft = (
-                data.map_draft.model_dump(mode="json") if data.map_draft else None
+                data.map_draft.model_dump(mode="json") | {"name": data.map_name}
+                if data.map_draft
+                else None
             )
             if data.tick_limit is not None:
                 match.tick_limit = data.tick_limit

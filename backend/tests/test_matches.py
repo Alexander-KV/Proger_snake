@@ -641,3 +641,69 @@ def test_waiting_roster_serves_only_current_team_avatars(server):
             send(participant, "leave_match", {"match_id": match_id})["type"] == "result"
         )
         assert server.get(path, headers=host).status_code == 404
+
+
+def test_saved_round_map_is_published_before_confirmation(server):
+    host = register(server, "MapHost", "organizer")
+    first = register(server, "MapTeamOne")
+    second = register(server, "MapTeamTwo")
+    draft = {
+        "config": {"width": 24, "height": 20, "snake_count": 2},
+        "seed": 42,
+        "objects": [{"cell": [10, 5], "kind": "water"}],
+    }
+    saved = server.post(
+        "/api/training/maps",
+        headers=host,
+        json={"name": "Карта чемпионата", "draft": draft},
+    )
+    assert saved.status_code == 201
+    library = server.get("/api/training/maps?preview=true", headers=host)
+    assert library.status_code == 200
+    (selected,) = library.json()
+
+    with (
+        server.websocket_connect("/api/ws", headers=host) as organizer,
+        server.websocket_connect("/api/ws", headers=first) as a,
+        server.websocket_connect("/api/ws", headers=second) as b,
+    ):
+        target = {"match_id": create(organizer)["payload"]["id"]}
+        for player in (a, b):
+            assert send(player, "join_match", target)["type"] == "result"
+        assert send(organizer, "start_preparation", target)["type"] == "result"
+        before = subscribe(organizer, "lobby", **target)
+        assert before["editable_map"] is None
+
+        key = uuid4().hex
+        organizer.send_json(
+            {
+                "type": "update_round_settings",
+                "request_id": key,
+                "payload": target
+                | {"map_draft": selected["draft"], "map_name": selected["name"]},
+            }
+        )
+        update = organizer.receive_json()
+        assert update["type"] == "snapshot"
+        confirmation = organizer.receive_json()
+        assert confirmation["type"] == "result" and confirmation["request_id"] == key
+        current = update["payload"]
+        assert current["editable_map"]["name"] == selected["name"]
+        assert current["editable_map"]["draft"] == selected["draft"]
+        assert current["editable_map"]["arena"]["water"] == [[10, 5]]
+        assert (current["board_size"], current["board_height"]) == (24, 20)
+        assert current["preparation_ends_at"] == before["preparation_ends_at"]
+
+    with server.websocket_connect("/api/ws", headers=host) as organizer:
+        current = subscribe(organizer, "lobby", **target)
+        assert current["editable_map"]["name"] == selected["name"]
+        assert current["editable_map"]["draft"] == selected["draft"]
+        assert (
+            send(
+                organizer,
+                "update_round_settings",
+                target | {"map_draft": None, "board_size": 24},
+            )["type"]
+            == "result"
+        )
+        assert subscribe(organizer, "lobby", **target)["editable_map"] is None

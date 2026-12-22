@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import BroadcastLink from './BroadcastLink'
 
 async function createShareQr(link: string) {
   const canvas = document.createElement('canvas')
@@ -188,16 +189,11 @@ export default function MatchInvitation({
             >
               Скопировать ссылку
             </button>
-            {!broadcast && (
-              <a
-                className="match-button lobby-broadcast-button"
-                href={`#/matches/${matchId}?screen`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Трансляция <span aria-hidden="true">↗</span>
-              </a>
-            )}
+            <BroadcastLink
+              matchId={matchId}
+              className="match-button"
+              label={broadcast ? 'Открыть трансляцию' : undefined}
+            />
           </div>
         </div>
         {image && (

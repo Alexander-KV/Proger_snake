@@ -38,11 +38,16 @@
   list-style: none;
 }
 
+.map-card,
+.match-round-map-card {
+  --map-card-border: #d7d2d4;
+}
+
 .map-card {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid #d7d2d4;
+  border: 1px solid var(--map-card-border);
 }
 
 .map-card-preview {
@@ -51,7 +56,25 @@
   block-size: 11rem;
   padding: 0.65rem;
   background: #fbf9fa;
-  border-bottom: 1px solid #d7d2d4;
+  border-bottom: 1px solid var(--map-card-border);
+  cursor: zoom-in;
+}
+
+.map-card-preview:focus-visible {
+  outline-offset: -2px;
+}
+
+.modal-dialog.map-preview-dialog {
+  width: min(60rem, calc(100% - 2rem));
+  overflow-wrap: anywhere;
+}
+
+.map-preview-dialog .map-grid {
+  width: min(
+    100%,
+    calc(max(8rem, 100dvh - 12rem) * var(--map-width) / var(--map-height))
+  );
+  margin-inline: auto;
 }
 
 .map-card-preview .map-grid {
@@ -356,6 +379,7 @@
   gap: 0.75rem;
 }
 
+.map-start-count,
 .map-editor-match .map-editor-fields > label:last-child {
   grid-column: 1 / -1;
 }
@@ -385,6 +409,58 @@
 
 @media (max-width: 360px) {
   .map-editor-match .map-editor-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.match-round-map-workspace .map-library > :is(.map-cards, .map-library-empty) {
+  margin-block-start: 0;
+}
+
+.match-round-map-workspace > .map-editor {
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: 1.5rem;
+  margin-block-start: 0;
+}
+
+.match-round-map-workspace .map-panel-tools {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.match-round-map-workspace .map-edit-actions {
+  grid-template-columns: repeat(auto-fit, 2.75rem);
+  border-inline-start: 0;
+  border-block-start: 1px solid #d7d2d4;
+  padding-inline-start: 0;
+  padding-block-start: 0.75rem;
+}
+
+.match-round-map-workspace .map-editor-fields,
+.match-round-map-workspace .map-editor-fields > label {
+  min-inline-size: 0;
+}
+
+.match-round-map-workspace .map-editor-fields > label {
+  grid-template-rows: 1fr auto;
+}
+
+.match-round-map-workspace .map-density-label {
+  flex-wrap: wrap;
+  align-content: center;
+}
+
+@container (max-width: 39rem) {
+  .match-round-map-workspace > .map-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .match-round-map-workspace .map-editor-board .map-grid {
+    max-width: 22rem;
+  }
+}
+
+@container (max-width: 18rem) {
+  .match-round-map-workspace .map-editor .map-editor-fields {
     grid-template-columns: minmax(0, 1fr);
   }
 }

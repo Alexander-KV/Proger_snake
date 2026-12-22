@@ -43,17 +43,12 @@
   margin-bottom: 1.25rem;
 }
 
-.match-button,
 .match-link {
   font-weight: 700;
 }
 
 .match-button {
-  min-height: 2.7rem;
-  padding: 0.55rem 1rem;
   border: 1px solid #a4a0a2;
-  text-align: center;
-  line-height: 1.2;
   background: white;
   color: var(--color-ink);
 }
@@ -308,6 +303,21 @@
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 0.5rem clamp(1.5rem, 5vw, 4.5rem);
   align-items: start;
+}
+
+.match-lobby.has-preparation-clock {
+  gap: 1rem 1.5rem;
+}
+
+.preparation-clock-label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.preparation-clock-label span {
+  color: var(--color-accent);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .match-field-caption,
@@ -590,7 +600,7 @@
 
 .match-setup-panel,
 .is-setup .match-controls,
-.match-preparation-overview .match-controls {
+.lobby-management .match-controls {
   padding: 1.15rem 1.25rem;
   border: 1px solid #d7d2d4;
   background: #fff;
@@ -621,27 +631,6 @@
 .match-setup-details p,
 .is-setup .match-roster > .match-button {
   margin-top: 1rem;
-}
-
-.match-preparation-overview {
-  display: grid;
-  gap: 1.5rem;
-  align-items: start;
-}
-
-@media (min-width: 761px) {
-  .match-preparation-overview {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
-  }
-}
-
-.match-preparation-overview .match-controls {
-  margin-top: 0;
-}
-
-.match-preparation-overview > .match-error {
-  grid-column: 1 / -1;
-  grid-row: 1;
 }
 
 .match-cancel-button {
@@ -761,7 +750,27 @@
 .lobby-broadcast-button {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
+}
+
+.lobby-broadcast-icon {
+  position: relative;
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lobby-broadcast-icon path:first-child {
+    transition: transform var(--control-transition-duration)
+      var(--motion-easing);
+  }
+
+  .lobby-broadcast-button:is(:hover, :focus-visible)
+    .lobby-broadcast-icon
+    path:first-child {
+    transform: translate(2px, -2px);
+  }
 }
 
 .lobby-overview dt {
@@ -813,6 +822,12 @@
 
 .lobby-team-count {
   font-variant-numeric: tabular-nums;
+}
+
+.lobby-team-readiness {
+  margin: 0;
+  padding: 0 1.15rem 0.75rem;
+  color: #5e585c;
 }
 
 .lobby-team-table {
@@ -915,7 +930,7 @@
   }
 }
 
-.match-round-map-form {
+.match-round-map-layout {
   display: grid;
   gap: 1rem;
 }
@@ -957,4 +972,117 @@
   display: block;
   color: #5e585c;
   white-space: normal;
+}
+
+.match-round-map-panel {
+  min-width: 0;
+}
+
+.match-round-map-panel > .match-round-map-layout {
+  max-width: 56rem;
+  gap: 1.25rem;
+}
+
+.match-round-map-panel > .match-round-map-layout:has(.map-editor) {
+  max-width: 100%;
+}
+
+.match-round-map-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.match-round-map-columns {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.match-round-map-choices {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  width: min(100%, 12rem);
+  margin: 0;
+}
+
+.match-round-map-choices button {
+  text-align: start;
+}
+
+.match-round-map-choices [aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.match-round-map-workspace {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.match-round-map-card {
+  position: relative;
+  max-width: 18rem;
+}
+
+.match-round-map-card > .match-button {
+  display: block;
+  width: 100%;
+  margin-block-start: -1px;
+  border-color: var(--map-card-border);
+}
+
+.match-round-map-card-note {
+  margin: 0 0 0.35rem;
+}
+
+.match-round-map-summary dt {
+  font-weight: 700;
+}
+
+.match-round-map-summary dd {
+  margin-block-start: 0.35rem;
+}
+
+.match-round-map-size {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 12rem;
+}
+
+@media (width > 600px) {
+  .match-round-map-size label {
+    position: relative;
+  }
+
+  .match-round-map-size label > span,
+  .match-round-map-card-note {
+    position: absolute;
+    margin: 0;
+    inset-inline-start: 0;
+    inset-block-end: calc(100% + 0.35rem);
+  }
+}
+
+.match-round-map-save {
+  display: grid;
+  margin-block-start: 0.25rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--color-rule, #d5d1d2);
+}
+
+.match-round-map-save button + button {
+  margin-block-start: 0.5rem;
+}
+
+.match-round-map-save [role='status']:not(:empty) {
+  margin-block-start: 0.5rem;
+}
+
+@media (max-width: 600px) {
+  .match-round-map-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
 }

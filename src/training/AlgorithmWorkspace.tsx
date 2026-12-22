@@ -1,3 +1,4 @@
+import DialogIcon from '../components/DialogIcon'
 import ModalDialog from '../components/ModalDialog'
 import BlockEditor from '../blocks/BlockEditor'
 import { assignRuleColors, loadProgram } from '../blocks/program'
@@ -398,7 +399,7 @@ export default function AlgorithmWorkspace({
           aria-haspopup="dialog"
           onClick={() => helpDialog.current?.showModal()}
         >
-          Справка
+          Справка <DialogIcon />
         </button>
       </div>
       {(tab === 'versions' ||

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import ModalDialog from '../components/ModalDialog'
 import { closeModal } from '../components/modalMotion'
 import { useEffect, useRef, useState } from 'react'
@@ -8,6 +9,50 @@ import MapPreview, { MapDetails } from './MapPreview'
 import './maps.css'
 
 type SavedMap = PreparedMap & { id: number; name: string }
+
+export function MapCard({
+  map,
+  as: Container = 'article',
+  children,
+}: {
+  map: PreparedMap
+  as?: 'article' | 'li'
+  children?: ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const name = map.name || 'Карта раунда'
+
+  return (
+    <Container className="map-card">
+      <button
+        type="button"
+        className="map-card-preview"
+        aria-haspopup="dialog"
+        aria-label={`Увеличить карту «${name}»`}
+        onClick={() => {
+          dialog.current?.showModal()
+          setPreviewOpen(true)
+        }}
+      >
+        <MapPreview arena={map.arena} />
+      </button>
+      <ModalDialog
+        ref={dialog}
+        className="map-preview-dialog"
+        heading={name}
+        onClose={() => setPreviewOpen(false)}
+      >
+        {previewOpen && <MapPreview arena={map.arena} />}
+      </ModalDialog>
+      <div className="map-card-content">
+        <h3>{name}</h3>
+        <MapDetails arena={map.arena} />
+        {children && <div className="map-toolbar">{children}</div>}
+      </div>
+    </Container>
+  )
+}
 
 export function MapLibrary({
   capacity,
@@ -27,7 +72,6 @@ export function MapLibrary({
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -114,50 +158,40 @@ export function MapLibrary({
                 Math.min(snakes.length, snakeLimit(width, height)) >=
                 (capacity ?? 2)
               return (
-                <li key={map.id} className="map-card">
-                  <div className="map-card-preview">
-                    <MapPreview arena={map.arena} />
-                  </div>
-                  <div className="map-card-content">
-                    <h3>{map.name}</h3>
-                    <MapDetails arena={map.arena} />
-                    <div className="map-toolbar">
-                      {onSelect ? (
-                        <button
-                          type="button"
-                          className="match-button is-primary"
-                          disabled={!fits}
-                          onClick={() => onSelect(map)}
-                        >
-                          {fits ? 'Выбрать' : 'Мало стартовых позиций'}
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="match-button map-danger"
-                            aria-label={`Удалить карту «${map.name}»`}
-                            onClick={() => {
-                              setTarget(map)
-                              setDeleteError('')
-                              dialog.current?.showModal()
-                              cancel.current?.focus()
-                            }}
-                          >
-                            Удалить
-                          </button>
-                          <button
-                            type="button"
-                            className="match-button is-primary"
-                            onClick={() => onOpen?.(map)}
-                          >
-                            Открыть
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </li>
+                <MapCard key={map.id} map={map} as="li">
+                  {onSelect ? (
+                    <button
+                      type="button"
+                      className="match-button is-primary"
+                      disabled={!fits}
+                      onClick={() => onSelect(map)}
+                    >
+                      {fits ? 'Выбрать' : 'Мало стартовых позиций'}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="match-button map-danger"
+                        aria-label={`Удалить карту «${map.name}»`}
+                        onClick={() => {
+                          setTarget(map)
+                          setDeleteError('')
+                          dialog.current?.showModal()
+                        }}
+                      >
+                        Удалить
+                      </button>
+                      <button
+                        type="button"
+                        className="match-button is-primary"
+                        onClick={() => onOpen?.(map)}
+                      >
+                        Открыть
+                      </button>
+                    </>
+                  )}
+                </MapCard>
               )
             })}
           </ul>
@@ -167,9 +201,9 @@ export function MapLibrary({
         <ModalDialog
           ref={dialog}
           heading="Удалить карту?"
+          cancelAction
           aria-describedby="map-delete-description"
           busy={deleting}
-          closeButtonRef={cancel}
           footer={
             <button
               type="button"

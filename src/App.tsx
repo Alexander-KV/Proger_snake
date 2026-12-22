@@ -370,6 +370,7 @@ function App() {
       <ModalDialog
         ref={logoutDialog}
         heading="Выйти из аккаунта?"
+        cancelAction
         busy={logoutPending}
         footer={
           <button

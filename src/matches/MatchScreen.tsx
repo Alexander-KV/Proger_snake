@@ -59,22 +59,25 @@ export default function MatchScreen({
           title={match ? matchTitle(match) : title}
           headingRef={heading}
         >
-          {match && match.status !== 'waiting' && (
-            <div className="match-header-details">
-              <p className="match-role">
-                <MatchRoleLabel role={match.my_role} />
-              </p>
-              <div>
-                <MatchStatus
-                  match={match}
-                  full={match.participant_count >= match.capacity}
-                />
+          {match &&
+            match.status !== 'waiting' &&
+            match.status !== 'preparing' &&
+            match.status !== 'preparation_paused' && (
+              <div className="match-header-details">
+                <p className="match-role">
+                  <MatchRoleLabel role={match.my_role} />
+                </p>
+                <div>
+                  <MatchStatus
+                    match={match}
+                    full={match.participant_count >= match.capacity}
+                  />
+                </div>
+                <p className="match-muted">
+                  Организатор матча · {match.organizer.name}
+                </p>
               </div>
-              <p className="match-muted">
-                Организатор матча · {match.organizer.name}
-              </p>
-            </div>
-          )}
+            )}
         </MatchPageHeader>
         {connection !== 'online' && (
           <div className="match-connection">

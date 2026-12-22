@@ -350,6 +350,10 @@ class MatchSocket:
                 )
             return
 
+        # Клиент должен получить сохранённую карту до подтверждения команды.
+        if detail and message.type == "update_round_settings":
+            await self.publish(value)
+
         peer.send(
             {
                 "type": "result",
@@ -357,7 +361,7 @@ class MatchSocket:
                 "payload": {"id": value},
             }
         )
-        if detail:
+        if detail and message.type != "update_round_settings":
             if message.type in (
                 "start_preparation",
                 "next_round",
