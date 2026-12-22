@@ -127,7 +127,6 @@ h1 > span:first-child {
   position: absolute;
   inset: 0;
   transform: perspective(850px) rotateX(45deg) rotateZ(-25deg);
-  animation: field-drift 8s ease-in-out infinite alternate;
 }
 .arena-plane svg {
   width: 100%;
@@ -146,7 +145,6 @@ h1 > span:first-child {
     color-mix(in srgb, var(--color-accent) 9%, transparent),
     transparent 65%
   );
-  filter: blur(35px);
 }
 .snake {
   stroke-width: 21px;
@@ -156,9 +154,6 @@ h1 > span:first-child {
 }
 .snake-red {
   stroke: var(--color-accent);
-  filter: drop-shadow(
-    0 9px 7px color-mix(in srgb, var(--color-accent) 15%, transparent)
-  );
   stroke-dashoffset: 0;
 }
 .snake-dark {
@@ -280,12 +275,6 @@ h1 > span:first-child {
 @keyframes travel {
   to {
     stroke-dashoffset: -100;
-  }
-}
-@keyframes field-drift {
-  to {
-    transform: perspective(850px) rotateX(42deg) rotateZ(-22deg)
-      translateY(-12px);
   }
 }
 @media (min-width: 1500px) {
@@ -771,7 +760,6 @@ h1 > span:first-child {
 .auth-primary,
 .auth-secondary {
   border: 1px solid var(--color-accent);
-  padding: 11px 16px;
   background: var(--color-accent);
   color: white;
   cursor: pointer;
