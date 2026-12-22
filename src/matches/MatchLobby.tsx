@@ -32,6 +32,7 @@ type LobbyProps = {
   online: boolean
   screen: boolean
   matchId: number
+  showInlineBack: boolean
   canJoinByInvite: boolean
   onBack: () => void
 }
@@ -58,6 +59,7 @@ function MatchLobbyContent({
   online,
   matchId,
   canJoinByInvite,
+  showInlineBack,
   onBack,
   subscription: { data, error, retry },
 }: LobbyProps & { subscription: ReturnType<typeof useMatchSubscription> }) {
@@ -286,12 +288,26 @@ function MatchLobbyContent({
       )}
     </>
   )
+  const matchNavigation = showInlineBack ? (
+    <nav className="match-inline-navigation" aria-label="Навигация по матчам">
+      <a className="match-link" href="#/matches">
+        ← Список матчей
+      </a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{matchTitle(data)}</span>
+    </nav>
+  ) : undefined
   const matchSettings = (
     <section
       className="match-setup-panel match-setup-details"
       aria-labelledby="match-setup-title"
     >
-      <h2 id="match-setup-title" tabIndex={-1}>
+      {waiting && matchNavigation}
+      <h2
+        id="match-setup-title"
+        tabIndex={-1}
+        className={waiting && matchNavigation ? 'sr-only' : undefined}
+      >
         {matchTitle(data)}
       </h2>
       <dl className="match-setting-summary">
@@ -472,6 +488,7 @@ function MatchLobbyContent({
     >
       {paused && (
         <PausedPreparationClock
+          navigation={matchNavigation}
           remaining={data.preparation_remaining_seconds ?? 0}
           roundLabel={roundLabel}
         />
@@ -479,10 +496,11 @@ function MatchLobbyContent({
       {deadline !== null && (
         <PreparationClock
           key={deadline}
+          navigation={matchNavigation}
           endsAt={deadline}
           serverTime={data.server_time}
           isBreak={onBreak}
-          roundLabel={preparing ? roundLabel : undefined}
+          roundLabel={preparing || matchNavigation ? roundLabel : undefined}
         />
       )}
       {!waiting && !(preparing && (isOrganizer || isParticipant)) && (
@@ -506,7 +524,14 @@ function MatchLobbyContent({
           className="match-setup-panel match-round-section"
           aria-labelledby="match-overview-title"
         >
-          <h2 id="match-overview-title" tabIndex={-1}>
+          {deadline === null && matchNavigation}
+          <h2
+            id="match-overview-title"
+            tabIndex={-1}
+            className={
+              deadline === null && matchNavigation ? 'sr-only' : undefined
+            }
+          >
             {matchTitle(data)}
           </h2>
           <dl className="lobby-overview">

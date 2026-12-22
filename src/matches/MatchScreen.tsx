@@ -98,6 +98,7 @@ export default function MatchScreen({
           online={online}
           matchId={matchId}
           screen={screen}
+          showInlineBack={role === 'participant' && !screen}
           canJoinByInvite={invitation && role === 'participant'}
           onBack={() => navigate('list')}
         />

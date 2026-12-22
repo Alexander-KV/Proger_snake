@@ -295,10 +295,32 @@
   gap: 0.25rem;
 }
 
-.preparation-clock-label span {
+.preparation-clock-label > span {
   color: var(--color-accent);
   font-size: 0.875rem;
   font-weight: 600;
+}
+
+.preparation-clock-label > .preparation-clock-round {
+  color: #625b60;
+  font-weight: 400;
+}
+
+.match-inline-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.55rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.match-inline-navigation > span[aria-hidden] {
+  color: #625b60;
+}
+
+.match-setup-panel > .match-inline-navigation {
+  margin-bottom: 0.65rem;
 }
 
 .match-field-caption,
