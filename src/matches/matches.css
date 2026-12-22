@@ -20,25 +20,6 @@
   line-height: 1;
 }
 
-.match-header:has(.match-header-details) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.6rem;
-}
-
-.match-header-details {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.4rem 1.5rem;
-  overflow-wrap: anywhere;
-}
-
-.match-role {
-  color: #5e585c;
-  font-weight: 700;
-}
-
 .match-back {
   margin-bottom: 1.25rem;
 }
@@ -263,10 +244,6 @@
   white-space: nowrap;
 }
 
-.match-table thead {
-  color: #5e585c;
-}
-
 .match-table tr {
   border-block: 1px solid #d7d2d4;
 }
@@ -318,10 +295,32 @@
   gap: 0.25rem;
 }
 
-.preparation-clock-label span {
+.preparation-clock-label > span {
   color: var(--color-accent);
   font-size: 0.875rem;
   font-weight: 600;
+}
+
+.preparation-clock-label > .preparation-clock-round {
+  color: #625b60;
+  font-weight: 400;
+}
+
+.match-inline-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.55rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.match-inline-navigation > span[aria-hidden] {
+  color: #625b60;
+}
+
+.match-setup-panel > .match-inline-navigation {
+  margin-bottom: 0.65rem;
 }
 
 .match-field-caption,
@@ -616,6 +615,10 @@
   font-weight: 700;
 }
 
+.match-setup-panel > h2 {
+  overflow-wrap: anywhere;
+}
+
 .match-setup-panel .match-roster-heading h2 {
   margin-bottom: 0;
 }
@@ -719,14 +722,8 @@
   font-weight: 700;
 }
 
-.match-round-progress,
 .match-round-section {
   grid-column: 1 / -1;
-}
-
-.match-round-progress {
-  margin: 0;
-  font-weight: 700;
 }
 
 .match-archived-round {
@@ -778,7 +775,6 @@
 }
 
 .lobby-overview dt {
-  color: #5e585c;
   font-size: 0.875rem;
 }
 
@@ -847,7 +843,6 @@
 
 .lobby-team-table thead {
   background: #f8f4f5;
-  color: #5e585c;
   font-size: 0.875rem;
 }
 
@@ -970,12 +965,6 @@
 
 .rules-tab-panel li + li {
   margin-top: 0.35rem;
-}
-
-.match-round-progress {
-  display: block;
-  color: #5e585c;
-  white-space: normal;
 }
 
 .match-round-map-panel {

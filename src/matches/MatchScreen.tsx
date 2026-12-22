@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { AccountRole } from '../AuthDialog'
 import CreateMatch from './CreateMatch'
 import MatchList from './MatchList'
-import MatchStatus, { MatchRoleLabel } from './MatchStatus'
-import { matchTitle } from './title'
 import MatchLobby from './MatchLobby'
 import MatchPageHeader, { MatchBackButton } from './MatchPageHeader'
 import { getMatchRoute, openMatchRoute, type MatchRoute } from './routes'
-import { MatchSocket, type Connection, type MatchLobbyData } from './socket'
+import { MatchSocket, type Connection } from './socket'
 import './matches.css'
 
 export default function MatchScreen({
@@ -42,68 +40,39 @@ export default function MatchScreen({
       ? Number(route.slice(0, -'?invite'.length))
       : Number(route)
   const lobby = Number.isSafeInteger(matchId)
-  const title = creating
-    ? 'Создать матч'
-    : route === 'list'
-      ? 'Матчи'
-      : matchTitle({ id: matchId, name: null })
   const backToList = lobby || route === 'new-from-list'
   const previous = backToList ? () => openMatchRoute('list') : onMenu
   function navigate(target: MatchRoute) {
     if (getMatchRoute() === route) openMatchRoute(target)
   }
-  function renderHeader(match?: MatchLobbyData) {
-    return (
-      <>
-        <MatchPageHeader
-          title={match ? matchTitle(match) : title}
-          headingRef={heading}
-        >
-          {match &&
-            match.status !== 'waiting' &&
-            match.status !== 'preparing' &&
-            match.status !== 'preparation_paused' && (
-              <div className="match-header-details">
-                <p className="match-role">
-                  <MatchRoleLabel role={match.my_role} />
-                </p>
-                <div>
-                  <MatchStatus
-                    match={match}
-                    full={match.participant_count >= match.capacity}
-                  />
-                </div>
-                <p className="match-muted">
-                  Организатор матча · {match.organizer.name}
-                </p>
-              </div>
-            )}
-        </MatchPageHeader>
-        {connection !== 'online' && (
-          <div className="match-connection">
-            <p role="status">
-              {connection === 'offline'
-                ? 'Связь прервана. Восстанавливаем подключение…'
-                : 'Подключаемся к серверу…'}
-            </p>
-            {connection === 'offline' && (
-              <button className="match-link" onClick={() => socket.reconnect()}>
-                Повторить подключение
-              </button>
-            )}
-          </div>
-        )}
-      </>
-    )
-  }
-
   return (
     <main className="match-screen" id="main">
-      <MatchBackButton
-        onBack={previous}
-        label={backToList ? 'Список матчей' : undefined}
-      />
-      {!lobby && renderHeader()}
+      {(!lobby || role !== 'participant') && (
+        <MatchBackButton
+          onBack={previous}
+          label={backToList ? 'Список матчей' : undefined}
+        />
+      )}
+      {!lobby && (
+        <MatchPageHeader
+          title={creating ? 'Создать матч' : 'Матчи'}
+          headingRef={heading}
+        />
+      )}
+      {!online && (
+        <div className="match-connection">
+          <p role="status">
+            {connection === 'offline'
+              ? 'Связь прервана. Восстанавливаем подключение…'
+              : 'Подключаемся к серверу…'}
+          </p>
+          {connection === 'offline' && (
+            <button className="match-link" onClick={() => socket.reconnect()}>
+              Повторить подключение
+            </button>
+          )}
+        </div>
+      )}
       {creating && role !== 'organizer' ? (
         <p>Создавать матчи могут только организаторы.</p>
       ) : creating ? (
@@ -129,8 +98,8 @@ export default function MatchScreen({
           online={online}
           matchId={matchId}
           screen={screen}
+          showInlineBack={role === 'participant' && !screen}
           canJoinByInvite={invitation && role === 'participant'}
-          renderHeader={renderHeader}
           onBack={() => navigate('list')}
         />
       )}

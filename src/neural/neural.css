@@ -25,7 +25,6 @@
 .controller-switch label:has(input:checked) {
   border-color: var(--color-accent);
   background: #fff3f5;
-  color: var(--color-accent);
 }
 
 .controller-switch label:has(input:focus-visible) {

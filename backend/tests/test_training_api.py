@@ -160,3 +160,31 @@ def test_regeneration_and_training_with_fifteen_bots(tmp_path):
         )
         assert run.status_code == 201
         assert len(run.json()["arena"]["snakes"]) == 16
+
+
+def test_saved_map_names_are_unique_per_account(tmp_path):
+    with TestClient(
+        create_app(tmp_path / "training.db", executor=Decisions())
+    ) as client:
+        owner = register(client, "Owner")
+        visitor = register(client, "Visitor")
+        url = "/api/training/maps"
+        draft = {"seed": 4, "cleared": True}
+        first = client.post(url, headers=owner, json={"name": "Карта", "draft": draft})
+        other = client.post(url, headers=owner, json={"name": "Другая", "draft": draft})
+        assert first.status_code == other.status_code == 201
+        duplicate = {"name": "  кАрТа  ", "draft": draft}
+        assert client.post(url, headers=owner, json=duplicate).status_code == 409
+        assert (
+            client.put(
+                f"{url}/{other.json()['id']}", headers=owner, json=duplicate
+            ).status_code
+            == 409
+        )
+        assert (
+            client.put(
+                f"{url}/{first.json()['id']}", headers=owner, json=duplicate
+            ).status_code
+            == 200
+        )
+        assert client.post(url, headers=visitor, json=duplicate).status_code == 201

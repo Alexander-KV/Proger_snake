@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 export default function PreparationClock({
   endsAt,
   serverTime,
   isBreak = false,
   roundLabel,
+  navigation,
 }: {
   endsAt: number
   serverTime: number
   isBreak?: boolean
   roundLabel?: string
+  navigation?: ReactNode
 }) {
   const [deadline] = useState(
     () => performance.now() + (endsAt - serverTime) * 1000,
@@ -32,6 +34,7 @@ export default function PreparationClock({
   return (
     <ClockFace
       roundLabel={roundLabel}
+      navigation={navigation}
       label={
         isBreak
           ? 'Перерыв'
@@ -48,13 +51,16 @@ export default function PreparationClock({
 export function PausedPreparationClock({
   remaining,
   roundLabel,
+  navigation,
 }: {
   remaining: number
   roundLabel: string
+  navigation?: ReactNode
 }) {
   return (
     <ClockFace
       roundLabel={roundLabel}
+      navigation={navigation}
       label="Подготовка на паузе"
       seconds={Math.max(0, Math.ceil(remaining))}
       timeLabel="До конца подготовки осталось"
@@ -67,11 +73,13 @@ function ClockFace({
   seconds,
   timeLabel,
   roundLabel,
+  navigation,
 }: {
   label: string
   seconds?: number
   timeLabel: string
   roundLabel?: string
+  navigation?: ReactNode
 }) {
   const time =
     seconds === undefined
@@ -80,8 +88,12 @@ function ClockFace({
   return (
     <div className="preparation-clock">
       <div className="preparation-clock-label">
-        {roundLabel && <span>{roundLabel}</span>}
+        {navigation}
+        {!navigation && roundLabel && <span>{roundLabel}</span>}
         <strong>{label}</strong>
+        {navigation && roundLabel && (
+          <span className="preparation-clock-round">{roundLabel}</span>
+        )}
       </div>
       {time !== undefined && (
         <span role="timer" aria-label={`${timeLabel} ${time}`}>

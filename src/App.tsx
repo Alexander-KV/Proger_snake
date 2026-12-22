@@ -305,6 +305,7 @@ function App() {
           {team ? (
             <AccountMenu
               team={team}
+              onMenu={() => navigateToMenu(true)}
               onProfile={() => setAccountDialog('profile')}
               onSettings={() => setAccountDialog('settings')}
               onLogout={() => {

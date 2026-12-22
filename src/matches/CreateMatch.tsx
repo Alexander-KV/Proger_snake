@@ -247,7 +247,7 @@ export default function CreateMatch({
               </div>
               {!allowedControllers.length && (
                 <p className="match-error" role="alert">
-                  Выберите хотя бы один способ управления.
+                  Выберите хотя бы один способ создания алгоритма.
                 </p>
               )}
             </fieldset>
