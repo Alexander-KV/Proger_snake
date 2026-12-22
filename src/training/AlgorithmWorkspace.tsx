@@ -18,7 +18,7 @@ import {
   type MatchSocket,
 } from '../matches/socket'
 import { AlgorithmEditor, template } from './AlgorithmEditor'
-import AlgorithmAssistant from './AlgorithmAssistant'
+import AlgorithmAssistant, { AssistantWorkspace } from './AlgorithmAssistant'
 import AlgorithmHelp from './AlgorithmHelp'
 import { MatchRules } from '../matches/MatchGuide'
 import {
@@ -39,6 +39,7 @@ function versionKind(version?: AlgorithmVersion): ControllerType {
 
 const workspaceTabs = [
   { id: 'editor', label: 'Алгоритм' },
+  { id: 'assistant', label: 'ИИ-помощник' },
   { id: 'versions', label: 'Версии' },
   { id: 'match', label: 'Матч' },
   { id: 'history', label: 'История раундов' },
@@ -418,14 +419,16 @@ export default function AlgorithmWorkspace({
       >
         <section className="algorithm-panel" aria-labelledby="algorithm-title">
           <div className="training-heading">
-            <h3 id="algorithm-title">Алгоритм команды</h3>
-            {controllerMode === 'python' && (
+            <h3 id="algorithm-title">Способ создания алгоритма</h3>
+            {training && controllerMode === 'python' && (
               <AlgorithmAssistant visible={tab === 'editor'} />
             )}
           </div>
           {allowedControllers.length > 1 ? (
-            <fieldset className="controller-switch">
-              <legend>Способ управления</legend>
+            <fieldset
+              className="controller-switch"
+              aria-labelledby="algorithm-title"
+            >
               <div className="match-actions">
                 {allowedControllers.map((kind) => (
                   <label key={kind}>
@@ -441,10 +444,7 @@ export default function AlgorithmWorkspace({
               </div>
             </fieldset>
           ) : (
-            <p className="match-muted">
-              Способ управления для всех команд ·{' '}
-              {controllerLabels[controllerMode]}
-            </p>
+            <p className="match-muted">{controllerLabels[controllerMode]}</p>
           )}
           {data && (
             <p
@@ -667,6 +667,16 @@ export default function AlgorithmWorkspace({
             {tab === 'statistics' && statistics}
           </section>
         </>
+      )}
+      {data && (
+        <section
+          id="preparation-panel-assistant"
+          role="tabpanel"
+          aria-labelledby="preparation-tab-assistant"
+          hidden={tab !== 'assistant'}
+        >
+          <AssistantWorkspace visible={tab === 'assistant'} />
+        </section>
       )}
       <ModalDialog
         ref={helpDialog}

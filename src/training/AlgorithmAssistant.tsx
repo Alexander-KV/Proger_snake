@@ -1,13 +1,20 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from 'react'
-import { dismissModal } from '../components/modalMotion'
+import { pythonLanguage } from '@codemirror/lang-python'
+import { classHighlighter, highlightCode } from '@lezer/highlight'
+import ModalDialog from '../components/ModalDialog'
+import { closeModal, dismissModal } from '../components/modalMotion'
+import mascot from '../assets/assistant-mascot.webp'
 import './assistant.css'
 
 type Message = { role: 'user' | 'assistant'; content: string }
@@ -69,7 +76,31 @@ function Robot() {
   )
 }
 
-function CodeBlock({ code }: { code: string }) {
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const isPython = !language || language === 'python' || language === 'py'
+  const content = useMemo(() => {
+    if (!isPython) return code
+
+    const tokens: ReactNode[] = []
+    highlightCode(
+      code,
+      pythonLanguage.parser.parse(code),
+      classHighlighter,
+      (text, classes) => {
+        tokens.push(
+          classes ? (
+            <span key={tokens.length} className={classes}>
+              {text}
+            </span>
+          ) : (
+            text
+          ),
+        )
+      },
+      () => tokens.push('\n'),
+    )
+    return tokens
+  }, [code, isPython])
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
     'idle',
   )
@@ -85,25 +116,49 @@ function CodeBlock({ code }: { code: string }) {
 
   return (
     <div className="assistant-code">
-      <div>
+      <div className="assistant-code-tools">
         <button
           type="button"
-          className="match-link"
+          className="match-button assistant-code-copy"
+          aria-label="Копировать код"
+          title={copyState === 'copied' ? 'Код скопирован' : 'Копировать код'}
           onClick={() => void copy()}
         >
-          Копировать код
+          <svg
+            aria-hidden="true"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {copyState === 'copied' ? (
+              <path d="m5 12 4 4L19 6" />
+            ) : (
+              <>
+                <rect x="8" y="8" width="12" height="12" rx="1" />
+                <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+              </>
+            )}
+          </svg>
         </button>
-        <span role="status">
-          {copyState === 'copied'
-            ? 'Скопировано'
-            : copyState === 'failed'
-              ? 'Выделите код и скопируйте вручную.'
-              : ''}
-        </span>
       </div>
-      <pre tabIndex={0}>
-        <code>{code}</code>
+      <pre tabIndex={0} aria-label={isPython ? 'Код Python' : 'Код'}>
+        <code>{content}</code>
       </pre>
+      <span
+        role="status"
+        className={copyState === 'failed' ? 'assistant-code-error' : 'sr-only'}
+      >
+        {copyState === 'copied'
+          ? 'Код скопирован'
+          : copyState === 'failed'
+            ? 'Выделите код и скопируйте вручную.'
+            : ''}
+      </span>
     </div>
   )
 }
@@ -112,8 +167,10 @@ function Reply({ text }: { text: string }) {
   return text.split(/(```[^\n]*\n[\s\S]*?```)/).map((part, index) => {
     if (!part.trim()) return null
     if (index % 2) {
-      const code = part.slice(part.indexOf('\n') + 1, -3).replace(/\n$/, '')
-      return <CodeBlock key={index} code={code} />
+      const lineEnd = part.indexOf('\n')
+      const language = part.slice(3, lineEnd).trim().toLowerCase()
+      const code = part.slice(lineEnd + 1, -3).replace(/\r?\n$/, '')
+      return <CodeBlock key={index} code={code} language={language} />
     }
     return <p key={index}>{part.trim()}</p>
   })
@@ -502,6 +559,496 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
           </form>
         </div>
       </section>
+    </div>
+  )
+}
+
+const sidebarMinWidth = 176
+const sidebarMaxWidth = 480
+
+type Chat = { id: number; name?: string; messages: Message[]; draft: string }
+
+function chatTitle(chat: Chat, pending?: { id: number; message: Message }) {
+  return (
+    chat.name ??
+    chat.messages[0]?.content ??
+    (chat.id === pending?.id ? pending.message.content : 'Новый чат')
+  )
+}
+
+export function AssistantWorkspace({ visible }: { visible: boolean }) {
+  const id = useId()
+  const input = useRef<HTMLTextAreaElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+  const request = useRef<AbortController>(null)
+  const nextId = useRef(2)
+  const workspace = useRef<HTMLDivElement>(null)
+  const chatTarget = useRef<number>(null)
+  const resizeStart = useRef<{ x: number; width: number }>(null)
+  const [sidebarWidth, setSidebarWidth] = useState(220)
+  const renameDialog = useRef<HTMLDialogElement>(null)
+  const deleteDialog = useRef<HTMLDialogElement>(null)
+  const renameInput = useRef<HTMLInputElement>(null)
+  const [name, setName] = useState('')
+  const [chats, setChats] = useState<Chat[]>([
+    { id: 1, messages: [], draft: '' },
+  ])
+  const [activeId, setActiveId] = useState(1)
+  const [connection, setConnection] = useState<Connection>('checking')
+  const [checkCount, setCheckCount] = useState(0)
+  const [pending, setPending] = useState<{ id: number; message: Message }>()
+  const [failure, setFailure] = useState<{ id: number; text: string }>()
+  const chat = chats.find((item) => item.id === activeId)!
+  const waiting = pending?.id === activeId
+  const messages = waiting ? [...chat.messages, pending.message] : chat.messages
+
+  useEffect(() => {
+    if (!visible) return
+    const control = new AbortController()
+    void assistantRequest<{ available: boolean }>('status', control.signal)
+      .then(({ available }) => {
+        if (!control.signal.aborted)
+          setConnection(available ? 'ready' : 'disabled')
+      })
+      .catch(() => {
+        if (!control.signal.aborted) setConnection('offline')
+      })
+    return () => control.abort()
+  }, [visible, checkCount])
+
+  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    if (visible && log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [visible, activeId, chat.messages, pending])
+
+  function updateChat(
+    chatId: number,
+    update: Partial<Pick<Chat, 'name' | 'messages' | 'draft'>>,
+  ) {
+    setChats((items) =>
+      items.map((item) => (item.id === chatId ? { ...item, ...update } : item)),
+    )
+  }
+
+  function newChat() {
+    const chatId = nextId.current++
+    setChats((items) => [...items, { id: chatId, messages: [], draft: '' }])
+    setActiveId(chatId)
+    input.current?.focus()
+  }
+
+  function resizeSidebar(width: number) {
+    const total = workspace.current?.clientWidth ?? 0
+    setSidebarWidth(
+      Math.max(
+        sidebarMinWidth,
+        Math.min(Math.round(width), Math.floor(total * 0.45), sidebarMaxWidth),
+      ),
+    )
+  }
+
+  function openRename(item: Chat) {
+    chatTarget.current = item.id
+    setName(chatTitle(item, pending).slice(0, 80))
+    renameDialog.current?.showModal()
+    renameInput.current?.focus()
+    renameInput.current?.select()
+  }
+
+  async function renameChat(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const title = name.trim()
+    const target = chatTarget.current
+    if (target !== null && title && (await closeModal(renameDialog.current)))
+      updateChat(target, { name: title })
+  }
+
+  async function deleteChat() {
+    const target = chatTarget.current
+    if (
+      target === null ||
+      pending?.id === target ||
+      !(await closeModal(deleteDialog.current))
+    )
+      return
+    const next = chats.findLast((item) => item.id !== target) ?? {
+      id: nextId.current++,
+      messages: [],
+      draft: '',
+    }
+    setChats((items) => {
+      const remaining = items.filter((item) => item.id !== target)
+      return remaining.length ? remaining : [next]
+    })
+    setActiveId((current) => (current === target ? next.id : current))
+    setFailure((current) => (current?.id === target ? undefined : current))
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const content = chat.draft.trim()
+    if (!content || request.current || connection !== 'ready') return
+    const message = { role: 'user', content } as const
+    const control = new AbortController()
+    request.current = control
+    setFailure(undefined)
+    setPending({ id: chat.id, message })
+    updateChat(chat.id, { draft: '' })
+    try {
+      const { answer } = await assistantRequest<{ answer: string }>(
+        'chat',
+        control.signal,
+        { messages: [...chat.messages.slice(-6), message] },
+      )
+      if (!control.signal.aborted)
+        updateChat(chat.id, {
+          messages: [
+            ...chat.messages,
+            message,
+            { role: 'assistant', content: answer },
+          ],
+        })
+    } catch (error) {
+      if (!control.signal.aborted) {
+        updateChat(chat.id, { draft: content })
+        setFailure({
+          id: chat.id,
+          text:
+            error instanceof Error
+              ? error.message
+              : 'Не удалось получить ответ.',
+        })
+      }
+    } finally {
+      if (request.current === control) {
+        request.current = null
+        if (!control.signal.aborted) setPending(undefined)
+      }
+    }
+  }
+
+  return (
+    <div
+      className="assistant-workspace"
+      ref={workspace}
+      style={
+        { '--assistant-sidebar-width': `${sidebarWidth}px` } as CSSProperties
+      }
+    >
+      <aside
+        className="assistant-chats"
+        id={id + '-sidebar'}
+        aria-labelledby={id + '-chats'}
+      >
+        <div className="assistant-sidebar-header">
+          <h3 id={id + '-chats'}>Чаты</h3>
+          <button type="button" className="match-button" onClick={newChat}>
+            <span aria-hidden="true">+</span> Новый чат
+          </button>
+        </div>
+        <ul>
+          {chats.map((item) => {
+            const title = chatTitle(item, pending)
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="assistant-chat-select"
+                  title={title}
+                  aria-current={item.id === activeId ? 'true' : undefined}
+                  onClick={() => setActiveId(item.id)}
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="17"
+                    height="17"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M4 5h16v12H9l-5 3V5Z" />
+                  </svg>
+                  <span>{title}</span>
+                </button>
+                <div className="assistant-chat-actions">
+                  <button
+                    type="button"
+                    className="match-button"
+                    aria-label="Переименовать чат"
+                    title="Переименовать чат"
+                    aria-haspopup="dialog"
+                    onClick={() => openRename(item)}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="m14 6 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15 4 20Z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="match-button"
+                    aria-label="Удалить чат"
+                    title="Удалить чат"
+                    aria-haspopup="dialog"
+                    disabled={pending?.id === item.id}
+                    onClick={() => {
+                      chatTarget.current = item.id
+                      deleteDialog.current?.showModal()
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6" />
+                    </svg>
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </aside>
+      <div
+        className="assistant-sidebar-resize"
+        role="separator"
+        tabIndex={0}
+        aria-label="Ширина списка чатов"
+        aria-orientation="vertical"
+        aria-controls={id + '-sidebar'}
+        aria-valuetext={`${sidebarWidth} пикселей`}
+        aria-valuenow={sidebarWidth}
+        aria-valuemin={sidebarMinWidth}
+        aria-valuemax={sidebarMaxWidth}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          const sidebar = event.currentTarget.previousElementSibling
+          if (!sidebar) return
+          resizeStart.current = {
+            x: event.clientX,
+            width: sidebar.getBoundingClientRect().width,
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const start = resizeStart.current
+          if (start && event.currentTarget.hasPointerCapture(event.pointerId))
+            resizeSidebar(start.width + event.clientX - start.x)
+        }}
+        onLostPointerCapture={() => {
+          resizeStart.current = null
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          event.preventDefault()
+          const width =
+            event.currentTarget.previousElementSibling?.getBoundingClientRect()
+              .width ?? sidebarWidth
+          resizeSidebar(width + (event.key === 'ArrowLeft' ? -16 : 16))
+        }}
+      />
+      <div className="assistant-workspace-chat">
+        <div
+          className="assistant-content"
+          ref={log}
+          tabIndex={0}
+          aria-label="Область переписки"
+        >
+          {messages.length === 0 ? (
+            <div className="assistant-welcome">
+              <div className="assistant-welcome-copy">
+                <h4>Привет! Готовы к матчу?</h4>
+                <p>
+                  Помогу придумать стратегию для змейки, разобраться в Python
+                  или найти ошибку в алгоритме.
+                </p>
+              </div>
+              <img
+                src={mascot}
+                alt="Багровая змейка приветствует команду"
+                width="250"
+                height="250"
+              />
+            </div>
+          ) : (
+            <div
+              className="assistant-thread"
+              role="log"
+              aria-label="Сообщения чата"
+            >
+              {messages.map(({ role, content }, index) => (
+                <article key={index} className={`assistant-message is-${role}`}>
+                  <h4>{role === 'assistant' ? 'Помощник' : 'Вы'}</h4>
+                  {role === 'assistant' ? (
+                    <Reply text={content} />
+                  ) : (
+                    <p>{content}</p>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+          {messages.length === 0 && connection === 'ready' && (
+            <div className="assistant-starters" aria-label="Примеры вопросов">
+              {examples.map(([label, prompt]) => (
+                <button
+                  type="button"
+                  className="match-button"
+                  key={label}
+                  onClick={() => {
+                    updateChat(activeId, { draft: prompt })
+                    input.current?.focus()
+                  }}
+                >
+                  {label} <span aria-hidden="true">→</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {waiting && (
+            <p className="assistant-workspace-waiting" role="status">
+              Помощник готовит ответ…
+            </p>
+          )}
+        </div>
+        <form className="assistant-form" onSubmit={(event) => void send(event)}>
+          {connection !== 'ready' && (
+            <div className="assistant-connection">
+              <p role="status">{statusText[connection]}</p>
+              {connection !== 'checking' && (
+                <button
+                  type="button"
+                  className="match-link"
+                  onClick={() => {
+                    setConnection('checking')
+                    setCheckCount((count) => count + 1)
+                  }}
+                >
+                  Проверить подключение
+                </button>
+              )}
+            </div>
+          )}
+          {failure?.id === activeId && (
+            <p className="assistant-error" role="alert">
+              {failure.text}
+            </p>
+          )}
+          <div className="assistant-workspace-compose">
+            <label className="sr-only" htmlFor={id}>
+              Вопрос
+            </label>
+            <textarea
+              ref={input}
+              id={id}
+              value={chat.draft}
+              rows={1}
+              maxLength={6000}
+              readOnly={waiting}
+              aria-describedby={id + '-notice'}
+              onChange={(event) =>
+                updateChat(activeId, { draft: event.target.value })
+              }
+              placeholder="Напишите вопрос…"
+            />
+            <button
+              type="submit"
+              className="match-button is-primary"
+              aria-label="Отправить"
+              title="Отправить"
+              disabled={
+                connection !== 'ready' || !chat.draft.trim() || !!pending
+              }
+            >
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 19V5m-6 6 6-6 6 6" />
+              </svg>
+            </button>
+          </div>
+          <p id={id + '-notice'} className="match-muted">
+            Сообщения чата передаются GigaChat.
+          </p>
+        </form>
+      </div>
+      <ModalDialog
+        ref={renameDialog}
+        heading="Переименовать чат"
+        cancelAction
+        footer={
+          <button
+            type="submit"
+            form={id + '-rename'}
+            className="match-button"
+            disabled={!name.trim()}
+          >
+            Сохранить
+          </button>
+        }
+      >
+        <form
+          id={id + '-rename'}
+          className="assistant-rename-form"
+          onSubmit={(event) => void renameChat(event)}
+        >
+          <label htmlFor={id + '-name'}>Название чата</label>
+          <input
+            ref={renameInput}
+            id={id + '-name'}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={80}
+            required
+          />
+        </form>
+      </ModalDialog>
+      <ModalDialog
+        ref={deleteDialog}
+        heading="Удалить чат?"
+        aria-describedby={id + '-delete-warning'}
+        cancelAction
+        footer={
+          <button
+            type="button"
+            className="match-button"
+            onClick={() => void deleteChat()}
+          >
+            Удалить чат
+          </button>
+        }
+      >
+        <p id={id + '-delete-warning'}>
+          История и черновик этого чата будут удалены без возможности
+          восстановления.
+        </p>
+      </ModalDialog>
     </div>
   )
 }

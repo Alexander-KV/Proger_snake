@@ -526,6 +526,18 @@
 
 .modal-dialog.preparation-help-dialog {
   width: min(60rem, calc(100% - 2rem));
+  height: min(48rem, 80dvh);
+  min-width: min(23rem, calc(100% - 2rem));
+  max-width: calc(100% - 2rem);
+  min-height: min(22rem, 70dvh);
+  resize: both;
+}
+
+.preparation-help-dialog .modal-body {
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  overflow: hidden;
 }
 
 .preparation-help-dialog .preparation-tabs {
@@ -533,7 +545,6 @@
 }
 
 .preparation-help-dialog .preparation-help-content {
-  height: min(18rem, 36dvh);
   overflow: auto;
   padding-right: 1rem;
   overflow-wrap: anywhere;
