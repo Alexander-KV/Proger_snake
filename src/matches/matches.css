@@ -20,25 +20,6 @@
   line-height: 1;
 }
 
-.match-header:has(.match-header-details) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.6rem;
-}
-
-.match-header-details {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.4rem 1.5rem;
-  overflow-wrap: anywhere;
-}
-
-.match-role {
-  color: #5e585c;
-  font-weight: 700;
-}
-
 .match-back {
   margin-bottom: 1.25rem;
 }
@@ -612,6 +593,10 @@
   font-weight: 700;
 }
 
+.match-setup-panel > h2 {
+  overflow-wrap: anywhere;
+}
+
 .match-setup-panel .match-roster-heading h2 {
   margin-bottom: 0;
 }
@@ -715,14 +700,8 @@
   font-weight: 700;
 }
 
-.match-round-progress,
 .match-round-section {
   grid-column: 1 / -1;
-}
-
-.match-round-progress {
-  margin: 0;
-  font-weight: 700;
 }
 
 .match-archived-round {
@@ -966,12 +945,6 @@
 
 .rules-tab-panel li + li {
   margin-top: 0.35rem;
-}
-
-.match-round-progress {
-  display: block;
-  color: #5e585c;
-  white-space: normal;
 }
 
 .match-round-map-panel {

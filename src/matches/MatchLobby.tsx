@@ -1,6 +1,6 @@
 import ModalDialog from '../components/ModalDialog'
 import { closeModal } from '../components/modalMotion'
-import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { ArenaResults } from '../training/ArenaBoard'
 import MatchArena, { MatchScores } from './MatchArena'
 import MatchRoundArena from './MatchRoundArena'
@@ -13,6 +13,7 @@ import LobbyTeams from './LobbyTeams'
 import MatchStatus, { MatchRoleLabel } from './MatchStatus'
 import { Broadcast, Standings } from './Tournament'
 import { tickDuration } from './rules'
+import { matchTitle } from './title'
 import AlgorithmWarning from '../training/AlgorithmWarning'
 import MatchLatency from './MatchLatency'
 import MatchStatistics from './MatchStatistics'
@@ -35,10 +36,7 @@ type LobbyProps = {
   onBack: () => void
 }
 
-export default function MatchLobby({
-  renderHeader,
-  ...props
-}: LobbyProps & { renderHeader: (data?: MatchLobbyData) => ReactNode }) {
+export default function MatchLobby(props: LobbyProps) {
   const subscription = useMatchSubscription(props.socket, {
     view: 'lobby',
     match_id: props.matchId,
@@ -47,14 +45,11 @@ export default function MatchLobby({
   if (props.screen && data && 'my_role' in data)
     return <Broadcast data={data} online={props.online} />
   return (
-    <>
-      {renderHeader(data && 'my_role' in data ? data : undefined)}
-      <MatchLobbyContent
-        key={data && 'round_number' in data ? data.round_number : 1}
-        {...props}
-        subscription={subscription}
-      />
-    </>
+    <MatchLobbyContent
+      key={data && 'round_number' in data ? data.round_number : 1}
+      {...props}
+      subscription={subscription}
+    />
   )
 }
 
@@ -296,7 +291,9 @@ function MatchLobbyContent({
       className="match-setup-panel match-setup-details"
       aria-labelledby="match-setup-title"
     >
-      <h2 id="match-setup-title">Настройки матча</h2>
+      <h2 id="match-setup-title" tabIndex={-1}>
+        {matchTitle(data)}
+      </h2>
       <dl className="match-setting-summary">
         {preparing && (
           <>
@@ -505,10 +502,43 @@ function MatchLobbyContent({
         />
       )}
       {!waiting && !preparing && (
-        <p className="match-round-progress">
-          {roundLabel}
-          {onBreak && ` · далее раунд ${data.round_number + 1}`}
-        </p>
+        <section
+          className="match-setup-panel match-round-section"
+          aria-labelledby="match-overview-title"
+        >
+          <h2 id="match-overview-title" tabIndex={-1}>
+            {matchTitle(data)}
+          </h2>
+          <dl className="lobby-overview">
+            <div>
+              <dt>Ваша роль</dt>
+              <dd>
+                <MatchRoleLabel role={data.my_role} />
+              </dd>
+            </div>
+            <div>
+              <dt>Статус матча</dt>
+              <dd>
+                <MatchStatus
+                  match={data}
+                  full={data.participant_count >= data.capacity}
+                  showProgress={false}
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Раунд</dt>
+              <dd>
+                {data.round_number} из {data.round_schedule.length}
+                {onBreak && ` · далее раунд ${data.round_number + 1}`}
+              </dd>
+            </div>
+            <div>
+              <dt>Организатор матча</dt>
+              <dd>{data.organizer.name}</dd>
+            </div>
+          </dl>
+        </section>
       )}
       {lobbyTabs.length > 1 && (
         <div
