@@ -92,6 +92,24 @@ class Registration(AccountProfile):
         return value
 
 
+def account_identity_locked(db: Session, team: Team) -> bool:
+    participation = select(MatchMembership.match_id).where(
+        MatchMembership.team_id == team.id,
+        MatchMembership.role == "participant",
+    )
+    active_match = db.exec(
+        select(Match.id)
+        .where(
+            Match.status.in_(
+                ("preparing", "preparation_paused", "countdown", "running", "break")
+            ),
+            or_(Match.organizer_team_id == team.id, Match.id.in_(participation)),
+        )
+        .limit(1)
+    ).first()
+    return active_match is not None
+
+
 def account_view(db: Session, team: Team):
     account = {
         "id": team.id,
@@ -305,12 +323,20 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     def me(request: Request):
         with Session(engine) as db:
             team = current_account(db, request)
-            return account_view(db, team)
+            account = account_view(db, team)
+            if account_identity_locked(db, team):
+                account["identity_locked"] = True
+            return account
 
     @app.put("/api/auth/me")
     def update_account(data: AccountProfile, request: Request):
         with Session(engine) as db:
+            db.execute(text("BEGIN IMMEDIATE"))
             team = current_account(db, request)
+            if (data.name != team.name or data.username != team.username) and (
+                account_identity_locked(db, team)
+            ):
+                raise HTTPException(423, "Имя и логин нельзя менять во время матча")
             team.name = data.name
             team.username = data.username
             try:

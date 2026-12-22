@@ -32,17 +32,29 @@ export default function SettingsDialog({
   const [name, setName] = useState(team.name)
   const [username, setUsername] = useState(team.username)
   const [busy, setBusy] = useState(false)
+  const [identityLocked, setIdentityLocked] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const changed = name.trim() !== team.name || username !== team.username
 
   useEffect(() => {
     dialog.current?.showModal()
+    const request = new AbortController()
+    fetch('/api/auth/me', { signal: request.signal })
+      .then(async (response) => {
+        if (response.ok && !request.signal.aborted) {
+          const account = await response.json()
+          if (!request.signal.aborted)
+            setIdentityLocked(account.identity_locked === true)
+        }
+      })
+      .catch(() => undefined)
+    return () => request.abort()
   }, [])
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!changed || busy) return
+    if (!changed || busy || identityLocked) return
     setBusy(true)
     setSaved(false)
     setError('')
@@ -52,6 +64,10 @@ export default function SettingsDialog({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim(), username }),
       })
+      if (response.status === 423) {
+        setIdentityLocked(true)
+        return
+      }
       if (!response.ok) {
         setError(
           response.status === 409
@@ -89,7 +105,7 @@ export default function SettingsDialog({
               type="submit"
               form="settings-account-form"
               className="auth-primary"
-              disabled={busy || !changed}
+              disabled={busy || identityLocked || !changed}
             >
               {busy ? 'Сохраняем…' : 'Сохранить'}
             </button>
@@ -156,7 +172,7 @@ export default function SettingsDialog({
               required
               maxLength={50}
               pattern="[A-Za-zА-Яа-яЁё0-9_ ]*[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_ ]*"
-              disabled={busy}
+              disabled={busy || identityLocked}
               aria-describedby="settings-name-hint"
             />
             <small id="settings-name-hint">
@@ -174,7 +190,7 @@ export default function SettingsDialog({
               required
               maxLength={30}
               pattern="[A-Za-z0-9_]{1,30}"
-              disabled={busy}
+              disabled={busy || identityLocked}
               aria-describedby="settings-username-hint"
             />
             <small id="settings-username-hint">
@@ -182,6 +198,9 @@ export default function SettingsDialog({
               входа используйте новый логин.
             </small>
           </div>
+          {identityLocked && (
+            <p role="status">Имя и логин можно изменить после матча.</p>
+          )}
           {error && (
             <p className="field-error" role="alert">
               {error}

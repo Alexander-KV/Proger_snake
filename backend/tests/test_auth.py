@@ -342,3 +342,68 @@ def test_update_account_preserves_session_and_changes_login(tmp_path):
             ).json()
             == account | profile
         )
+
+
+@pytest.mark.parametrize("role", ["organizer", "participant"])
+def test_match_locks_account_identity(tmp_path, role):
+    from sqlmodel import Session, create_engine
+
+    from backend.models import Match, MatchMembership
+
+    path = tmp_path / "test.db"
+    with TestClient(create_app(path)) as client:
+        credentials = {"name": "Имя", "password": "1234"}
+        organizer = client.post(
+            "/api/auth/register",
+            json=credentials | {"username": "host", "role": "organizer"},
+        ).json()
+        account = organizer
+        if role == "participant":
+            account = client.post(
+                "/api/auth/register",
+                json=credentials | {"username": "team", "role": role},
+            ).json()
+
+        engine = create_engine(f"sqlite:///{path}")
+        with Session(engine) as db:
+            match = Match(
+                organizer_team_id=organizer["id"],
+                organizer_role="organizer_observer",
+                capacity=2,
+                board_size=24,
+                created_at=1,
+                request_id="identity-lock",
+            )
+            db.add(match)
+            db.flush()
+            if role == "participant":
+                db.add(
+                    MatchMembership(
+                        team_id=account["id"], match_id=match.id, role="participant"
+                    )
+                )
+            db.commit()
+            profile = {"username": "new_login", "name": "Новое имя"}
+            assert client.get("/api/auth/me").json() == account
+            for status in (
+                "preparing",
+                "preparation_paused",
+                "countdown",
+                "running",
+                "break",
+            ):
+                match.status = status
+                db.add(match)
+                db.commit()
+                assert client.get("/api/auth/me").json() == account | {
+                    "identity_locked": True
+                }
+                assert client.put("/api/auth/me", json=profile).status_code == 423
+
+            match.status = "finished"
+            db.add(match)
+            db.commit()
+            response = client.put("/api/auth/me", json=profile)
+            assert response.status_code == 200
+            assert response.json() == account | profile
+        engine.dispose()
