@@ -4,6 +4,7 @@ import './numberField.css'
 export default function NumberField({
   label,
   icon,
+  hideLabel = false,
   min,
   max,
   value,
@@ -13,6 +14,7 @@ export default function NumberField({
 }: {
   label: string
   icon?: ReactNode
+  hideLabel?: boolean
   min: number
   max: number
   value: number | ''
@@ -35,7 +37,12 @@ export default function NumberField({
 
   return (
     <div className="number-field">
-      <label htmlFor={id} className="number-field-label">
+      <label
+        htmlFor={id}
+        className={
+          hideLabel ? 'number-field-label sr-only' : 'number-field-label'
+        }
+      >
         {label}
         {icon}
       </label>

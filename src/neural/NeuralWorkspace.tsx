@@ -22,8 +22,6 @@ type MatchActions = {
   canSubmit: boolean
   submitError: string
   onSubmit: (id: number) => Promise<boolean>
-  training: boolean
-  onTraining: () => void
 }
 
 const fileLimit = 512 * 1024
@@ -228,38 +226,24 @@ export default function NeuralWorkspace({
               Проверить модель
             </button>
             {match && (
-              <>
-                <button
-                  type="button"
-                  className="match-button"
-                  aria-expanded={match.training}
-                  onClick={match.onTraining}
-                >
-                  {match.training
-                    ? 'Закрыть тестовую карту'
-                    : 'Открыть тестовую карту'}
-                </button>
-                <button
-                  type="button"
-                  className="match-button is-primary"
-                  disabled={
-                    busy ||
-                    !match.canSubmit ||
-                    match.selectedModelId === model.id
-                  }
-                  onClick={() =>
-                    void perform(async () => {
-                      await request<Model>(teamId, `/${model.id}`)
-                      if (await match.onSubmit(model.id))
-                        setNotice('Модель выбрана для матча.')
-                    })
-                  }
-                >
-                  {match.selectedModelId === model.id
-                    ? 'Модель выбрана для матча'
-                    : 'Использовать в матче'}
-                </button>
-              </>
+              <button
+                type="button"
+                className="match-button is-primary"
+                disabled={
+                  busy || !match.canSubmit || match.selectedModelId === model.id
+                }
+                onClick={() =>
+                  void perform(async () => {
+                    await request<Model>(teamId, `/${model.id}`)
+                    if (await match.onSubmit(model.id))
+                      setNotice('Модель выбрана для матча.')
+                  })
+                }
+              >
+                {match.selectedModelId === model.id
+                  ? 'Модель выбрана для матча'
+                  : 'Использовать в матче'}
+              </button>
             )}
           </div>
           {!match && (

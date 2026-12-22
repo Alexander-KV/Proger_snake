@@ -1,5 +1,6 @@
 import DialogIcon from '../components/DialogIcon'
 import ModalDialog from '../components/ModalDialog'
+import { closeModal } from '../components/modalMotion'
 import BlockEditor from '../blocks/BlockEditor'
 import { assignRuleColors, loadProgram } from '../blocks/program'
 import { EditorView } from '@codemirror/view'
@@ -8,6 +9,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from 'react'
@@ -31,11 +33,45 @@ import NeuralWorkspace from '../neural/NeuralWorkspace'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
 import { legacyTrainingDraftKey, trainingDraftKey } from './drafts'
+import { useTabScroll } from './useTabScroll'
+
+function TrainingPanelToggle({
+  open,
+  onClick,
+}: {
+  open: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="match-button algorithm-training-toggle"
+      aria-expanded={open}
+      aria-controls={open ? 'algorithm-training-panel' : undefined}
+      onClick={onClick}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      >
+        <rect x="3" y="5" width="18" height="14" rx="1" />
+        <path d="M14 5v14" />
+      </svg>
+      Тестовый матч
+    </button>
+  )
+}
 
 function versionKind(version?: AlgorithmVersion): ControllerType {
   if (version?.blocks) return 'blocks'
   return version?.model_id === undefined ? 'python' : 'neural'
 }
+
+const editorMinShare = 35
+const editorMaxShare = 70
 
 const workspaceTabs = [
   { id: 'editor', label: 'Алгоритм' },
@@ -48,10 +84,12 @@ const workspaceTabs = [
 
 type WorkspaceTab = (typeof workspaceTabs)[number]['id']
 
-const timeFormat = new Intl.DateTimeFormat('ru-RU', {
-  dateStyle: 'short',
-  timeStyle: 'short',
+const versionDate = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
 })
+const versionTime = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' })
 
 function VersionRow({
   version,
@@ -59,14 +97,12 @@ function VersionRow({
   onOpen,
   onSelect,
   onRename,
-  implicit,
 }: {
   version: AlgorithmVersion
   disabled: boolean
   onOpen: () => void
   onSelect: () => void
   onRename: (name: string) => Promise<boolean>
-  implicit: boolean
 }) {
   const [edit, setEdit] = useState<string>()
   const renameButton = useRef<HTMLButtonElement>(null)
@@ -84,23 +120,25 @@ function VersionRow({
     event.preventDefault()
     if (edit?.trim() && (await onRename(edit))) closeRename()
   }
+  const submittedAt = new Date(version.submitted_at * 1000)
+  const openLabel = version.blocks
+    ? 'Блоки'
+    : version.model_id === undefined
+      ? 'Код'
+      : 'Модель'
+
   return (
     <li className="algorithm-version">
-      <div>
+      <div className="algorithm-version-name">
         <strong>{version.name}</strong>
         <span className="match-muted">
           {controllerLabels[versionKind(version)]}
         </span>
-        <time dateTime={new Date(version.submitted_at * 1000).toISOString()}>
-          {timeFormat.format(version.submitted_at * 1000)}
-        </time>
-        {version.selected && (
-          <span className="algorithm-selected">Выбрана для матча</span>
-        )}
-        {implicit && (
-          <span className="match-muted">Используется по умолчанию</span>
-        )}
       </div>
+      <time dateTime={submittedAt.toISOString()}>
+        <span>{versionTime.format(submittedAt)}</span>
+        <span className="match-muted">{versionDate.format(submittedAt)}</span>
+      </time>
       {edit !== undefined ? (
         <form
           onSubmit={(event) => void rename(event)}
@@ -134,21 +172,32 @@ function VersionRow({
           </div>
         </form>
       ) : (
-        <div className="match-actions">
-          <button className="match-link" onClick={onOpen}>
-            {version.blocks
-              ? 'Открыть блоки'
-              : version.model_id === undefined
-                ? 'Открыть код'
-                : 'Открыть модель'}
+        <div className="match-actions algorithm-version-actions">
+          <button
+            className="match-button"
+            onClick={onOpen}
+            aria-label={`Открыть: ${openLabel}`}
+          >
+            {openLabel}
           </button>
           <button
-            className="match-link"
+            className="match-button algorithm-version-rename-button"
+            aria-label="Переименовать версию"
+            title="Переименовать версию"
             disabled={disabled}
             ref={renameButton}
             onClick={() => setEdit(version.name)}
           >
-            Переименовать
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            >
+              <path d="m14 6 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15 4 20Z" />
+            </svg>
           </button>
           {!version.selected && (
             <button
@@ -210,20 +259,31 @@ export default function AlgorithmWorkspace({
     }
     return loadProgram(blocksKey)
   })
-  const [tab, setTab] = useState<WorkspaceTab>('editor')
+  const [tab, setTab] = useTabScroll<WorkspaceTab>('editor')
   const [helpTab, setHelpTab] = useState<'docs' | 'rules'>('docs')
   const helpButton = useRef<HTMLButtonElement>(null)
   const helpDialog = useRef<HTMLDialogElement>(null)
+  const replaceCodeDialog = useRef<HTMLDialogElement>(null)
+  const pendingVersion = useRef<AlgorithmVersion>(null)
   const helpTabs = useRef<HTMLDivElement>(null)
-  const [training, setTraining] = useState(!data)
+  const [training, setTraining] = useState(true)
+  const [editorShare, setEditorShare] = useState(60)
+  const panelDrag = useRef<{ x: number; share: number; width: number }>(null)
+
+  function resizeEditor(share: number) {
+    setEditorShare(
+      Math.min(editorMaxShare, Math.max(editorMinShare, Math.round(share))),
+    )
+  }
   const allowedControllers = data
     ? (data.allowed_controller_types ?? defaultControllerTypes)
     : availableControllerTypes
-  const selectedVersion = data?.versions.find((item) => item.selected)
-  const matchVersion = selectedVersion ?? data?.versions.at(-1)
-  const teamName = data?.participants.find(
-    (team) => team.id === data.my_team_id,
-  )?.name
+  const versions =
+    data?.versions.toSorted(
+      (a, b) => b.submitted_at - a.submitted_at || b.id - a.id,
+    ) ?? []
+  const selectedVersion = versions.find((item) => item.selected)
+  const matchVersion = selectedVersion ?? versions[0]
   const [preferredController, setControllerMode] = useState<ControllerType>(
     versionKind(matchVersion),
   )
@@ -313,7 +373,7 @@ export default function AlgorithmWorkspace({
   function chooseController(mode: ControllerType) {
     if (controllerMode === mode) return
     setControllerMode(mode)
-    setTraining(!data)
+    if (data && mode === 'neural') setTraining(false)
     setNotice('')
     setActionError('')
   }
@@ -348,6 +408,63 @@ export default function AlgorithmWorkspace({
     })
     view.focus()
   }
+
+  function openVersion(version: AlgorithmVersion) {
+    if (version.source !== undefined) {
+      pendingVersion.current = version
+      replaceCodeDialog.current?.showModal()
+      return
+    }
+
+    setTab('editor')
+    if (version.blocks) {
+      chooseController('blocks')
+      setBlocks(assignRuleColors(version.blocks))
+      setNotice(`Блоки «${version.name}» открыты в редакторе.`)
+    } else {
+      chooseController('neural')
+      setTraining(false)
+      setModelId(version.model_id)
+    }
+  }
+
+  async function replaceCode() {
+    const version = pendingVersion.current
+    if (
+      version?.source === undefined ||
+      !(await closeModal(replaceCodeDialog.current))
+    )
+      return
+    setTab('editor')
+    chooseController('python')
+    setSource(version.source)
+    setNotice(`Код «${version.name}» открыт в редакторе.`)
+    requestAnimationFrame(() => editor.current?.focus())
+  }
+
+  const controllerPicker =
+    data || allowedControllers.length > 1 ? (
+      <fieldset
+        className="controller-switch"
+        aria-label="Способы создания алгоритма"
+      >
+        <div className="match-actions">
+          {allowedControllers.map((kind) => (
+            <label key={kind}>
+              <input
+                type="radio"
+                name="controller-mode"
+                checked={controllerMode === kind}
+                onChange={() => chooseController(kind)}
+              />
+              {controllerLabels[kind]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    ) : (
+      <p className="match-muted">{controllerLabels[controllerMode]}</p>
+    )
 
   return (
     <div className="preparation-workspace">
@@ -385,7 +502,7 @@ export default function AlgorithmWorkspace({
                   setTab(tabs[next].id)
                   document
                     .getElementById(`preparation-tab-${tabs[next].id}`)
-                    ?.focus()
+                    ?.focus({ preventScroll: true })
                 }}
               >
                 {label}
@@ -403,60 +520,47 @@ export default function AlgorithmWorkspace({
           Справка <DialogIcon />
         </button>
       </div>
-      {(tab === 'versions' ||
-        (tab === 'editor' && controllerMode !== 'neural')) &&
-        actionError && (
-          <p className="match-error" role="alert">
-            {actionError}
-          </p>
-        )}
+      {tab === 'versions' && actionError && (
+        <p className="match-error" role="alert">
+          {actionError}
+        </p>
+      )}
       <div
         id="preparation-panel-editor"
         role={data ? 'tabpanel' : undefined}
         aria-labelledby={data ? 'preparation-tab-editor' : undefined}
         hidden={tab !== 'editor'}
-        className={`algorithm-workspace${training ? ' has-training' : ''}`}
+        className={`algorithm-workspace${data ? ' is-match-editor' : ''}${training ? ' has-training' : ''}`}
+        style={{ '--editor-share': editorShare } as CSSProperties}
       >
-        <section className="algorithm-panel" aria-labelledby="algorithm-title">
-          <div className="training-heading">
-            <h3 id="algorithm-title">Способ создания алгоритма</h3>
-            {training && controllerMode === 'python' && (
-              <AlgorithmAssistant visible={tab === 'editor'} />
-            )}
+        {data && (
+          <div className="algorithm-workspace-toolbar">
+            {controllerPicker}
+            <TrainingPanelToggle
+              open={training}
+              onClick={() => setTraining(!training)}
+            />
           </div>
-          {allowedControllers.length > 1 ? (
-            <fieldset
-              className="controller-switch"
-              aria-labelledby="algorithm-title"
-            >
-              <div className="match-actions">
-                {allowedControllers.map((kind) => (
-                  <label key={kind}>
-                    <input
-                      type="radio"
-                      name="controller-mode"
-                      checked={controllerMode === kind}
-                      onChange={() => chooseController(kind)}
-                    />
-                    {controllerLabels[kind]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          ) : (
-            <p className="match-muted">{controllerLabels[controllerMode]}</p>
+        )}
+        {controllerMode !== 'neural' && actionError && (
+          <p className="match-error" role="alert">
+            {actionError}
+          </p>
+        )}
+        <section
+          id="algorithm-editor-panel"
+          className="algorithm-panel"
+          aria-label="Редактор алгоритма"
+        >
+          {!data && (
+            <div className="training-heading">
+              <h3>Способ создания алгоритма</h3>
+              {training && controllerMode === 'python' && (
+                <AlgorithmAssistant visible={tab === 'editor'} />
+              )}
+            </div>
           )}
-          {data && (
-            <p
-              role="status"
-              className={matchVersion ? 'algorithm-selected' : 'match-muted'}
-            >
-              {teamName && <strong>Команда {teamName} · </strong>}
-              {matchVersion
-                ? `К раунду готова версия «${matchVersion.name}» (${controllerLabels[versionKind(matchVersion)]})`
-                : 'Алгоритм для раунда ещё не отправлен'}
-            </p>
-          )}
+          {!data && controllerPicker}
           {controllerMode === 'neural' ? (
             <NeuralWorkspace
               key={teamId}
@@ -474,75 +578,64 @@ export default function AlgorithmWorkspace({
                       canSubmit: online && !busy,
                       submitError: actionError,
                       onSubmit: submitModel,
-                      training,
-                      onTraining: () => setTraining(!training),
                     }
                   : undefined
               }
             />
           ) : (
             <>
-              {controllerMode === 'blocks' ? (
-                <BlockEditor
-                  program={blocks}
-                  onChange={(program) => {
-                    setBlocks(assignRuleColors(program))
-                    setNotice('')
-                  }}
-                />
-              ) : (
-                <>
-                  <p className="match-muted">Python · {size} / 8000 байт</p>
-                  <AlgorithmEditor
-                    editorRef={editor}
-                    source={source}
-                    onChange={setSource}
+              <div className="algorithm-editor-card">
+                {controllerMode === 'blocks' ? (
+                  <BlockEditor
+                    program={blocks}
+                    onChange={(program) => {
+                      setBlocks(assignRuleColors(program))
+                      setNotice('')
+                    }}
                   />
-                  {sourceIssue && (
-                    <p className="match-error" role="status">
-                      {sourceIssue}
-                    </p>
+                ) : (
+                  <>
+                    <div className="algorithm-editor-bar">
+                      <strong>Python</strong>
+                      <span>{size} / 8000 байт</span>
+                    </div>
+                    <AlgorithmEditor
+                      editorRef={editor}
+                      source={source}
+                      onChange={setSource}
+                    />
+                    {sourceIssue && (
+                      <p className="match-error" role="status">
+                        {sourceIssue}
+                      </p>
+                    )}
+                  </>
+                )}
+                <div className="match-actions algorithm-actions">
+                  {controllerMode === 'python' && (
+                    <button
+                      className="match-button"
+                      disabled={checking || !canSubmit}
+                      onClick={() => void check()}
+                    >
+                      {checking ? 'Проверяем…' : 'Проверить код'}
+                    </button>
                   )}
-                </>
-              )}
-              <div className="match-actions algorithm-actions">
-                {controllerMode === 'python' && (
-                  <button
-                    className="match-button"
-                    disabled={checking || !canSubmit}
-                    onClick={() => void check()}
-                  >
-                    {checking ? 'Проверяем…' : 'Проверить код'}
-                  </button>
-                )}
-                {data && (
-                  <button
-                    className="match-button is-primary"
-                    disabled={
-                      busy ||
-                      !online ||
-                      (controllerMode === 'python' && !canSubmit)
-                    }
-                    onClick={() => void submit()}
-                  >
-                    {busy ? 'Отправляем…' : 'Отправить алгоритм'}
-                  </button>
-                )}
-              </div>
-              {data && (
-                <div className="preparation-editor-tools">
-                  <button
-                    type="button"
-                    className="match-button"
-                    aria-expanded={training}
-                    onClick={() => setTraining(!training)}
-                  >
-                    {training
-                      ? 'Закрыть тестовую карту'
-                      : 'Открыть тестовую карту'}
-                  </button>
+                  {data && (
+                    <button
+                      className="match-button is-primary"
+                      disabled={
+                        busy ||
+                        !online ||
+                        (controllerMode === 'python' && !canSubmit)
+                      }
+                      onClick={() => void submit()}
+                    >
+                      {busy ? 'Отправляем…' : 'Отправить алгоритм'}
+                    </button>
+                  )}
                 </div>
-              )}
+              </div>
               {notice && (
                 <p role="status" className="match-muted">
                   {notice}
@@ -567,16 +660,74 @@ export default function AlgorithmWorkspace({
             </>
           )}
         </section>
-        {training && (
-          <TrainingScreen
-            source={controllerMode === 'python' ? source : undefined}
-            modelId={controllerMode === 'neural' ? modelId : undefined}
-            blocks={controllerMode === 'blocks' ? blocks : undefined}
-            teamId={data?.my_team_id ?? `solo-${teamId}`}
-            snakeColor={data?.snake_colors[data.my_team_id]}
-            snakeSkin={data?.snake_skins[data.my_team_id]}
+        {data && training && (
+          <div
+            className="algorithm-panel-divider"
+            role="separator"
+            tabIndex={0}
+            aria-label="Ширина редактора алгоритма"
+            aria-orientation="vertical"
+            aria-controls="algorithm-editor-panel"
+            aria-valuemin={editorMinShare}
+            aria-valuemax={editorMaxShare}
+            aria-valuenow={editorShare}
+            onPointerDown={(event) => {
+              if (!event.isPrimary || event.button !== 0) return
+              const divider = event.currentTarget
+              const left = divider.previousElementSibling
+              const right = divider.nextElementSibling
+              if (!left || !right) return
+              const width =
+                left.getBoundingClientRect().width +
+                right.getBoundingClientRect().width
+              if (!width) return
+              divider.focus()
+              divider.setPointerCapture(event.pointerId)
+              panelDrag.current = {
+                x: event.clientX,
+                share: editorShare,
+                width,
+              }
+            }}
+            onPointerMove={(event) => {
+              const drag = panelDrag.current
+              if (
+                drag &&
+                event.currentTarget.hasPointerCapture(event.pointerId)
+              )
+                resizeEditor(
+                  drag.share + ((event.clientX - drag.x) * 100) / drag.width,
+                )
+            }}
+            onLostPointerCapture={() => {
+              panelDrag.current = null
+            }}
+            onKeyDown={(event) => {
+              const sizes = {
+                ArrowLeft: editorShare - 2,
+                ArrowRight: editorShare + 2,
+                Home: editorMinShare,
+                End: editorMaxShare,
+              }
+              const share = sizes[event.key as keyof typeof sizes]
+              if (typeof share !== 'number') return
+              event.preventDefault()
+              resizeEditor(share)
+            }}
           />
         )}
+        <TrainingScreen
+          key={key}
+          compact={!!data}
+          hidden={!training}
+          storageKey={data ? `${key}-test-match` : undefined}
+          source={controllerMode === 'python' ? source : undefined}
+          modelId={controllerMode === 'neural' ? modelId : undefined}
+          blocks={controllerMode === 'blocks' ? blocks : undefined}
+          teamId={data?.my_team_id ?? `solo-${teamId}`}
+          snakeColor={data?.snake_colors[data.my_team_id]}
+          snakeSkin={data?.snake_skins[data.my_team_id]}
+        />
       </div>
       {data && (
         <>
@@ -587,40 +738,35 @@ export default function AlgorithmWorkspace({
             hidden={tab !== 'versions'}
             className="algorithm-versions match-setup-panel"
           >
-            {data.versions.length ? (
+            <div className="algorithm-versions-heading">
+              <h2>Версии алгоритма</h2>
+              <span className="match-muted">Всего: {data.versions.length}</span>
+            </div>
+            {matchVersion ? (
               <>
-                <p className="match-muted">
-                  Выберите версию для ближайшего раунда. Пока выбор не сделан,
-                  используется последняя отправленная.
-                </p>
+                <div className="algorithm-versions-current">
+                  <span className="match-muted">
+                    Алгоритм для ближайшего раунда
+                  </span>
+                  <div>
+                    <strong>{matchVersion.name}</strong>
+                    {selectedVersion && (
+                      <span className="match-muted">Выбрана вручную</span>
+                    )}
+                  </div>
+                </div>
+                <div className="algorithm-versions-columns" aria-hidden="true">
+                  <span>Версия</span>
+                  <span>Отправлена</span>
+                  <span>Действия</span>
+                </div>
                 <ul>
-                  {data.versions.map((version, index) => (
+                  {versions.map((version) => (
                     <VersionRow
                       key={version.id}
                       version={version}
                       disabled={busy || !online}
-                      implicit={
-                        index === data.versions.length - 1 && !selectedVersion
-                      }
-                      onOpen={() => {
-                        setTab('editor')
-                        if (version.blocks) {
-                          chooseController('blocks')
-                          setBlocks(assignRuleColors(version.blocks))
-                          setNotice(
-                            `Блоки «${version.name}» открыты в редакторе.`,
-                          )
-                        } else if (version.model_id !== undefined) {
-                          chooseController('neural')
-                          setTraining(false)
-                          setModelId(version.model_id)
-                        } else {
-                          chooseController('python')
-                          setSource(version.source)
-                          setNotice(`Код «${version.name}» открыт в редакторе.`)
-                          requestAnimationFrame(() => editor.current?.focus())
-                        }
-                      }}
+                      onOpen={() => openVersion(version)}
                       onSelect={() =>
                         void act('select_version', { version_id: version.id })
                       }
@@ -630,6 +776,10 @@ export default function AlgorithmWorkspace({
                     />
                   ))}
                 </ul>
+                <p className="match-muted algorithm-versions-note">
+                  Если версия не выбрана вручную, используется последняя
+                  отправленная.
+                </p>
               </>
             ) : (
               <p className="match-muted">
@@ -682,6 +832,28 @@ export default function AlgorithmWorkspace({
           />
         </section>
       )}
+      <ModalDialog
+        ref={replaceCodeDialog}
+        heading="Заменить текущий код?"
+        aria-describedby="replace-version-code-warning"
+        onClose={() => {
+          pendingVersion.current = null
+        }}
+        cancelAction
+        footer={
+          <button
+            type="button"
+            className="match-button"
+            onClick={() => void replaceCode()}
+          >
+            Заменить код
+          </button>
+        }
+      >
+        <p id="replace-version-code-warning">
+          Текущий код в редакторе будет стёрт и заменён кодом выбранной версии.
+        </p>
+      </ModalDialog>
       <ModalDialog
         ref={helpDialog}
         onClose={() => helpButton.current?.focus()}
