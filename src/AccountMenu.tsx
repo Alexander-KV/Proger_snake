@@ -4,6 +4,7 @@ import type { Team } from './AuthDialog'
 
 type Props = {
   team: Team
+  onMenu: () => void
   onProfile: () => void
   onSettings: () => void
   onLogout: () => void
@@ -11,6 +12,7 @@ type Props = {
 
 export default function AccountMenu({
   team,
+  onMenu,
   onProfile,
   onSettings,
   onLogout,
@@ -63,6 +65,17 @@ export default function AccountMenu({
       <div className="account-panel" id="account-panel" hidden={!open}>
         {open && (
           <>
+            <button
+              type="button"
+              className="account-action"
+              onClick={() => {
+                setOpen(false)
+                trigger.current?.focus()
+                onMenu()
+              }}
+            >
+              Главное меню
+            </button>
             <button
               type="button"
               className="account-action"
