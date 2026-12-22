@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
+from sqlalchemy import text
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
@@ -207,11 +208,18 @@ def make_router(engine, executor):
             "state": encode_state(state),
         }
         with Session(engine) as db:
-            if map_id is None:
+            db.execute(text("BEGIN IMMEDIATE"))
+            row = load_map(db, team_id, map_id) if map_id is not None else None
+            names = select(TrainingMap.name).where(TrainingMap.team_id == team_id)
+            if map_id is not None:
+                names = names.where(TrainingMap.id != map_id)
+            normalized = data.name.casefold()
+            if any(name.strip().casefold() == normalized for name in db.exec(names)):
+                raise HTTPException(409, "Карта с таким названием уже существует.")
+            if row is None:
                 row = TrainingMap(team_id=team_id, name=data.name, data=payload)
                 db.add(row)
             else:
-                row = load_map(db, team_id, map_id)
                 row.name, row.data = data.name, payload
             db.flush()
             result = map_view(payload, map_id=row.id, name=row.name)
