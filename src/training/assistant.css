@@ -319,8 +319,7 @@
   opacity: 0.55;
 }
 
-.assistant-connection,
-.assistant-error {
+.assistant-connection {
   padding: 0.55rem 0.65rem;
   background: #fbf2f4;
   color: #763043;

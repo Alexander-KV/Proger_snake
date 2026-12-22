@@ -1,5 +1,6 @@
 import ModalDialog from './components/ModalDialog'
 import { closeModal } from './components/modalMotion'
+import { useToast } from './components/useToast'
 import {
   lazy,
   Suspense,
@@ -95,6 +96,7 @@ function ArenaVisual() {
 }
 
 function App() {
+  const notify = useToast()
   const [team, setTeam] = useState<Team | null>(null)
   const [authMode, setAuthMode] = useState<
     'login' | 'register' | 'required' | null
@@ -186,15 +188,13 @@ function App() {
   const logoutDialog = useRef<HTMLDialogElement>(null)
   const loginButton = useRef<HTMLButtonElement>(null)
   const [logoutPending, setLogoutPending] = useState(false)
-  const [logoutError, setLogoutError] = useState(false)
 
   async function confirmLogout() {
     setLogoutPending(true)
-    setLogoutError(false)
     try {
       const response = await fetch('/api/auth/logout', { method: 'POST' })
       if (!response.ok) {
-        setLogoutError(true)
+        notify('Не удалось выйти. Попробуйте ещё раз.', 'error')
         return
       }
       await closeModal(logoutDialog.current)
@@ -203,7 +203,10 @@ function App() {
       setActiveSection(null)
       requestAnimationFrame(() => loginButton.current?.focus())
     } catch {
-      setLogoutError(true)
+      notify(
+        'Не удалось связаться с сервером. Попробуйте выйти ещё раз.',
+        'error',
+      )
     } finally {
       setLogoutPending(false)
     }
@@ -305,7 +308,6 @@ function App() {
               onProfile={() => setAccountDialog('profile')}
               onSettings={() => setAccountDialog('settings')}
               onLogout={() => {
-                setLogoutError(false)
                 logoutDialog.current?.showModal()
               }}
             />
@@ -381,13 +383,7 @@ function App() {
             {logoutPending ? 'Выходим…' : 'Выйти'}
           </button>
         }
-      >
-        {logoutError && (
-          <p className="field-error" role="alert">
-            Не удалось выйти. Попробуйте ещё раз.
-          </p>
-        )}
-      </ModalDialog>
+      />
 
       <ScreenStage
         page={page}

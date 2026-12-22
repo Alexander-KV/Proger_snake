@@ -3,6 +3,7 @@ import { MATCH_NAME_LIMIT } from './title'
 import RuleFields from './RuleFields'
 import { defaultRules } from './rules'
 import NumberField from '../components/NumberField'
+import { useToast } from '../components/useToast'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { MapLibrary } from '../maps/MapLibrary'
 import MapEditor, { SelectedMap } from '../maps/MapEditor'
@@ -53,7 +54,7 @@ export default function CreateMatch({
   const [boardSize, setBoardSize] = useState(24)
   const [custom, setCustom] = useState<PreparedMap>()
   const [mapPanel, setMapPanel] = useState<'library' | 'new' | 'edit'>()
-  const [error, setError] = useState<MatchError>()
+  const notify = useToast()
   const [busy, setBusy] = useState(false)
   const key = useRef<string | undefined>(undefined)
   const activeStep = useRef<HTMLLIElement>(null)
@@ -94,7 +95,6 @@ export default function CreateMatch({
 
   function optionsChanged() {
     key.current = undefined
-    setError(undefined)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -111,7 +111,6 @@ export default function CreateMatch({
     }
     if (!online || tickLimit === '') return
     setBusy(true)
-    setError(undefined)
     try {
       key.current ??= requestId()
       const result = await socket.send(
@@ -130,9 +129,15 @@ export default function CreateMatch({
         },
         key.current,
       )
+      notify('Матч создан.', 'success')
       onCreated(result.id)
     } catch (failure) {
-      if (failure instanceof MatchError) setError(failure)
+      notify(
+        failure instanceof MatchError
+          ? failure.message
+          : 'Не удалось создать матч. Попробуйте ещё раз.',
+        'error',
+      )
     } finally {
       setBusy(false)
     }
@@ -478,11 +483,6 @@ export default function CreateMatch({
           </dl>
         )}
       </section>
-      {error && (
-        <p role="alert" className="match-error">
-          {error.message}
-        </p>
-      )}
       {!(step === 1 && mapPanel) && (
         <div className="match-actions">
           <button

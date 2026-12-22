@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToast } from '../components/useToast'
 import NumberField from '../components/NumberField'
 import { MapCard, MapLibrary } from '../maps/MapLibrary'
 import MapEditor from '../maps/MapEditor'
@@ -51,6 +52,7 @@ export default function NextRoundSettings({
   const [ticks, setTicks] = useState<number | ''>(data.tick_limit)
   const [minutes, setMinutes] = useState<number | ''>(data.preparation_minutes)
   const [savedSettings, setSavedSettings] = useState<string>()
+  const notify = useToast()
 
   const mapOnly = data.status !== 'break'
   const canSave = panel === 'standard' || panel === 'preview'
@@ -92,6 +94,10 @@ export default function NextRoundSettings({
         if (await onSave(settings)) {
           setSavedSettings(settingsKey)
           setPanel('selected')
+          notify(
+            mapOnly ? 'Карта сохранена.' : 'Настройки раунда сохранены.',
+            'success',
+          )
         }
       }}
     >
@@ -171,11 +177,6 @@ export default function NextRoundSettings({
             >
               {mapOnly ? 'Сохранить карту' : 'Сохранить настройки'}
             </button>
-            <span role="status">
-              {savedSettings &&
-                !dirty &&
-                (mapOnly ? 'Карта сохранена.' : 'Настройки сохранены.')}
-            </span>
           </div>
         </fieldset>
         <div className="match-round-map-workspace">

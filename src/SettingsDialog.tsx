@@ -1,4 +1,5 @@
 import ModalDialog from './components/ModalDialog'
+import { useToast } from './components/useToast'
 import {
   useEffect,
   useRef,
@@ -28,13 +29,14 @@ export default function SettingsDialog({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
+  const usernameField = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState<(typeof tabs)[number]['id']>('account')
   const [name, setName] = useState(team.name)
   const [username, setUsername] = useState(team.username)
   const [busy, setBusy] = useState(false)
   const [identityLocked, setIdentityLocked] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+  const [usernameTaken, setUsernameTaken] = useState(false)
+  const notify = useToast()
   const changed = name.trim() !== team.name || username !== team.username
 
   useEffect(() => {
@@ -52,12 +54,15 @@ export default function SettingsDialog({
     return () => request.abort()
   }, [])
 
+  useEffect(() => {
+    if (usernameTaken && !busy) usernameField.current?.focus()
+  }, [busy, usernameTaken])
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!changed || busy || identityLocked) return
     setBusy(true)
-    setSaved(false)
-    setError('')
+    setUsernameTaken(false)
     try {
       const response = await fetch('/api/auth/me', {
         method: 'PUT',
@@ -68,13 +73,16 @@ export default function SettingsDialog({
         setIdentityLocked(true)
         return
       }
+      if (response.status === 409) {
+        setUsernameTaken(true)
+        return
+      }
       if (!response.ok) {
-        setError(
-          response.status === 409
-            ? 'Этот логин уже занят.'
-            : response.status === 401
-              ? 'Сессия истекла. Войдите снова, чтобы сохранить изменения.'
-              : 'Не удалось сохранить изменения. Проверьте поля и попробуйте ещё раз.',
+        notify(
+          response.status === 401
+            ? 'Сессия истекла. Войдите снова, чтобы сохранить изменения.'
+            : 'Не удалось сохранить изменения. Проверьте поля и попробуйте ещё раз.',
+          'error',
         )
         return
       }
@@ -82,9 +90,9 @@ export default function SettingsDialog({
       setName(updated.name)
       setUsername(updated.username)
       onSave(updated)
-      setSaved(true)
+      notify('Изменения сохранены.', 'success')
     } catch {
-      setError('Не удалось связаться с сервером.')
+      notify('Не удалось связаться с сервером.', 'error')
     } finally {
       setBusy(false)
     }
@@ -109,7 +117,6 @@ export default function SettingsDialog({
             >
               {busy ? 'Сохраняем…' : 'Сохранить'}
             </button>
-            {saved && <span role="status">Изменения сохранены.</span>}
           </>
         )
       }
@@ -151,14 +158,7 @@ export default function SettingsDialog({
         aria-labelledby="settings-tab-account"
         hidden={tab !== 'account'}
       >
-        <form
-          id="settings-account-form"
-          onSubmit={save}
-          onChange={() => {
-            setSaved(false)
-            setError('')
-          }}
-        >
+        <form id="settings-account-form" onSubmit={save}>
           <div className="auth-field">
             <label htmlFor="settings-name">
               {team.role === 'participant'
@@ -184,27 +184,32 @@ export default function SettingsDialog({
             <label htmlFor="settings-username">Логин</label>
             <input
               id="settings-username"
+              ref={usernameField}
               value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              onChange={(event) => {
+                setUsername(event.target.value)
+                setUsernameTaken(false)
+              }}
               autoComplete="username"
               required
               maxLength={30}
               pattern="[A-Za-z0-9_]{1,30}"
               disabled={busy || identityLocked}
               aria-describedby="settings-username-hint"
+              aria-invalid={usernameTaken}
             />
-            <small id="settings-username-hint">
-              До 30 английских букв, цифр и знаков подчёркивания. Для следующего
-              входа используйте новый логин.
+            <small
+              id="settings-username-hint"
+              className={usernameTaken ? 'field-error' : undefined}
+              role={usernameTaken ? 'alert' : undefined}
+            >
+              {usernameTaken
+                ? 'Этот логин уже занят.'
+                : 'До 30 английских букв, цифр и знаков подчёркивания. Для следующего входа используйте новый логин.'}
             </small>
           </div>
           {identityLocked && (
             <p role="status">Имя и логин можно изменить после матча.</p>
-          )}
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
           )}
         </form>
       </div>

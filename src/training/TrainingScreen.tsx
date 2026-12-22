@@ -3,6 +3,7 @@ import AlgorithmStatistics, {
   type AlgorithmSample,
 } from './AlgorithmStatistics'
 import NumberField from '../components/NumberField'
+import { useToast } from '../components/useToast'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArenaBoard, ArenaResults } from './ArenaBoard'
 import { arenaColors } from './arenaColors'
@@ -106,7 +107,7 @@ export default function TrainingScreen({
   const streamDuration = useRef(stepDuration)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useToast()
   const active = useRef(false)
   const current = useRef<string>(undefined)
   const pending = useRef(false)
@@ -139,21 +140,23 @@ export default function TrainingScreen({
     }
   }, [])
 
-  const perform = useCallback(async (operation: () => Promise<void>) => {
-    if (pending.current) return
-    pending.current = true
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      await operation()
-    } catch (failure) {
-      if (active.current) setError(describe(failure))
-    } finally {
-      pending.current = false
-      if (active.current) setBusy(false)
-    }
-  }, [])
+  const perform = useCallback(
+    async (operation: () => Promise<void>) => {
+      if (pending.current) return
+      pending.current = true
+      setBusy(true)
+      setError('')
+      try {
+        await operation()
+      } catch (failure) {
+        if (active.current) notify(describe(failure), 'error')
+      } finally {
+        pending.current = false
+        if (active.current) setBusy(false)
+      }
+    },
+    [notify],
+  )
 
   const receiveFrame = useCallback((frame: Run) => {
     setRun(frame)
@@ -220,7 +223,7 @@ export default function TrainingScreen({
       } else {
         completed = true
         if (message.type === 'paused') setStepMode(true)
-        if (message.type === 'error') setError(message.message)
+        if (message.type === 'error') notify(message.message, 'error')
       }
       setPlaying(false)
       setPausing(false)
@@ -245,7 +248,7 @@ export default function TrainingScreen({
       stream.current = null
       socket.close()
     }
-  }, [playing, runId, perform, receiveFrame])
+  }, [playing, runId, perform, receiveFrame, notify])
 
   function controlStream(
     command: { type: 'pause' } | { type: 'speed'; duration_ms: number },
@@ -298,7 +301,7 @@ export default function TrainingScreen({
       })
       if (!active.current) return
       setMap(result)
-      setNotice(kind === 'clear' ? 'Карта очищена.' : 'Карта готова.')
+      notify(kind === 'clear' ? 'Карта очищена.' : 'Карта готова.', 'success')
     })
   }
 
@@ -318,7 +321,7 @@ export default function TrainingScreen({
       setMap(result)
       setMapId(String(result.id))
       setMaps((all) => [{ id: result.id!, name: result.name! }, ...all])
-      setNotice('Карта сохранена.')
+      notify('Карта сохранена.', 'success')
     })
   }
 
@@ -331,7 +334,7 @@ export default function TrainingScreen({
       setConfig(result.draft.config)
       setName(result.name ?? '')
       setBots(initialBots.map((bot, index) => result.bots?.[index] ?? bot))
-      setNotice('Карта загружена.')
+      notify('Карта загружена.', 'success')
     })
   }
 
@@ -390,7 +393,7 @@ export default function TrainingScreen({
     setReviewTick(undefined)
     setStepMode(false)
     void deleteRun(id).catch((failure) => {
-      if (active.current) setError(describe(failure))
+      if (active.current) notify(describe(failure), 'error')
     })
   }
 
@@ -465,11 +468,6 @@ export default function TrainingScreen({
       {error && (
         <p className="match-error" role="alert">
           {error}
-        </p>
-      )}
-      {notice && (
-        <p className="match-muted" role="status">
-          {notice}
         </p>
       )}
       {!run && changed && (

@@ -1,6 +1,7 @@
 import DialogIcon from '../components/DialogIcon'
 import ModalDialog from '../components/ModalDialog'
 import NumberField from '../components/NumberField'
+import { useToast } from '../components/useToast'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Cell } from '../matches/socket'
 import {
@@ -124,7 +125,7 @@ export default function MapEditor({
   const [brush, setBrush] = useState<MapObject | 'erase'>('obstacle')
   const [busy, setBusy] = useState(!initial)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useToast()
   const [history, setHistory] = useState<MapEdit[]>([])
   const [undone, setUndone] = useState<MapEdit[]>([])
   const tabId = useId()
@@ -204,7 +205,6 @@ export default function MapEditor({
     const edit = captureEdit()
     setHistory((stack) => [...stack.slice(-49), edit])
     setUndone([])
-    setNotice('')
   }
 
   function resizeMap(key: 'width' | 'height', value: number | '') {
@@ -238,7 +238,6 @@ export default function MapEditor({
     setObjects(edit.objects)
     setConfig(edit.config)
     setError('')
-    setNotice('')
   }
 
   function undo() {
@@ -262,14 +261,14 @@ export default function MapEditor({
   async function request(action: () => Promise<void>) {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await action()
     } catch (failure) {
-      setError(
+      notify(
         failure instanceof Error
           ? failure.message
           : 'Не удалось обработать карту.',
+        'error',
       )
     } finally {
       setBusy(false)
@@ -322,7 +321,10 @@ export default function MapEditor({
       remember()
       setMap({ ...result, id: map?.id, name: map?.name, bots: map?.bots })
       setObjects(placements(result.arena))
-      setNotice(kind === 'clear' ? 'Карта очищена.' : 'Карта сгенерирована.')
+      notify(
+        kind === 'clear' ? 'Карта очищена.' : 'Карта сгенерирована.',
+        'success',
+      )
     })
   }
 
@@ -370,7 +372,7 @@ export default function MapEditor({
       setMap(result)
       setHistory([])
       setUndone([])
-      setNotice('Карта сохранена в «Моих картах».')
+      notify('Карта сохранена в «Моих картах».', 'success')
     })
   }
 
@@ -767,7 +769,6 @@ export default function MapEditor({
             {error}
           </p>
         )}
-        {notice && <p role="status">{notice}</p>}
         {(onCancel || onApply) && (
           <div className="match-actions map-editor-footer">
             {onCancel && (

@@ -73,7 +73,6 @@
 }
 
 .match-connection,
-.match-error,
 .match-current {
   max-width: 52rem;
   margin: 0 0 1rem;
@@ -83,7 +82,12 @@
 }
 
 .match-error {
+  max-width: 52rem;
+  margin: 0 0 0.6rem;
+  padding-inline-start: 0.6rem;
+  border-inline-start: 2px solid var(--color-accent);
   color: #83132a;
+  overflow-wrap: anywhere;
 }
 
 .match-form {

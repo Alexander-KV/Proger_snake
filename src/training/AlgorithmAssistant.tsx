@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { dismissModal } from '../components/modalMotion'
+import { useToast } from '../components/useToast'
 import type { ControllerType } from '../matches/controllerTypes'
 import './assistant.css'
 
@@ -166,7 +167,7 @@ export default function AlgorithmAssistant({
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState('')
-  const [error, setError] = useState('')
+  const notify = useToast()
 
   useEffect(() => {
     if (!visible && panel.current?.matches(':popover-open')) {
@@ -279,18 +280,26 @@ export default function AlgorithmAssistant({
     else hide()
   }
 
-  function keepExpandedFocus(event: ReactKeyboardEvent<HTMLElement>) {
-    if (!expanded || event.key !== 'Tab') return
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), textarea, [tabindex="0"]',
-    )
-    const first = controls[0]
-    const last = controls[controls.length - 1]
-    if (event.target !== (event.shiftKey ? first : last)) return
-    const next = event.shiftKey ? last : first
-    event.preventDefault()
-    next?.focus()
-  }
+  useEffect(() => {
+    const chat = panel.current
+    if (!expanded || !chat) return
+
+    function keepFocus(event: KeyboardEvent) {
+      if (event.key !== 'Tab' || !chat) return
+      const controls = chat.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), textarea, [tabindex="0"]',
+      )
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (event.target !== (event.shiftKey ? first : last)) return
+      event.preventDefault()
+      const next = event.shiftKey ? last : first
+      next?.focus()
+    }
+
+    chat.addEventListener('keydown', keepFocus)
+    return () => chat.removeEventListener('keydown', keepFocus)
+  }, [expanded])
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -300,7 +309,6 @@ export default function AlgorithmAssistant({
     const control = new AbortController()
     const turn = { role: 'user', content: question } as const
     request.current = control
-    setError('')
     setDraft('')
     setPending(question)
     try {
@@ -315,12 +323,13 @@ export default function AlgorithmAssistant({
     } catch (failure) {
       if (!control.signal.aborted) {
         setDraft(question)
-        setError(
+        notify(
           failure instanceof TypeError
             ? 'Связь с сервером прервалась. Попробуйте ещё раз.'
             : failure instanceof Error
               ? failure.message
               : 'Не удалось получить ответ.',
+          'error',
         )
       }
     } finally {
@@ -357,7 +366,6 @@ export default function AlgorithmAssistant({
         aria-modal={expanded || undefined}
         className="assistant-chat"
         data-expanded={expanded ? '' : undefined}
-        onKeyDown={keepExpandedFocus}
         onPointerDown={(event) => {
           backdropPointer.current =
             expanded && event.target === event.currentTarget
@@ -482,11 +490,6 @@ export default function AlgorithmAssistant({
                 )}
               </div>
             )}
-            {error && (
-              <p className="assistant-error" role="alert">
-                {error}
-              </p>
-            )}
             <div className="assistant-compose">
               <label htmlFor={id + '-question'}>Вопрос</label>
               {messages.length > 0 && (
@@ -496,7 +499,6 @@ export default function AlgorithmAssistant({
                   disabled={!!pending}
                   onClick={() => {
                     setMessages([])
-                    setError('')
                     input.current?.focus()
                   }}
                 >

@@ -2,6 +2,7 @@ import { matchTitle } from './title'
 import MatchStatus from './MatchStatus'
 import type { AccountRole } from '../AuthDialog'
 import { useState } from 'react'
+import { useToast } from '../components/useToast'
 import { MatchError, MatchSocket, type MatchSummary } from './socket'
 import useMatchSubscription from './useMatchSubscription'
 
@@ -23,19 +24,24 @@ export default function MatchList({
   onTraining: () => void
 }) {
   const { data, error, retry } = useMatchSubscription(socket, { view: 'list' })
-  const [actionError, setActionError] = useState<MatchError>()
+  const notify = useToast()
   const [joining, setJoining] = useState<number>()
   const [visibleCount, setVisibleCount] = useState(pageSize)
 
   async function join(id: number) {
     setJoining(id)
-    setActionError(undefined)
     try {
       const result = await socket.send('join_match', { match_id: id })
+      notify('Вы присоединились к матчу.', 'success')
       onOpen(result.id)
     } catch (failure) {
+      notify(
+        failure instanceof MatchError
+          ? failure.message
+          : 'Не удалось присоединиться к матчу.',
+        'error',
+      )
       if (failure instanceof MatchError) {
-        setActionError(failure)
         if (
           ['match_full', 'active_match', 'match_not_waiting'].includes(
             failure.code,
@@ -154,11 +160,6 @@ export default function MatchList({
 
   return (
     <>
-      {actionError && (
-        <p className="match-error" role="alert">
-          {actionError.message}
-        </p>
-      )}
       {hasCurrentMatch && (
         <p className="match-current">
           Ваша команда уже в матче.{' '}

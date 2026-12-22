@@ -1,6 +1,7 @@
 import { matchTitle } from './matches/title'
 import ModalDialog from './components/ModalDialog'
 import { closeModal } from './components/modalMotion'
+import { useToast } from './components/useToast'
 import { useEffect, useRef, useState } from 'react'
 import AccountAvatar from './AccountAvatar'
 import type { Team } from './AuthDialog'
@@ -70,8 +71,7 @@ export default function ProfileDialog({
   const [query, setQuery] = useState<{ before?: number }>({})
   const [loadingHistory, setLoadingHistory] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [photoError, setPhotoError] = useState('')
-  const [photoSaved, setPhotoSaved] = useState(false)
+  const notify = useToast()
 
   useEffect(() => {
     dialog.current?.showModal()
@@ -111,13 +111,11 @@ export default function ProfileDialog({
   }
 
   async function upload(file: File) {
-    setPhotoSaved(false)
-    setPhotoError('')
     if (
       !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
       file.size > 10 * 1024 * 1024
     ) {
-      setPhotoError('Выберите файл JPEG, PNG или WebP размером до 10 МБ.')
+      notify('Выберите файл JPEG, PNG или WebP размером до 10 МБ.', 'warning')
       return
     }
 
@@ -131,10 +129,11 @@ export default function ProfileDialog({
       })
       if (!response.ok) throw Error()
       onPhoto(await response.json())
-      setPhotoSaved(true)
+      notify('Фото сохранено.', 'success')
     } catch {
-      setPhotoError(
+      notify(
         'Не удалось загрузить фото. Проверьте файл и попробуйте ещё раз.',
+        'error',
       )
     } finally {
       setUploading(false)
@@ -183,16 +182,6 @@ export default function ProfileDialog({
               : 'Загрузить фото'}
         </button>
       </div>
-      {photoError && (
-        <p className="field-error" role="alert">
-          {photoError}
-        </p>
-      )}
-      {photoSaved && (
-        <p className="profile-login" role="status">
-          Фото сохранено.
-        </p>
-      )}
       <section
         className="profile-matches"
         aria-labelledby="profile-matches-title"

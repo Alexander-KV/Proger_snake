@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToast } from '../components/useToast'
 import QRCode from 'qrcode'
 import BroadcastLink from './BroadcastLink'
 
@@ -123,7 +124,7 @@ export default function MatchInvitation({
   const link = url.href
   const [image, setImage] = useState('')
   const [qrError, setQrError] = useState(false)
-  const [feedback, setFeedback] = useState('')
+  const notify = useToast()
 
   useEffect(() => {
     let active = true
@@ -150,14 +151,16 @@ export default function MatchInvitation({
           new ClipboardItem({ 'image/png': png }),
         ])
       }
-      setFeedback(
+      notify(
         kind === 'link' ? 'Ссылка скопирована.' : 'QR-код скопирован.',
+        'success',
       )
     } catch {
-      setFeedback(
+      notify(
         kind === 'link'
           ? 'Не удалось скопировать ссылку. Выделите её и скопируйте вручную.'
           : 'Не удалось скопировать QR-код. Можно поделиться ссылкой.',
+        'warning',
       )
     }
   }
@@ -210,9 +213,6 @@ export default function MatchInvitation({
       {qrError && (
         <p role="status">QR-код недоступен. Можно поделиться ссылкой.</p>
       )}
-      <p role="status" className="match-muted">
-        {feedback}
-      </p>
     </section>
   )
 }

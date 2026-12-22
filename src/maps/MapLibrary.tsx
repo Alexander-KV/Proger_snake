@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import ModalDialog from '../components/ModalDialog'
 import { closeModal } from '../components/modalMotion'
+import { useToast } from '../components/useToast'
 import { useEffect, useRef, useState } from 'react'
 import MatchPageHeader, { MatchBackButton } from '../matches/MatchPageHeader'
 import { snakeLimit, trainingRequest, type PreparedMap } from '../training/api'
@@ -70,7 +71,7 @@ export function MapLibrary({
   const [attempt, setAttempt] = useState(0)
   const [target, setTarget] = useState<SavedMap>()
   const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
+  const notify = useToast()
   const dialog = useRef<HTMLDialogElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
@@ -91,17 +92,18 @@ export function MapLibrary({
   async function deleteMap() {
     if (!target || deleting) return
     setDeleting(true)
-    setDeleteError('')
     try {
       await trainingRequest(`/maps/${target.id}`, { method: 'DELETE' })
       setMaps((previous) => previous?.filter((map) => map.id !== target.id))
       await closeModal(dialog.current)
       list.current?.focus()
+      notify(`Карта «${target.name}» удалена.`, 'success')
     } catch (failure) {
-      setDeleteError(
+      notify(
         failure instanceof Error
           ? failure.message
           : 'Не удалось удалить карту.',
+        'error',
       )
     } finally {
       setDeleting(false)
@@ -176,7 +178,6 @@ export function MapLibrary({
                         aria-label={`Удалить карту «${map.name}»`}
                         onClick={() => {
                           setTarget(map)
-                          setDeleteError('')
                           dialog.current?.showModal()
                         }}
                       >
@@ -218,11 +219,6 @@ export function MapLibrary({
           <p id="map-delete-description">
             Карта «{target?.name}» будет удалена из ваших карт.
           </p>
-          {deleteError && (
-            <p role="alert" className="field-error">
-              {deleteError}
-            </p>
-          )}
         </ModalDialog>
       )}
     </div>

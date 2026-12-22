@@ -19,6 +19,7 @@ import {
 } from '../matches/socket'
 import { AlgorithmEditor, template } from './AlgorithmEditor'
 import AlgorithmAssistant from './AlgorithmAssistant'
+import { useToast } from '../components/useToast'
 import AlgorithmHelp from './AlgorithmHelp'
 import { MatchRules } from '../matches/MatchGuide'
 import {
@@ -232,8 +233,7 @@ export default function AlgorithmWorkspace({
   const [modelId, setModelId] = useState(matchVersion?.model_id)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
-  const [actionError, setActionError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useToast()
   const [checked, setChecked] = useState<{
     source: string
     result: Validation
@@ -269,16 +269,19 @@ export default function AlgorithmWorkspace({
   async function act(action: string, payload: object, id?: string) {
     if (!socket || !data) return false
     setBusy(true)
-    setNotice('')
-    setActionError('')
     try {
       await socket.send(action, { match_id: data.id, ...payload }, id)
+      if (action === 'select_version')
+        notify('Версия выбрана для раунда.', 'success')
+      if (action === 'rename_version')
+        notify('Название версии сохранено.', 'success')
       return true
     } catch (failure) {
-      setActionError(
+      notify(
         failure instanceof Error
           ? failure.message
           : 'Не удалось сохранить изменение.',
+        'error',
       )
       return false
     } finally {
@@ -293,7 +296,7 @@ export default function AlgorithmWorkspace({
       submission.current = { id: requestId(), source: fingerprint }
     if (await act('submit_version', payload, submission.current.id)) {
       submission.current = undefined
-      setNotice('Версия отправлена.')
+      notify('Версия отправлена.', 'success')
     }
   }
 
@@ -313,14 +316,10 @@ export default function AlgorithmWorkspace({
     if (controllerMode === mode) return
     setControllerMode(mode)
     setTraining(!data)
-    setNotice('')
-    setActionError('')
   }
 
   async function check() {
     setChecking(true)
-    setActionError('')
-    setNotice('')
     setChecked(undefined)
     try {
       const result = await trainingRequest<Validation>('/validate', {
@@ -329,8 +328,9 @@ export default function AlgorithmWorkspace({
       })
       setChecked({ source, result })
     } catch (failure) {
-      setActionError(
+      notify(
         failure instanceof Error ? failure.message : 'Проверка недоступна.',
+        'error',
       )
     } finally {
       setChecking(false)
@@ -402,13 +402,6 @@ export default function AlgorithmWorkspace({
           Справка <DialogIcon />
         </button>
       </div>
-      {(tab === 'versions' ||
-        (tab === 'editor' && controllerMode !== 'neural')) &&
-        actionError && (
-          <p className="match-error" role="alert">
-            {actionError}
-          </p>
-        )}
       <div
         id="preparation-panel-editor"
         role={data ? 'tabpanel' : undefined}
@@ -466,14 +459,12 @@ export default function AlgorithmWorkspace({
               onChoose={(id) => {
                 setModelId(id)
                 if (data) setTraining(false)
-                setActionError('')
               }}
               match={
                 data
                   ? {
                       selectedModelId: selectedVersion?.model_id,
                       canSubmit: online && !busy,
-                      submitError: actionError,
                       onSubmit: submitModel,
                       training,
                       onTraining: () => setTraining(!training),
@@ -488,7 +479,6 @@ export default function AlgorithmWorkspace({
                   program={blocks}
                   onChange={(program) => {
                     setBlocks(assignRuleColors(program))
-                    setNotice('')
                   }}
                 />
               ) : (
@@ -543,11 +533,6 @@ export default function AlgorithmWorkspace({
                       : 'Открыть тестовую карту'}
                   </button>
                 </div>
-              )}
-              {notice && (
-                <p role="status" className="match-muted">
-                  {notice}
-                </p>
               )}
               {controllerMode === 'python' && validation?.ok && (
                 <p role="status">На контрольном снимке решение корректно.</p>
@@ -608,9 +593,7 @@ export default function AlgorithmWorkspace({
                         if (version.blocks) {
                           chooseController('blocks')
                           setBlocks(assignRuleColors(version.blocks))
-                          setNotice(
-                            `Блоки «${version.name}» открыты в редакторе.`,
-                          )
+                          notify(`Блоки «${version.name}» открыты в редакторе.`)
                         } else if (version.model_id !== undefined) {
                           chooseController('neural')
                           setTraining(false)
@@ -618,7 +601,7 @@ export default function AlgorithmWorkspace({
                         } else {
                           chooseController('python')
                           setSource(version.source)
-                          setNotice(`Код «${version.name}» открыт в редакторе.`)
+                          notify(`Код «${version.name}» открыт в редакторе.`)
                           requestAnimationFrame(() => editor.current?.focus())
                         }
                       }}

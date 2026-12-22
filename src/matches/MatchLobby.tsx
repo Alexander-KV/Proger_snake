@@ -1,5 +1,6 @@
 import ModalDialog from '../components/ModalDialog'
 import { closeModal } from '../components/modalMotion'
+import { useToast } from '../components/useToast'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { ArenaResults } from '../training/ArenaBoard'
 import MatchArena, { MatchScores } from './MatchArena'
@@ -70,7 +71,7 @@ function MatchLobbyContent({
     data && 'participants' in data ? data : undefined,
   )
   const [busy, setBusy] = useState(false)
-  const [actionError, setActionError] = useState('')
+  const notify = useToast()
   const [archivedNumber, setArchivedNumber] = useState<number>()
   const [tab, setTab] = useState<
     'lobby' | 'teams' | 'share' | 'help' | 'history' | 'map' | 'statistics'
@@ -98,13 +99,21 @@ function MatchLobbyContent({
     payload: object = {},
   ) {
     setBusy(true)
-    setActionError('')
     try {
       await socket.send(action, { match_id: matchId, ...payload })
+      if (action === 'join_match')
+        notify('Вы присоединились к матчу.', 'success')
+      if (action === 'leave_match') notify('Вы вышли из матча.')
+      if (action === 'close_match') notify('Матч закрыт.')
       if (action === 'leave_match' || action === 'close_match') onBack()
       return true
     } catch (error) {
-      if (error instanceof MatchError) setActionError(error.message)
+      notify(
+        error instanceof MatchError
+          ? error.message
+          : 'Не удалось выполнить действие. Попробуйте ещё раз.',
+        'error',
+      )
       return false
     } finally {
       setBusy(false)
@@ -245,20 +254,17 @@ function MatchLobbyContent({
           data={data}
           disabled={busy || !online}
           onStart={() => {
-            setActionError('')
             preparationDialog.current?.showModal()
           }}
           onStartEarly={() => {
             earlyStartDialog.current?.showModal()
           }}
           onPausePreparation={() => {
-            setActionError('')
             pausePreparationDialog.current?.showModal()
           }}
           onResumePreparation={() => void act('resume_preparation')}
           onCancelCountdown={() => void act('cancel_countdown')}
           onCancelMatch={() => {
-            setActionError('')
             dialog.current?.showModal()
           }}
         />
@@ -282,7 +288,6 @@ function MatchLobbyContent({
           type="button"
           disabled={busy || !online}
           onClick={() => {
-            setActionError('')
             leaveDialog.current?.showModal()
           }}
         >
@@ -429,11 +434,6 @@ function MatchLobbyContent({
   const roster = (
     <section className="match-roster" aria-labelledby="match-roster-title">
       {rosterDetails}
-      {actionError && (
-        <p className="match-error" role="alert">
-          {actionError}
-        </p>
-      )}
       {isOrganizer && onBreak && (
         <section className="match-controls">
           <h3>Управление перерывом</h3>
@@ -604,11 +604,6 @@ function MatchLobbyContent({
         >
           {activeTab === 'map' && (
             <>
-              {actionError && (
-                <p className="match-error" role="alert">
-                  {actionError}
-                </p>
-              )}
               <NextRoundSettings
                 key={onBreak ? 'break' : 'preparation'}
                 data={data}
@@ -692,14 +687,7 @@ function MatchLobbyContent({
         )}
 
         {separateTeams ? (
-          <div className="lobby-management">
-            {actionError && (
-              <p className="match-error" role="alert">
-                {actionError}
-              </p>
-            )}
-            {matchManagement}
-          </div>
+          <div className="lobby-management">{matchManagement}</div>
         ) : participantPreparing ? (
           <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
             <AlgorithmWorkspace
@@ -713,11 +701,6 @@ function MatchLobbyContent({
                 <>
                   {matchSettings}
                   <LobbyTeams data={data} />
-                  {actionError && (
-                    <p className="match-error" role="alert">
-                      {actionError}
-                    </p>
-                  )}
                   {myColor && (
                     <SnakeSkinMenu
                       color={myColor}
@@ -766,11 +749,6 @@ function MatchLobbyContent({
               окончании таймера раунд начнётся автоматически, если алгоритмы
               отправят хотя бы {data.minimum_players} команды.
             </p>
-            {actionError && (
-              <p className="match-error" role="alert">
-                {actionError}
-              </p>
-            )}
           </ModalDialog>
         )}
         {organizerPreparing && (
@@ -801,11 +779,6 @@ function MatchLobbyContent({
               редактор снова станет доступен командам после возобновления
               подготовки.
             </p>
-            {actionError && (
-              <p className="match-error" role="alert">
-                {actionError}
-              </p>
-            )}
           </ModalDialog>
         )}
         {organizerPreparing && (
@@ -851,11 +824,6 @@ function MatchLobbyContent({
                   ' При досрочном запуске раунд закончится без игры.'}
               </p>
             )}
-            {actionError && (
-              <p className="match-error" role="alert">
-                {actionError}
-              </p>
-            )}
           </ModalDialog>
         )}
         {isParticipant && waiting && (
@@ -882,11 +850,6 @@ function MatchLobbyContent({
               Ваше место освободится. Присоединиться снова можно, пока матч
               открыт и есть свободное место.
             </p>
-            {actionError && (
-              <p className="match-error" role="alert">
-                {actionError}
-              </p>
-            )}
           </ModalDialog>
         )}
         {isOrganizer && !finished && (
@@ -915,11 +878,6 @@ function MatchLobbyContent({
                 ? 'Результаты сыгранных раундов сохранятся.'
                 : 'Все команды смогут присоединиться к другому матчу.'}
             </p>
-            {actionError && (
-              <p className="match-error" role="alert">
-                {actionError}
-              </p>
-            )}
           </ModalDialog>
         )}
       </div>

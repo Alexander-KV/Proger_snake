@@ -1,0 +1,126 @@
+.toast-viewport {
+  position: fixed;
+  inset: auto auto max(0.75rem, env(safe-area-inset-bottom))
+    max(0.75rem, env(safe-area-inset-left));
+  z-index: 100;
+  width: min(23rem, calc(100vw - 1.5rem));
+  max-height: 65dvh;
+  margin: 0;
+  padding: 0.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  overflow: auto;
+  pointer-events: none;
+}
+
+.toast-viewport:popover-open {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.toast {
+  --toast-accent: #365976;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.6rem 0.55rem 0.6rem 0.75rem;
+  border: 1px solid #d7d2d4;
+  border-inline-start: 3px solid var(--toast-accent);
+  background: white;
+  box-shadow: 0 0.3rem 1rem #19191d26;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+
+.toast-success {
+  --toast-accent: #257246;
+}
+.toast-warning {
+  --toast-accent: #785219;
+}
+.toast-error {
+  --toast-accent: var(--color-accent);
+}
+
+.toast-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.08rem;
+  border-radius: 50%;
+  background: var(--toast-accent);
+  color: white;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.toast-icon::before {
+  content: 'i';
+}
+
+.toast-success .toast-icon::before {
+  inline-size: 0.6rem;
+  block-size: 0.35rem;
+  border-inline-start: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: translateY(-0.05rem) rotate(-45deg);
+  content: '';
+}
+
+.toast-warning .toast-icon {
+  padding-block-start: 0.25rem;
+  border-radius: 0;
+  background: #f6c453;
+  color: #382701;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.toast-warning .toast-icon::before {
+  content: '!';
+}
+
+.toast-error .toast-icon::before {
+  font-size: 1.125rem;
+  content: '×';
+}
+
+.toast strong {
+  color: var(--toast-accent);
+}
+.toast p {
+  margin: 0.16rem 0 0;
+}
+
+.toast-close {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: #f8f4f5;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.toast-close:is(:hover, :focus-visible) {
+  background: #f7dfe5;
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: toast-enter 160ms ease-out both;
+  }
+
+  @keyframes toast-enter {
+    from {
+      opacity: 0;
+      transform: translateY(0.3rem);
+    }
+  }
+}

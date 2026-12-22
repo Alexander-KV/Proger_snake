@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import modelGuide from '../../docs/contracts/neural-model.md?url'
 import type { AlgorithmIssue } from '../training/api'
+import { useToast } from '../components/useToast'
 import './neural.css'
 
 type Model = {
@@ -20,7 +21,6 @@ type ModelCheck = {
 type MatchActions = {
   selectedModelId: number | undefined
   canSubmit: boolean
-  submitError: string
   onSubmit: (id: number) => Promise<boolean>
   training: boolean
   onTraining: () => void
@@ -69,8 +69,7 @@ export default function NeuralWorkspace({
   const [retry, setRetry] = useState(0)
   const [busy, setBusy] = useState(false)
   const [libraryError, setLibraryError] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useToast()
   const [checked, setChecked] = useState<{ id: number; result: ModelCheck }>()
   const fileInputId = useId()
   const listRequest = useRef<AbortController>(null)
@@ -98,12 +97,10 @@ export default function NeuralWorkspace({
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
-    setError('')
-    setNotice('')
     try {
       await action()
     } catch (failure) {
-      setError(describeError(failure))
+      notify(describeError(failure), 'error')
     } finally {
       setBusy(false)
     }
@@ -124,10 +121,11 @@ export default function NeuralWorkspace({
       setModels((previous) => [saved, ...(previous ?? [])])
       onChoose(saved.id)
       setChecked(undefined)
-      setNotice(
+      notify(
         match
           ? 'Модель загружена. Нажмите «Использовать в матче», чтобы отправить её на раунд.'
           : 'Модель загружена и выбрана для тренировки.',
+        'success',
       )
     })
   }
@@ -188,8 +186,6 @@ export default function NeuralWorkspace({
               onChoose(
                 event.target.value ? Number(event.target.value) : undefined,
               )
-              setNotice('')
-              setError('')
               setChecked(undefined)
             }}
           >
@@ -251,7 +247,7 @@ export default function NeuralWorkspace({
                     void perform(async () => {
                       await request<Model>(teamId, `/${model.id}`)
                       if (await match.onSubmit(model.id))
-                        setNotice('Модель выбрана для матча.')
+                        notify('Модель выбрана для матча.', 'success')
                     })
                   }
                 >
@@ -282,7 +278,7 @@ export default function NeuralWorkspace({
                   )
                   onChoose(undefined)
                   setChecked(undefined)
-                  setNotice('Модель удалена.')
+                  notify('Модель удалена.', 'success')
                 })
               }
             >
@@ -292,12 +288,6 @@ export default function NeuralWorkspace({
         </div>
       )}
       {busy && <p role="status">Выполняем запрос…</p>}
-      {notice && <p role="status">{notice}</p>}
-      {(error || match?.submitError) && (
-        <p className="match-error" role="alert">
-          {error || match?.submitError}
-        </p>
-      )}
       {check?.error && (
         <p className="match-error" role="alert">
           {check.error.message}
