@@ -419,9 +419,10 @@ export default function AlgorithmWorkspace({
         <section className="algorithm-panel" aria-labelledby="algorithm-title">
           <div className="training-heading">
             <h3 id="algorithm-title">Алгоритм команды</h3>
-            {controllerMode === 'python' && (
-              <AlgorithmAssistant visible={tab === 'editor'} />
-            )}
+            <AlgorithmAssistant
+              visible={tab === 'editor'}
+              controller={controllerMode}
+            />
           </div>
           {allowedControllers.length > 1 ? (
             <fieldset className="controller-switch">

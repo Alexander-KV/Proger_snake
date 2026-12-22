@@ -84,9 +84,31 @@ def test_chat_uses_safe_payload_and_refreshes_token(settings, tmp_path, monkeypa
         ]
         payload = sent[-1][1]
         assert payload["messages"][0]["role"] == "system"
-        assert "allowed_directions" in payload["messages"][0]["content"]
+        context = payload["messages"][0]["content"]
+        for expected in (
+            "Источник: docs/assistant-knowledge.md",
+            "## Правила игры",
+            "## Блоки и пример схемы",
+            "python.exe -m ml.train",
+            "Источник: docs/contracts/algorithm.md",
+            "allowed_directions",
+            "Источник: docs/contracts/neural-model.md",
+            "[48, 64, 64, 4]",
+            "Источник: docs/contracts/match-ticks.md",
+        ):
+            assert expected in context
         assert payload["messages"][1:] == question["messages"]
         assert "testing-key" not in json.dumps(payload)
+
+
+def test_missing_knowledge_only_disables_assistant(settings, tmp_path, monkeypatch):
+    settings.write_text("GIGACHAT_AUTH_KEY=testing-key\n", encoding="utf-8")
+    monkeypatch.setattr(assistant, "DOCS_PATH", tmp_path)
+    with TestClient(create_app(tmp_path / "arena.db")) as client:
+        register(client)
+        assert client.get("/api/auth/me").status_code == 200
+        assert client.get("/api/assistant/status").json() == {"available": False}
+        assert client.post("/api/assistant/chat", json=question).status_code == 503
 
 
 def test_chat_rejects_bad_history_and_limits_team_requests(

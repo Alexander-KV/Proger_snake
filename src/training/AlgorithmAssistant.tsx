@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { dismissModal } from '../components/modalMotion'
+import type { ControllerType } from '../matches/controllerTypes'
 import './assistant.css'
 
 type Message = { role: 'user' | 'assistant'; content: string }
@@ -20,21 +21,42 @@ const moveKeys: Partial<Record<string, readonly [number, number]>> = {
   ArrowRight: [16, 0],
 }
 
-const examples = [
-  [
-    'Первый алгоритм',
-    'Покажи простой первый алгоритм для змейки и объясни, как проверить его на тренировке.',
+const examples = {
+  python: [
+    [
+      'Первый алгоритм',
+      'Покажи простой алгоритм Python и шаги для его проверки.',
+    ],
+    [
+      'Вода и повороты',
+      'Как обработать водный полушаг в decide(state, memory)?',
+    ],
   ],
-  [
-    'Безопасный ход',
-    'Как выбрать ход, чтобы змейка не врезалась в стену или в своё тело?',
+  blocks: [
+    [
+      'Первая схема',
+      'Как собрать первый алгоритм из блоков «Если → То» и «Иначе»?',
+    ],
+    ['Баллы за ход', 'Как работают баллы за ход и какие веса попробовать?'],
   ],
-  ['Поиск еды', 'Как выбрать ближайшую еду и обойти препятствия?'],
-] as const
+  neural: [
+    [
+      'Обучить модель',
+      'Как обучить нейросеть для Snake Arena и что такое награда?',
+    ],
+    [
+      'Загрузить .snakeai',
+      'Как экспортировать ZIP в .snakeai и отправить модель в матч?',
+    ],
+  ],
+} as const satisfies Record<
+  ControllerType,
+  readonly (readonly [string, string])[]
+>
 
 const statusText = {
   checking: 'Проверяем подключение…',
-  disabled: 'GigaChat ещё не подключён на сервере. Обратитесь к организатору.',
+  disabled: 'ИИ-помощник сейчас недоступен. Обратитесь к организатору.',
   offline: 'Не удалось связаться с помощником.',
 }
 
@@ -119,7 +141,13 @@ function Reply({ text }: { text: string }) {
   })
 }
 
-export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
+export default function AlgorithmAssistant({
+  visible,
+  controller,
+}: {
+  visible: boolean
+  controller: ControllerType
+}) {
   const id = useId()
   const launcher = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
@@ -407,12 +435,10 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
             </div>
             {thread.length === 0 && (
               <div className="assistant-intro">
-                <p>
-                  Спросите про стратегию, код Python или ошибку на тренировке.
-                </p>
+                <p>Спросите про правила, алгоритмы или обучение нейросети.</p>
                 {connection === 'ready' && (
                   <div className="assistant-examples">
-                    {examples.map(([label, prompt]) => (
+                    {examples[controller].map(([label, prompt]) => (
                       <button
                         type="button"
                         className="match-button"
@@ -487,7 +513,7 @@ export default function AlgorithmAssistant({ visible }: { visible: boolean }) {
               readOnly={!!pending}
               aria-describedby={id + '-notice'}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Например, как не попасть в тупик?"
+              placeholder="Введите вопрос о Snake Arena"
             />
             <div className="assistant-send">
               <p id={id + '-notice'}>Сообщения чата передаются GigaChat.</p>
