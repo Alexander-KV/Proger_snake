@@ -567,21 +567,59 @@ const sidebarMinWidth = 176
 const sidebarMaxWidth = 480
 
 type Chat = { id: number; name?: string; messages: Message[]; draft: string }
+type ChatState = { chats: Chat[]; activeId: number }
 
-function chatTitle(chat: Chat, pending?: { id: number; message: Message }) {
-  return (
-    chat.name ??
-    chat.messages[0]?.content ??
-    (chat.id === pending?.id ? pending.message.content : 'Новый чат')
-  )
+function loadChats(storageKey: string): ChatState {
+  try {
+    const saved: Partial<ChatState> | null = JSON.parse(
+      localStorage.getItem(storageKey) ?? 'null',
+    )
+    if (Array.isArray(saved?.chats)) {
+      const chats = saved.chats.filter(
+        (chat) =>
+          chat &&
+          Number.isSafeInteger(chat.id) &&
+          typeof chat.draft === 'string' &&
+          (chat.name === undefined || typeof chat.name === 'string') &&
+          Array.isArray(chat.messages) &&
+          chat.messages.every(
+            (message) =>
+              message &&
+              (message.role === 'user' || message.role === 'assistant') &&
+              typeof message.content === 'string',
+          ),
+      )
+      if (chats.length) {
+        const active = chats.find((chat) => chat.id === saved.activeId)
+        return { chats, activeId: (active ?? chats[chats.length - 1]).id }
+      }
+    }
+  } catch {
+    // Без доступа к хранилищу чаты доступны в пределах открытой страницы.
+  }
+  return { chats: [{ id: 1, messages: [], draft: '' }], activeId: 1 }
 }
 
-export function AssistantWorkspace({ visible }: { visible: boolean }) {
+function chatTitle(chat: Chat) {
+  return chat.name ?? chat.messages[0]?.content ?? 'Новый чат'
+}
+
+export function AssistantWorkspace({
+  visible,
+  storageKey,
+}: {
+  visible: boolean
+  storageKey: string
+}) {
   const id = useId()
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
+  const lastScrolledChat = useRef<{
+    id: number
+    history: Message[]
+    pending?: Message
+  }>(null)
   const request = useRef<AbortController>(null)
-  const nextId = useRef(2)
   const workspace = useRef<HTMLDivElement>(null)
   const chatTarget = useRef<number>(null)
   const resizeStart = useRef<{ x: number; width: number }>(null)
@@ -590,14 +628,16 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
   const deleteDialog = useRef<HTMLDialogElement>(null)
   const renameInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
-  const [chats, setChats] = useState<Chat[]>([
-    { id: 1, messages: [], draft: '' },
-  ])
-  const [activeId, setActiveId] = useState(1)
+  const [chatState, setChatState] = useState(() => loadChats(storageKey))
+  const { chats, activeId } = chatState
+  const nextId = useRef(
+    chats.reduce((max, chat) => Math.max(max, chat.id), 0) + 1,
+  )
   const [connection, setConnection] = useState<Connection>('checking')
   const [checkCount, setCheckCount] = useState(0)
   const [pending, setPending] = useState<{ id: number; message: Message }>()
   const [failure, setFailure] = useState<{ id: number; text: string }>()
+  const history = chats.filter((item) => item.messages.length > 0)
   const chat = chats.find((item) => item.id === activeId)!
   const waiting = pending?.id === activeId
   const messages = waiting ? [...chat.messages, pending.message] : chat.messages
@@ -616,24 +656,56 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
     return () => control.abort()
   }, [visible, checkCount])
 
-  useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
-    if (visible && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [visible, activeId, chat.messages, pending])
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(chatState))
+    } catch {
+      // Переписка остаётся доступной на открытой странице.
+    }
+  }, [storageKey, chatState])
+
+  useEffect(() => () => request.current?.abort(), [])
+  const pendingMessage = waiting ? pending.message : undefined
+  useEffect(() => {
+    if (!visible || !log.current) return
+    const previous = lastScrolledChat.current
+    if (
+      previous?.id === activeId &&
+      previous.history === chat.messages &&
+      previous.pending === pendingMessage
+    )
+      return
+    log.current.scrollTop = log.current.scrollHeight
+    lastScrolledChat.current = {
+      id: activeId,
+      history: chat.messages,
+      pending: pendingMessage,
+    }
+  }, [visible, activeId, chat.messages, pendingMessage])
 
   function updateChat(
     chatId: number,
     update: Partial<Pick<Chat, 'name' | 'messages' | 'draft'>>,
   ) {
-    setChats((items) =>
-      items.map((item) => (item.id === chatId ? { ...item, ...update } : item)),
-    )
+    setChatState((state) => ({
+      ...state,
+      chats: state.chats.map((item) =>
+        item.id === chatId ? { ...item, ...update } : item,
+      ),
+    }))
   }
 
   function newChat() {
     const chatId = nextId.current++
-    setChats((items) => [...items, { id: chatId, messages: [], draft: '' }])
-    setActiveId(chatId)
+    setChatState((state) => ({
+      activeId: chatId,
+      chats: [
+        ...state.chats.filter(
+          (item) => item.messages.length > 0 || item.id === pending?.id,
+        ),
+        { id: chatId, messages: [], draft: '' },
+      ],
+    }))
     input.current?.focus()
   }
 
@@ -649,7 +721,7 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
 
   function openRename(item: Chat) {
     chatTarget.current = item.id
-    setName(chatTitle(item, pending).slice(0, 80))
+    setName(chatTitle(item).slice(0, 80))
     renameDialog.current?.showModal()
     renameInput.current?.focus()
     renameInput.current?.select()
@@ -671,16 +743,15 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
       !(await closeModal(deleteDialog.current))
     )
       return
-    const next = chats.findLast((item) => item.id !== target) ?? {
-      id: nextId.current++,
-      messages: [],
-      draft: '',
-    }
-    setChats((items) => {
-      const remaining = items.filter((item) => item.id !== target)
-      return remaining.length ? remaining : [next]
+    const empty = { id: nextId.current++, messages: [], draft: '' }
+    setChatState((state) => {
+      const remaining = state.chats.filter((item) => item.id !== target)
+      const next = remaining.at(-1) ?? empty
+      return {
+        chats: remaining.length ? remaining : [next],
+        activeId: state.activeId === target ? next.id : state.activeId,
+      }
     })
-    setActiveId((current) => (current === target ? next.id : current))
     setFailure((current) => (current?.id === target ? undefined : current))
   }
 
@@ -693,7 +764,6 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
     request.current = control
     setFailure(undefined)
     setPending({ id: chat.id, message })
-    updateChat(chat.id, { draft: '' })
     try {
       const { answer } = await assistantRequest<{ answer: string }>(
         'chat',
@@ -702,6 +772,7 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
       )
       if (!control.signal.aborted)
         updateChat(chat.id, {
+          draft: '',
           messages: [
             ...chat.messages,
             message,
@@ -710,7 +781,6 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
         })
     } catch (error) {
       if (!control.signal.aborted) {
-        updateChat(chat.id, { draft: content })
         setFailure({
           id: chat.id,
           text:
@@ -742,13 +812,30 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
       >
         <div className="assistant-sidebar-header">
           <h3 id={id + '-chats'}>Чаты</h3>
-          <button type="button" className="match-button" onClick={newChat}>
-            <span aria-hidden="true">+</span> Новый чат
+          <button
+            type="button"
+            className="match-button is-primary"
+            aria-label="Новый чат"
+            title="Новый чат"
+            onClick={newChat}
+          >
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
           </button>
         </div>
         <ul>
-          {chats.map((item) => {
-            const title = chatTitle(item, pending)
+          {history.map((item) => {
+            const title = chatTitle(item)
             return (
               <li key={item.id}>
                 <button
@@ -756,7 +843,9 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
                   className="assistant-chat-select"
                   title={title}
                   aria-current={item.id === activeId ? 'true' : undefined}
-                  onClick={() => setActiveId(item.id)}
+                  onClick={() =>
+                    setChatState((state) => ({ ...state, activeId: item.id }))
+                  }
                 >
                   <svg
                     aria-hidden="true"
@@ -959,11 +1048,21 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
             <textarea
               ref={input}
               id={id}
-              value={chat.draft}
+              value={waiting ? '' : chat.draft}
               rows={1}
               maxLength={6000}
               readOnly={waiting}
-              aria-describedby={id + '-notice'}
+              aria-describedby={`${id}-notice ${id}-shortcuts`}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== 'Enter' ||
+                  event.shiftKey ||
+                  event.nativeEvent.isComposing
+                )
+                  return
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }}
               onChange={(event) =>
                 updateChat(activeId, { draft: event.target.value })
               }
@@ -993,9 +1092,12 @@ export function AssistantWorkspace({ visible }: { visible: boolean }) {
               </svg>
             </button>
           </div>
-          <p id={id + '-notice'} className="match-muted">
-            Сообщения чата передаются GigaChat.
-          </p>
+          <div className="assistant-composer-caption match-muted">
+            <p id={id + '-notice'}>Сообщения чата передаются GigaChat.</p>
+            <p id={id + '-shortcuts'}>
+              Enter — отправить · Shift+Enter — новая строка
+            </p>
+          </div>
         </form>
       </div>
       <ModalDialog

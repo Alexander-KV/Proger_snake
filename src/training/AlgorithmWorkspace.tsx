@@ -675,7 +675,11 @@ export default function AlgorithmWorkspace({
           aria-labelledby="preparation-tab-assistant"
           hidden={tab !== 'assistant'}
         >
-          <AssistantWorkspace visible={tab === 'assistant'} />
+          <AssistantWorkspace
+            key={key}
+            storageKey={`${key}-assistant-chats`}
+            visible={tab === 'assistant'}
+          />
         </section>
       )}
       <ModalDialog
