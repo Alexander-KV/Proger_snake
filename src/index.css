@@ -27,6 +27,19 @@ body {
   margin: 0;
   min-width: 320px;
 }
+/* Подписи полей и заголовки таблиц используют основной цвет темы. */
+:where(label, legend, th, dt, [role='columnheader'], [role='rowheader']) {
+  color: var(--primary-text, var(--color-ink));
+}
+
+:where(
+  .match-controller-options label,
+  .controller-switch label,
+  .auth-role-options span
+) {
+  --control-hover-color: var(--primary-text, var(--color-ink));
+}
+
 button,
 a {
   -webkit-tap-highlight-color: transparent;

@@ -8,6 +8,7 @@
   --line: color-mix(in srgb, var(--light) 21%, transparent);
   --muted: color-mix(in srgb, var(--text) 76%, var(--panel));
   --color-accent: var(--light);
+  --primary-text: var(--text);
   color: var(--text);
   color-scheme: dark;
   background:
@@ -497,9 +498,6 @@
   }
 }
 
-.broadcast-grid .match-table thead {
-  color: var(--muted);
-}
 .broadcast-grid .match-table [data-outcome='winner'] {
   background: var(--line);
 }

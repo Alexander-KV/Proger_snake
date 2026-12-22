@@ -240,10 +240,6 @@
   white-space: nowrap;
 }
 
-.match-table thead {
-  color: #5e585c;
-}
-
 .match-table tr {
   border-block: 1px solid #d7d2d4;
 }
@@ -775,7 +771,6 @@
 }
 
 .lobby-overview dt {
-  color: #5e585c;
   font-size: 0.875rem;
 }
 
@@ -844,7 +839,6 @@
 
 .lobby-team-table thead {
   background: #f8f4f5;
-  color: #5e585c;
   font-size: 0.875rem;
 }
 
