@@ -121,6 +121,7 @@ export type MatchLobbyData = MatchSummary & {
   algorithm_error: AlgorithmIssue | null
   runner_waiting: boolean
   minimum_players: number
+  countdown_remaining_seconds?: number | null
   starts_at: number | null
   round_started_at: number | null
   server_time: number

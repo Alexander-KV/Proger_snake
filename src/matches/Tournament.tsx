@@ -4,8 +4,8 @@ import { EventLayer, Lineup, Victory } from './ShowEffects'
 import { useStudio } from './Studio'
 import { arenaColors } from '../training/arenaColors'
 import { useRef, useState } from 'react'
-import MatchCountdown from './MatchCountdown'
-import MatchPlaybackControls from './MatchPlaybackControls'
+import MatchCountdown, { CountdownPausedNotice } from './MatchCountdown'
+import RoundReplayControls from './RoundReplayControls'
 import PreparationClock from './PreparationClock'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
 import type { MatchLobbyData, RoundResult } from './socket'
@@ -212,6 +212,11 @@ export function Broadcast({
             : 'Восстанавливаем подключение…'}
         </p>
       )}
+      {!replay &&
+        data.status === 'countdown' &&
+        data.countdown_remaining_seconds != null && (
+          <CountdownPausedNotice remaining={data.countdown_remaining_seconds} />
+        )}
       <BroadcastRound
         key={replay ? `replay-${replay.number}` : `live-${data.round_number}`}
         data={data}
@@ -343,12 +348,15 @@ function BroadcastRound({
             snakeColors={data.snake_colors}
             snakeSkins={skins}
             controls={
-              replay ? (
+              replay &&
+              playback.available &&
+              data.arena &&
+              data.first_replay_tick !== null ? (
                 <div className="cast-replay-controls">
-                  <MatchPlaybackControls
-                    data={data}
+                  <RoundReplayControls
+                    firstTick={data.first_replay_tick}
+                    finalArena={data.arena}
                     playback={playback}
-                    replay
                   />
                 </div>
               ) : null

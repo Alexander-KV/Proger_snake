@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useToast } from '../components/useToast'
 import NumberField from '../components/NumberField'
 import { MapCard, MapLibrary } from '../maps/MapLibrary'
@@ -107,11 +107,11 @@ export default function NextRoundSettings({
       </h2>
       {!mapOnly && (
         <fieldset
-          className="match-settings"
+          className="match-settings match-round-parameters"
           disabled={disabled || panel === 'selected'}
         >
           <NumberField
-            label="Лимит тиков"
+            label="Лимит тактов"
             min={1}
             max={1000}
             required
@@ -128,19 +128,19 @@ export default function NextRoundSettings({
           />
         </fieldset>
       )}
-      <div className="match-round-map-columns">
+      <section className="match-round-map-section" aria-label="Настройка карты">
         <fieldset
           className="match-round-map-choices"
           disabled={disabled}
-          aria-label="Выбор способа настройки карты"
+          aria-label="Выбор карты"
         >
           <button
             type="button"
             className="match-button"
-            aria-pressed={panel === 'create'}
-            onClick={() => setPanel('create')}
+            aria-pressed={panel === 'standard'}
+            onClick={() => selectMap(undefined)}
           >
-            Создать карту
+            Стандартная карта
           </button>
           <button
             type="button"
@@ -153,31 +153,19 @@ export default function NextRoundSettings({
           <button
             type="button"
             className="match-button"
-            aria-pressed={panel === 'standard'}
-            onClick={() => {
-              setMap(null)
-              setPanel('standard')
-            }}
+            aria-pressed={panel === 'create'}
+            onClick={() => setPanel('create')}
           >
-            Стандартная карта
+            Создать карту
           </button>
-          <div className="match-round-map-save">
-            <button
-              type="button"
-              className="match-button"
-              aria-pressed={panel === 'selected'}
-              onClick={() => setPanel('selected')}
-            >
-              Выбранная карта
-            </button>
-            <button
-              type="submit"
-              className="match-button is-primary"
-              disabled={!dirty || !canSave}
-            >
-              {mapOnly ? 'Сохранить карту' : 'Сохранить настройки'}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="match-button"
+            aria-pressed={panel === 'selected'}
+            onClick={() => setPanel('selected')}
+          >
+            Выбранная карта
+          </button>
         </fieldset>
         <div className="match-round-map-workspace">
           {panel === 'create' || panel === 'edit' ? (
@@ -210,34 +198,61 @@ export default function NextRoundSettings({
                 Редактировать карту
               </button>
             </div>
-          ) : panel === 'selected' ? (
-            <dl className="match-round-map-summary">
-              <dt>Стандартная карта</dt>
-              <dd>
-                {data.board_size} × {data.board_size}
-              </dd>
-            </dl>
           ) : (
-            <fieldset
-              className="match-settings match-round-map-size"
-              disabled={disabled}
-            >
-              <label>
-                <span>Размер карты</span>
-                <select
-                  value={size}
-                  onChange={(event) => setSize(Number(event.target.value))}
+            <div className="match-round-standard-map">
+              <div
+                className="map-grid"
+                aria-hidden="true"
+                style={
+                  {
+                    '--map-width':
+                      panel === 'selected' ? data.board_size : size,
+                    '--map-height':
+                      panel === 'selected'
+                        ? (data.board_height ?? data.board_size)
+                        : size,
+                  } as CSSProperties
+                }
+              />
+              {panel === 'selected' ? (
+                <dl className="match-round-map-summary">
+                  <dt>Стандартная карта</dt>
+                  <dd>
+                    {data.board_size} × {data.board_height ?? data.board_size}
+                  </dd>
+                </dl>
+              ) : (
+                <fieldset
+                  className="match-settings match-round-map-size"
+                  disabled={disabled}
                 >
-                  {boardSizes.map((value) => (
-                    <option key={value} value={value}>
-                      {value} × {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </fieldset>
+                  <label>
+                    <span>Размер карты</span>
+                    <select
+                      value={size}
+                      onChange={(event) => setSize(Number(event.target.value))}
+                    >
+                      {boardSizes.map((value) => (
+                        <option key={value} value={value}>
+                          {value} × {value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </fieldset>
+              )}
+            </div>
           )}
         </div>
+      </section>
+      <div className="match-round-map-save">
+        <button
+          type="submit"
+          className="match-button is-primary"
+          disabled={disabled || !dirty || !canSave}
+        >
+          {mapOnly ? 'Сохранить карту' : 'Сохранить настройки'}
+        </button>
       </div>
     </form>
   )

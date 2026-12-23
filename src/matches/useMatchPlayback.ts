@@ -28,6 +28,7 @@ export default function useMatchPlayback(
   const live = data?.arena ?? null
   const firstTick = data?.first_replay_tick ?? null
   const liveDuration = data?.tick_duration_ms ?? 0
+  const rules = data?.rules
   const [speed, setSpeed] = useState(1)
   const id = data?.id
   const roundNumber = data?.round_number
@@ -40,6 +41,10 @@ export default function useMatchPlayback(
     data && playback
       ? tickDuration(data.rules, playback.arena.tick) / speed
       : liveDuration
+  const manualDuration =
+    rules && playback?.action?.type === 'step' && !playback.action.playAfter
+      ? tickDuration(rules, Math.min(playback.arena.tick, playback.action.tick))
+      : 0
   const latest = useRef(live)
   const frames = useRef(new Map<number, Arena>())
 
@@ -98,7 +103,7 @@ export default function useMatchPlayback(
             action.type === 'play'
               ? replayDuration
               : action.type === 'step'
-                ? 0
+                ? manualDuration
                 : Math.min(
                     liveDuration,
                     Math.max(24, (liveDuration * 2) / (lag + 1)),
@@ -130,7 +135,15 @@ export default function useMatchPlayback(
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [firstTick, id, liveDuration, playback, roundNumber, replayDuration])
+  }, [
+    firstTick,
+    id,
+    liveDuration,
+    playback,
+    roundNumber,
+    replayDuration,
+    manualDuration,
+  ])
 
   const arena = playback?.arena ?? live
   const catchingUp = playback?.action?.type === 'catch-up'
@@ -155,18 +168,9 @@ export default function useMatchPlayback(
     }
   }
 
-  function step(direction: -1 | 1) {
-    if (!canStep) return
-    setPlayback({
-      ...playback,
-      action: { type: 'step', tick: playback.arena.tick + direction },
-      error: undefined,
-    })
-  }
-
   function seek(tick: number) {
     if (
-      !playback ||
+      !arena ||
       !live ||
       firstTick === null ||
       tick < firstTick ||
@@ -174,9 +178,9 @@ export default function useMatchPlayback(
     )
       return
     setPlayback({
-      ...playback,
+      arena,
+      duration: 0,
       action: { type: 'step', tick },
-      error: undefined,
     })
   }
 
@@ -212,12 +216,7 @@ export default function useMatchPlayback(
     stepping,
     starting,
     error: playback?.error,
-    canBack:
-      canStep && firstTick !== null && arena !== null && arena.tick > firstTick,
-    canForward:
-      canStep && live !== null && arena !== null && arena.tick < live.tick,
     pause,
-    step,
     resume,
     restart,
   }

@@ -71,7 +71,28 @@ export default function SnakeSkinMenu({
       }}
     >
       <h2 id={heading}>Скин змейки</h2>
-      <figure className="snake-skin-carousel">
+      <div className="snake-skin-carousel">
+        <div
+          className="snake-skin-preview"
+          role="img"
+          aria-label="Змейка вашей команды"
+        >
+          <div
+            key={selected}
+            className="snake-skin-drawing"
+            data-skin={skin}
+            style={{ '--snake': color } as CSSProperties}
+            aria-hidden="true"
+          >
+            {preview.map(([gridColumn, gridRow], segment) => (
+              <span
+                key={segment}
+                className={segment === 0 ? 'arena-head' : 'arena-body'}
+                style={{ gridColumn, gridRow }}
+              />
+            ))}
+          </div>
+        </div>
         <div className="snake-skin-carousel-controls">
           <button
             className="match-button snake-skin-arrow"
@@ -80,28 +101,17 @@ export default function SnakeSkinMenu({
             aria-disabled={disabled || undefined}
             onClick={() => move(-1)}
           >
-            <span aria-hidden="true">←</span>
+            <span aria-hidden="true">‹</span>
           </button>
           <div
-            className="snake-skin-preview"
-            role="img"
-            aria-label="Змейка вашей команды"
+            className="snake-skin-caption"
+            aria-live="polite"
+            aria-atomic="true"
           >
-            <div
-              key={selected}
-              className="snake-skin-drawing"
-              data-skin={skin}
-              style={{ '--snake': color } as CSSProperties}
-              aria-hidden="true"
-            >
-              {preview.map(([gridColumn, gridRow], segment) => (
-                <span
-                  key={segment}
-                  className={segment === 0 ? 'arena-head' : 'arena-body'}
-                  style={{ gridColumn, gridRow }}
-                />
-              ))}
-            </div>
+            <strong>{names[selected]}</strong>
+            <span>
+              {selected + 1} из {names.length}
+            </span>
           </div>
           <button
             className="match-button snake-skin-arrow"
@@ -110,17 +120,10 @@ export default function SnakeSkinMenu({
             aria-disabled={disabled || undefined}
             onClick={() => move(1)}
           >
-            <span aria-hidden="true">→</span>
+            <span aria-hidden="true">›</span>
           </button>
         </div>
-        <figcaption
-          className="snake-skin-caption"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <strong>{names[selected]}</strong> · {selected + 1} из {names.length}
-        </figcaption>
-      </figure>
+      </div>
       <ul className="snake-skins-list" aria-label="Варианты скина">
         {names.map((name, index) => (
           <li key={name}>

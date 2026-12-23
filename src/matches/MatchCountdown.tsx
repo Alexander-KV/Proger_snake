@@ -34,3 +34,12 @@ export default function MatchCountdown({
     </div>
   )
 }
+
+export function CountdownPausedNotice({ remaining }: { remaining: number }) {
+  return (
+    <p className="match-countdown-notice" role="status">
+      Организатор приостановил отсчёт. До старта осталось {Math.ceil(remaining)}{' '}
+      с.
+    </p>
+  )
+}

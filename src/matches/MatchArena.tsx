@@ -27,10 +27,7 @@ export default function MatchArena({
         <h2 id={titleId} tabIndex={-1}>
           {data.status === 'waiting' ? 'Размер карты' : 'Игровая карта'}
         </h2>
-        <span>
-          {data.board_size} × {data.board_height ?? data.board_size}
-          {game && ` · Такт ${game.tick}`}
-        </span>
+        {game && <span>Такт {game.tick}</span>}
       </div>
       {status}
       <div
@@ -71,59 +68,5 @@ export default function MatchArena({
         )}
       </div>
     </section>
-  )
-}
-
-export function MatchScores({
-  game,
-  finished,
-  organizerId,
-}: {
-  game: NonNullable<MatchLobbyData['game']>
-  finished: boolean
-  organizerId: number
-}) {
-  const winnerNames = game.snakes
-    .filter((snake) => game.winners.includes(snake.team_id))
-    .map((snake) => snake.name)
-    .join(', ')
-
-  return (
-    <>
-      {finished && (
-        <p className="match-result" role="status">
-          {game.winners.length === 1 ? 'Победитель' : 'Ничья'} · {winnerNames}
-        </p>
-      )}
-      <ul className="match-team-list" aria-label="Очки команд">
-        {game.snakes.map((snake, index) => (
-          <li
-            key={snake.team_id}
-            data-outcome={
-              finished && game.winners.length === 1
-                ? game.winners.includes(snake.team_id)
-                  ? 'winner'
-                  : 'loser'
-                : undefined
-            }
-          >
-            <span>
-              <span
-                className="match-team-color"
-                style={{ backgroundColor: teamColors[index] }}
-              />
-              {snake.name}
-              {snake.team_id === organizerId && (
-                <span className="match-muted"> · Организатор</span>
-              )}
-            </span>
-            <span>
-              {snake.score}
-              {!snake.alive && ' · Выбыла'}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
   )
 }

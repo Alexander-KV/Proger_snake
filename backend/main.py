@@ -33,6 +33,7 @@ from backend.assistant import make_assistant_router
 from backend.auth import find_session, session_key
 from backend.match_socket import MatchSocket
 from backend.matches import (
+    finished_players,
     played_rounds_expression,
     replay_frames,
     round_progress,
@@ -427,18 +428,26 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
     ):
         with Session(engine) as db:
             current_account(db, request)
-            photo = db.exec(
-                select(AccountPhoto)
-                .join(MatchMembership, MatchMembership.team_id == AccountPhoto.team_id)
-                .join(Match, Match.id == MatchMembership.match_id)
-                .where(
-                    MatchMembership.match_id == match_id,
-                    MatchMembership.team_id == team_id,
-                    MatchMembership.role == "participant",
-                    Match.status == "waiting",
+            match = db.get(Match, match_id)
+            if match is None or match.status == "closed":
+                return account_photo_response(None)
+            if match.status == "finished":
+                round_data = db.get(MatchRound, match_id)
+                preparation = db.get(MatchPreparation, match_id)
+                allowed = round_data is not None and any(
+                    player["id"] == team_id
+                    for player in finished_players(round_data, preparation)
                 )
-            ).first()
-            return account_photo_response(photo)
+            else:
+                member = db.get(MatchMembership, team_id)
+                allowed = (
+                    member is not None
+                    and member.match_id == match_id
+                    and member.role == "participant"
+                )
+            return account_photo_response(
+                db.get(AccountPhoto, team_id) if allowed else None
+            )
 
     @app.put("/api/auth/me/photo")
     async def upload_account_photo(request: Request):

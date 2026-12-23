@@ -1,7 +1,7 @@
 import { maxSnakes, snakeLimit, standardBoardSizes } from '../training/api'
+import MatchCreationSummary from './MatchCreationSummary'
 import { MATCH_NAME_LIMIT } from './title'
-import RuleFields from './RuleFields'
-import { defaultRules } from './rules'
+import { defaultRules, intervals } from './rules'
 import NumberField from '../components/NumberField'
 import { useToast } from '../components/useToast'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
@@ -34,7 +34,8 @@ export default function CreateMatch({
   onCancel: () => void
 }) {
   const [step, setStep] = useState(0)
-  const [rules, setRules] = useState(defaultRules)
+  const [returnToReview, setReturnToReview] = useState(false)
+  const [intervalMs, setIntervalMs] = useState(defaultRules.interval_ms)
   const [name, setName] = useState('')
   const [capacity, setCapacity] = useState(2)
   const [allowedControllers, setAllowedControllers] = useState<
@@ -106,7 +107,12 @@ export default function CreateMatch({
     )
       return
     if (step < steps.length - 1) {
-      navigate(step + 1)
+      if (returnToReview && compatible) {
+        setReturnToReview(false)
+        navigate(steps.length - 1)
+      } else {
+        navigate(step + 1)
+      }
       return
     }
     if (!online || tickLimit === '') return
@@ -119,7 +125,7 @@ export default function CreateMatch({
           name: name.trim() || null,
           capacity,
           allowed_controller_types: allowedControllers,
-          rules,
+          rules: { ...defaultRules, interval_ms: intervalMs },
           ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
           round_schedule: rounds.map(({ preparation, pause }) => ({
             preparation_minutes: preparation,
@@ -145,7 +151,7 @@ export default function CreateMatch({
 
   return (
     <form
-      className={`match-form${(step === 1 && editing) || step === 2 ? ' match-form-wide' : ''}`}
+      className={`match-form${(step === 1 && editing) || step >= 2 ? ' match-form-wide' : ''}`}
       onSubmit={submit}
     >
       <ol className="match-create-steps" aria-label="Этапы создания матча">
@@ -198,15 +204,21 @@ export default function CreateMatch({
                 ))}
               </select>
             </label>
-            <RuleFields
-              rules={rules}
-              onChange={(next) => {
-                setRules(next)
-                optionsChanged()
-              }}
-            />
+            <label>
+              <span>Длительность такта</span>
+              <select
+                value={intervalMs}
+                onChange={(event) => setIntervalMs(Number(event.target.value))}
+              >
+                {intervals.map((ms) => (
+                  <option key={ms} value={ms}>
+                    {ms} мс
+                  </option>
+                ))}
+              </select>
+            </label>
             <NumberField
-              label="Лимит тиков"
+              label="Лимит тактов"
               min={1}
               max={1000}
               required
@@ -436,51 +448,21 @@ export default function CreateMatch({
             </button>
           </>
         ) : (
-          <dl className="match-setting-summary">
-            {name.trim() && (
-              <div>
-                <dt>Название матча</dt>
-                <dd>{name.trim()}</dd>
-              </div>
-            )}
-            <div>
-              <dt>Количество команд</dt>
-              <dd>{capacity}</dd>
-            </div>
-            <div>
-              <dt>Доступные способы управления</dt>
-              <dd>
-                {allowedControllers
-                  .map((kind) => controllerLabels[kind])
-                  .join(', ')}
-              </dd>
-            </div>
-            <div>
-              <dt>Количество раундов</dt>
-              <dd>{rounds.length}</dd>
-            </div>
-            <div>
-              <dt>Лимит тиков</dt>
-              <dd>{tickLimit}</dd>
-            </div>
-            {rounds.map((round, index) => (
-              <div key={round.id}>
-                <dt>Раунд {index + 1}</dt>
-                <dd>
-                  {round.pause !== null && `Перерыв — ${round.pause} мин. · `}
-                  Подготовка — {round.preparation} мин.
-                </dd>
-              </div>
-            ))}
-            <div>
-              <dt>Размер карты</dt>
-              <dd>
-                {custom
-                  ? `${custom.name} · ${custom.arena.width} × ${custom.arena.height}`
-                  : `${boardSize} × ${boardSize}`}
-              </dd>
-            </div>
-          </dl>
+          <MatchCreationSummary
+            name={name.trim()}
+            capacity={capacity}
+            tickLimit={tickLimit}
+            intervalMs={intervalMs}
+            allowedControllers={allowedControllers}
+            map={custom}
+            boardSize={boardSize}
+            rounds={rounds}
+            busy={busy}
+            onEdit={(target) => {
+              setReturnToReview(true)
+              navigate(target)
+            }}
+          />
         )}
       </section>
       {!(step === 1 && mapPanel) && (
@@ -488,7 +470,11 @@ export default function CreateMatch({
           <button
             type="button"
             className="match-button"
-            onClick={step ? () => navigate(step - 1) : onCancel}
+            onClick={() => {
+              setReturnToReview(false)
+              if (step) navigate(step - 1)
+              else onCancel()
+            }}
             disabled={busy}
           >
             {step ? 'Назад' : 'Отмена'}
@@ -504,7 +490,9 @@ export default function CreateMatch({
             }
           >
             {step < steps.length - 1
-              ? 'Далее'
+              ? returnToReview && compatible
+                ? 'К проверке настроек'
+                : 'Далее'
               : busy
                 ? 'Создаём…'
                 : 'Создать матч'}

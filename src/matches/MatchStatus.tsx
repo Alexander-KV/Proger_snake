@@ -48,15 +48,30 @@ export default function MatchStatus({
       {label}
       {showProgress && total > 1 && played < total && (
         <small className="match-round-progress">
-          {status === 'running' ||
-          status === 'countdown' ||
-          status === 'preparing' ||
-          status === 'preparation_paused'
-            ? `Раунд ${round} из ${total} · `
-            : ''}
-          Сыграно {played} из {total}
+          <MatchRoundProgress match={match} />
         </small>
       )}
+    </>
+  )
+}
+
+export function MatchRoundProgress({ match }: { match: MatchProgress }) {
+  const {
+    status,
+    round_count: total,
+    round_number: round,
+    played_rounds: played,
+  } = match
+  const inRound =
+    status === 'running' ||
+    status === 'countdown' ||
+    status === 'preparing' ||
+    status === 'preparation_paused'
+
+  return (
+    <>
+      {inRound ? `Раунд ${round} из ${total} · ` : ''}
+      Сыграно {played} из {total}
     </>
   )
 }

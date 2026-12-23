@@ -1,5 +1,5 @@
 import { matchTitle } from './title'
-import MatchStatus from './MatchStatus'
+import MatchStatus, { MatchRoundProgress } from './MatchStatus'
 import type { AccountRole } from '../AuthDialog'
 import { useState } from 'react'
 import { useToast } from '../components/useToast'
@@ -70,13 +70,20 @@ function statusColor(match: MatchSummary) {
   }
 }
 
-function ListStatus({ match }: { match: MatchSummary }) {
+function ListStatus({
+  match,
+  showProgress,
+}: {
+  match: MatchSummary
+  showProgress?: boolean
+}) {
   return (
     <span className="match-list-status" data-color={statusColor(match)}>
       <span>
         <MatchStatus
           match={match}
           full={match.participant_count >= match.capacity}
+          showProgress={showProgress}
         />
       </span>
     </span>
@@ -211,7 +218,7 @@ export default function MatchList({
               return (
                 <li className="match-list-card" key={match.id}>
                   <h3>{matchTitle(match)}</h3>
-                  <ListStatus match={match} />
+                  <ListStatus match={match} showProgress={false} />
                   <dl>
                     <div>
                       <dt>Команды</dt>
@@ -238,6 +245,12 @@ export default function MatchList({
                       <dd>
                         <ListIcon name="grid" />
                         <BoardDimensions match={match} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Раунды</dt>
+                      <dd>
+                        <MatchRoundProgress match={match} />
                       </dd>
                     </div>
                   </dl>

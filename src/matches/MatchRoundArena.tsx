@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ArenaBoard } from '../training/ArenaBoard'
 import type { Arena } from '../training/api'
 import MatchCountdown from './MatchCountdown'
-import MatchPlaybackControls from './MatchPlaybackControls'
+import RoundReplayControls from './RoundReplayControls'
 import type { MatchLobbyData } from './socket'
 import type useMatchPlayback from './useMatchPlayback'
 
@@ -61,35 +61,23 @@ export default function MatchRoundArena({
       </div>
     ) : null
 
-  const controls = (
-    <MatchPlaybackControls
-      data={data}
-      playback={playback}
-      archived={archived}
-    />
-  )
-  const finished = data.status === 'finished'
-
   return (
     <ArenaBoard
       arena={arena}
-      fitViewport
+      fitViewport={!archived}
+      replay={archived}
+      showDimensions={false}
       motionDuration={playback.duration}
-      status={
-        finished ? (
-          archived ? (
-            controls
-          ) : (
-            status
-          )
-        ) : (
-          <>
-            {status}
-            {controls}
-          </>
-        )
+      status={status}
+      controls={
+        playback.available && data.arena && data.first_replay_tick !== null ? (
+          <RoundReplayControls
+            firstTick={data.first_replay_tick}
+            finalArena={data.arena}
+            playback={playback}
+          />
+        ) : undefined
       }
-      controls={finished && !archived ? controls : undefined}
       overlay={overlay}
       highlightedSnakeId={
         showIntro && mySnake && mySnake.alive ? mySnake.id : undefined

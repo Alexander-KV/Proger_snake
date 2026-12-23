@@ -418,8 +418,10 @@
 }
 
 .match-round-map-workspace > .map-editor {
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  gap: 1.5rem;
+  grid-template-columns:
+    minmax(0, min(calc(34rem * var(--map-editor-ratio, 1)), 58%))
+    minmax(0, 1fr);
+  gap: 1rem;
   margin-block-start: 0;
 }
 

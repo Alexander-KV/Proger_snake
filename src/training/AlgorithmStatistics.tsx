@@ -1,5 +1,5 @@
-import { useId, useState, type MouseEvent } from 'react'
-import useMatchViewportRoom from '../matches/useMatchViewportRoom'
+import RangeInput from '../components/RangeInput'
+import { useId, useState, type MouseEvent, type ReactNode } from 'react'
 
 export type AlgorithmSample = {
   tick: number
@@ -47,18 +47,19 @@ export default function AlgorithmStatistics({
   heading = 'Замеры алгоритма',
   roundTicks,
   deadlineAt,
-  onOpenTick,
+  roundPicker,
+  renderFrame,
 }: {
   samples: AlgorithmSample[]
   onViewTick?: (tick: number) => void
   heading?: string
   roundTicks?: number
   deadlineAt?: (tick: number) => number
-  onOpenTick?: (tick: number) => void
+  roundPicker?: ReactNode
+  renderFrame?: (tick: number) => ReactNode
 }) {
   const graphId = useId()
-  const match = onOpenTick !== undefined
-  const plot = useMatchViewportRoom(match)
+  const match = renderFrame !== undefined
   const [selectedTick, setSelectedTick] = useState<number>()
   const [hoveredTick, setHoveredTick] = useState<number>()
   if (!samples.length) return <p>Замеров пока нет.</p>
@@ -141,6 +142,63 @@ export default function AlgorithmStatistics({
     )
   }
 
+  const navigation = (
+    <div className="algorithm-statistics-navigation">
+      <button
+        type="button"
+        className="algorithm-statistics-arrow"
+        aria-label="Предыдущий такт"
+        disabled={tick === 1}
+        onClick={() => selectTick(tick - 1)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m10 3-5 5 5 5" />
+        </svg>
+      </button>
+      <span>
+        {!match && 'Такт '}
+        {tick} <span className="match-muted">/ {lastTick}</span>
+      </span>
+      <button
+        type="button"
+        className="algorithm-statistics-arrow"
+        aria-label="Следующий такт"
+        disabled={tick === lastTick}
+        onClick={() => selectTick(tick + 1)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m6 3 5 5-5 5" />
+        </svg>
+      </button>
+      {match && (
+        <RangeInput
+          min={1}
+          max={lastTick}
+          value={tick}
+          aria-label="Выбрать такт"
+          aria-valuetext={`Такт ${tick} из ${lastTick}`}
+          disabled={lastTick === 1}
+          onChange={(event) => selectTick(event.currentTarget.valueAsNumber)}
+        />
+      )}
+      {!match && <output>{describeTime(selected)}</output>}
+    </div>
+  )
+  const peakLink = slowest && (
+    <a
+      href={`#${graphId}`}
+      className="match-link"
+      aria-label={`Самый медленный такт: ${slowest.tick}, ${formatMetric(peak)} мс`}
+      onClick={(event) => {
+        event.preventDefault()
+        selectTick(slowest.tick)
+        document.getElementById(graphId)?.focus({ preventScroll: true })
+      }}
+    >
+      Такт {slowest.tick}
+    </a>
+  )
+
   return (
     <div
       className={
@@ -149,86 +207,78 @@ export default function AlgorithmStatistics({
           : 'algorithm-statistics'
       }
     >
-      <div className="algorithm-statistics-heading">
-        <strong>{heading}</strong>
-        <span className="match-muted">Тактов: {lastTick}</span>
-      </div>
-      <dl className="algorithm-statistics-metrics">
-        <div>
-          <dt>{match ? 'Медианное время' : 'Медиана'}</dt>
-          <dd className="algorithm-statistics-time">
-            {formatMetric(median)}
-            {median !== undefined && <span>мс</span>}
-          </dd>
+      <div className="algorithm-statistics-summary">
+        <div className="algorithm-statistics-heading">
+          {roundPicker ?? <strong>{heading}</strong>}
+          <span className="match-muted">Тактов: {lastTick}</span>
         </div>
-        <div>
-          <dt className="algorithm-statistics-maximum">
-            {match ? 'Максимальное время' : 'Максимум'}
-            {slowest && (
-              <a
-                href={`#${graphId}`}
-                className="match-link"
-                aria-label={`Самый медленный такт: ${slowest.tick}, ${formatMetric(peak)} мс`}
-                onClick={(event) => {
-                  event.preventDefault()
-                  selectTick(slowest.tick)
-                  document
-                    .getElementById(graphId)
-                    ?.focus({ preventScroll: true })
-                }}
-              >
-                Такт {slowest.tick}
-              </a>
+        <dl className="algorithm-statistics-metrics">
+          <div>
+            <dt>Медиана</dt>
+            <dd className="algorithm-statistics-time">
+              {formatMetric(median)}
+              {median !== undefined && <span>мс</span>}
+            </dd>
+          </div>
+          <div>
+            <dt className="algorithm-statistics-maximum">
+              Максимум
+              {!match && peakLink}
+            </dt>
+            <dd className="algorithm-statistics-time">
+              {formatMetric(peak)}
+              {peak !== undefined && <span>мс</span>}
+            </dd>
+            {match && peakLink && (
+              <dd className="algorithm-statistics-peak-link">{peakLink}</dd>
             )}
-          </dt>
-          <dd className="algorithm-statistics-time">
-            {formatMetric(peak)}
-            {peak !== undefined && <span>мс</span>}
-          </dd>
-        </div>
-        <div>
-          <dt>Ошибки</dt>
-          <dd
-            className="algorithm-statistics-count"
-            data-alert={(match && failures > 0) || undefined}
-          >
-            {failures}
-          </dd>
-        </div>
-        <div>
-          <dt>{match ? 'Просрочки к концу такта' : 'Без ответа в срок'}</dt>
-          <dd
-            className="algorithm-statistics-count"
-            data-alert={(match && pending > 0) || undefined}
-          >
-            {pending}
-          </dd>
-        </div>
-      </dl>
+          </div>
+          <div>
+            <dt>Ошибки</dt>
+            <dd
+              className="algorithm-statistics-count"
+              data-alert={(match && failures > 0) || undefined}
+            >
+              {failures}
+            </dd>
+          </div>
+          <div>
+            <dt>{match ? 'Просрочки' : 'Без ответа в срок'}</dt>
+            <dd
+              className="algorithm-statistics-count"
+              data-alert={(match && pending > 0) || undefined}
+            >
+              {pending}
+            </dd>
+          </div>
+        </dl>
+      </div>
       <div className="algorithm-statistics-chart">
         <div className="algorithm-statistics-chart-heading">
-          <strong>{match ? 'Время, мс' : 'Время выполнения'}</strong>
-          {longestInterval !== undefined && (
+          <strong>Время выполнения</strong>
+          {match && <span className="match-muted">мс</span>}
+          {longestInterval !== undefined && longestInterval <= ceiling && (
             <span className="algorithm-statistics-deadline-label">
               Интервал такта {milliseconds.format(longestInterval)}
               {shortestInterval !== undefined &&
                 shortestInterval !== longestInterval &&
                 ` → ${milliseconds.format(shortestInterval)}`}{' '}
               мс
-              {longestInterval > ceiling && ' · выше шкалы'}
             </span>
           )}
         </div>
         {times.length > 0 || match ? (
           <div className="algorithm-statistics-graph">
             <div className="algorithm-statistics-scale" aria-hidden="true">
-              {[ceiling, ceiling / 2, 0].map((value) => (
+              {(match
+                ? [ceiling, ceiling * 0.75, ceiling / 2, ceiling * 0.25, 0]
+                : [ceiling, ceiling / 2, 0]
+              ).map((value) => (
                 <span key={value}>{axisTime.format(value)}</span>
               ))}
             </div>
             <div
               className="algorithm-statistics-plot"
-              ref={plot}
               id={graphId}
               role="slider"
               tabIndex={0}
@@ -266,7 +316,11 @@ export default function AlgorithmStatistics({
               >
                 <path
                   className="algorithm-statistics-gridline"
-                  d="M0 0H100M0 50H100"
+                  d={
+                    match
+                      ? 'M0 0H100M0 25H100M0 50H100M0 75H100'
+                      : 'M0 0H100M0 50H100'
+                  }
                 />
                 <path className="algorithm-statistics-axis" d="M0 100H100" />
                 <path
@@ -279,12 +333,14 @@ export default function AlgorithmStatistics({
                     d={`M${x(hoveredTick)} 0V100`}
                   />
                 )}
-                {deadlines && (
-                  <path
-                    className="algorithm-statistics-deadline"
-                    d={deadlines}
-                  />
-                )}
+                {deadlines &&
+                  longestInterval !== undefined &&
+                  longestInterval <= ceiling && (
+                    <path
+                      className="algorithm-statistics-deadline"
+                      d={deadlines}
+                    />
+                  )}
                 <path className="algorithm-statistics-line" d={path} />
                 {samples.map(({ tick, elapsed_ms }, index) =>
                   elapsed_ms != null &&
@@ -379,61 +435,74 @@ export default function AlgorithmStatistics({
         ) : (
           <p>Пока нет замеров времени завершённых вызовов.</p>
         )}
-        <div className="algorithm-statistics-navigation">
-          <button
-            type="button"
-            className="algorithm-statistics-arrow"
-            aria-label="Предыдущий такт"
-            disabled={tick === 1}
-            onClick={() => selectTick(tick - 1)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m10 3-5 5 5 5" />
-            </svg>
-          </button>
-          <span>
-            Такт {tick}{' '}
-            <span className="match-muted">
-              {match ? 'из' : '/'} {lastTick}
-            </span>
-          </span>
-          <button
-            type="button"
-            className="algorithm-statistics-arrow"
-            aria-label="Следующий такт"
-            disabled={tick === lastTick}
-            onClick={() => selectTick(tick + 1)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m6 3 5 5-5 5" />
-            </svg>
-          </button>
-          {match && (
-            <input
-              type="range"
-              min={1}
-              max={lastTick}
-              value={tick}
-              aria-label="Выбрать такт"
-              aria-valuetext={`Такт ${tick} из ${lastTick}`}
-              disabled={lastTick === 1}
-              onChange={(event) =>
-                selectTick(event.currentTarget.valueAsNumber)
-              }
-            />
-          )}
-          <output>{describeTime(selected)}</output>
-          {onOpenTick && (
-            <button
-              className="match-button"
-              type="button"
-              onClick={() => onOpenTick(tick)}
-            >
-              Карта такта
-            </button>
-          )}
-        </div>
+        {match ? (
+          <TickDetails
+            tick={tick}
+            sample={selected}
+            deadline={deadlineAt?.(tick)}
+          />
+        ) : (
+          navigation
+        )}
       </div>
+      {renderFrame && (
+        <div className="match-statistics-map">
+          {renderFrame(tick)}
+          {navigation}
+        </div>
+      )}
     </div>
+  )
+}
+
+const percentage = new Intl.NumberFormat('ru-RU', {
+  style: 'percent',
+  maximumFractionDigits: 3,
+  minimumFractionDigits: 3,
+})
+
+function TickDetails({
+  tick,
+  sample,
+  deadline,
+}: {
+  tick: number
+  sample?: AlgorithmSample
+  deadline?: number
+}) {
+  const elapsed = sample?.elapsed_ms ?? undefined
+  return (
+    <section
+      className="algorithm-tick-details"
+      aria-label={`Замер такта ${tick}`}
+    >
+      <header>
+        <strong>Такт {tick}</strong>
+        <span>Время выполнения</span>
+      </header>
+      <p className="algorithm-statistics-time">
+        {formatMetric(elapsed)}
+        {elapsed !== undefined && <span>мс</span>}
+      </p>
+      {(elapsed === undefined || sample?.pending || sample?.error) && (
+        <p className="match-muted">{describeTime(sample)}</p>
+      )}
+      <dl>
+        <div>
+          <dt>Лимит времени</dt>
+          <dd>
+            {deadline === undefined ? '—' : `${formatMetric(deadline)} мс`}
+          </dd>
+        </div>
+        <div>
+          <dt>Использовано</dt>
+          <dd>
+            {deadline && elapsed !== undefined
+              ? percentage.format(elapsed / deadline)
+              : '—'}
+          </dd>
+        </div>
+      </dl>
+    </section>
   )
 }

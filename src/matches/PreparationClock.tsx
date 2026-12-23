@@ -35,6 +35,7 @@ export default function PreparationClock({
 
   return (
     <ClockFace
+      isBreak={isBreak}
       roundLabel={roundLabel}
       navigation={navigation}
       label={
@@ -73,6 +74,7 @@ export function PausedPreparationClock({
 }
 
 function ClockFace({
+  isBreak = false,
   label,
   seconds,
   timeLabel,
@@ -80,6 +82,7 @@ function ClockFace({
   roundLabel,
   navigation,
 }: {
+  isBreak?: boolean
   label: string
   seconds?: number
   timeLabel: string
@@ -97,7 +100,7 @@ function ClockFace({
     </span>
   )
   return (
-    <div className="preparation-clock">
+    <div className="preparation-clock" data-break={isBreak || undefined}>
       <div className="preparation-clock-label">
         {navigation}
         {!navigation && roundLabel && <span>{roundLabel}</span>}

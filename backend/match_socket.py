@@ -49,6 +49,7 @@ class Message(BaseModel):
         "select_version",
         "select_skin",
         "cancel_countdown",
+        "resume_countdown",
     ]
     request_id: str = Field(pattern=r"^[a-fA-F0-9]{32}$")
     payload: dict
@@ -369,6 +370,7 @@ class MatchSocket:
                 "pause_preparation",
                 "resume_preparation",
                 "cancel_countdown",
+                "resume_countdown",
                 "finish_match",
                 "close_match",
             ):

@@ -5,6 +5,7 @@ export default function MatchControls({
   disabled,
   onStart,
   onCancelCountdown,
+  onResumeCountdown,
   onStartEarly,
   onPausePreparation,
   onResumePreparation,
@@ -14,11 +15,13 @@ export default function MatchControls({
   disabled: boolean
   onStart: () => void
   onCancelCountdown: () => void
+  onResumeCountdown: () => void
   onStartEarly: () => void
   onPausePreparation: () => void
   onResumePreparation: () => void
   onCancelMatch: () => void
 }) {
+  const countdownPaused = data.countdown_remaining_seconds != null
   const enoughPlayers = data.participant_count >= data.minimum_players
 
   return (
@@ -79,9 +82,9 @@ export default function MatchControls({
         <button
           className="match-button"
           disabled={disabled}
-          onClick={onCancelCountdown}
+          onClick={countdownPaused ? onResumeCountdown : onCancelCountdown}
         >
-          Остановить отсчёт
+          {countdownPaused ? 'Продолжить отсчёт' : 'Остановить отсчёт'}
         </button>
       )}
       <button

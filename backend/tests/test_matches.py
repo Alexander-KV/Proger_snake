@@ -354,6 +354,65 @@ def seed_legacy_round(path, match_id, status, delay=0):
         db.commit()
 
 
+def test_stopping_countdown_preserves_round_and_resumes_after_restart(tmp_path):
+    from backend.matches import active_rounds, advance_round
+
+    path = tmp_path / "countdown-pause.db"
+    with TestClient(create_app(path)) as client:
+        host = register(client, "Host", "organizer")
+        guest = register(client, "Guest")
+        with client.websocket_connect("/api/ws", headers=host) as organizer:
+            match_id = create(organizer)["payload"]["id"]
+
+    target = {"match_id": match_id}
+    seed_legacy_round(path, match_id, "countdown", delay=60)
+    with (
+        TestClient(create_app(path)) as client,
+        client.websocket_connect("/api/ws", headers=host) as organizer,
+        client.websocket_connect("/api/ws", headers=guest) as observer,
+    ):
+        before = subscribe(observer, "lobby", **target)
+        assert before["starts_at"] is not None
+        assert send(observer, "cancel_countdown", target)["code"] == "forbidden"
+        assert send(organizer, "cancel_countdown", target)["type"] == "result"
+        paused = observer.receive_json()["payload"]
+        assert paused["status"] == "countdown"
+        assert paused["starts_at"] is None
+        remaining = paused["countdown_remaining_seconds"]
+        assert 0 < remaining <= 60
+        assert paused["round_number"] == before["round_number"]
+
+    with Session(create_engine(f"sqlite:///{path}")) as db:
+        pending = db.get_one(MatchRound, match_id)
+        pending.next_at = time() - 1
+        db.commit()
+        assert active_rounds(db) == []
+        assert advance_round(db, match_id) == (None, False, False)
+
+    with (
+        TestClient(create_app(path)) as client,
+        client.websocket_connect("/api/ws", headers=host) as organizer,
+        client.websocket_connect("/api/ws", headers=guest) as observer,
+    ):
+        restored = subscribe(observer, "lobby", **target)
+        assert restored["countdown_remaining_seconds"] == remaining
+        assert restored["starts_at"] is None
+        assert send(organizer, "resume_countdown", target)["type"] == "result"
+        resumed = observer.receive_json()["payload"]
+        assert resumed["round_number"] == before["round_number"]
+        assert resumed["countdown_remaining_seconds"] is None
+        assert resumed["starts_at"] - resumed["server_time"] == pytest.approx(
+            remaining, abs=1
+        )
+
+    with Session(create_engine(f"sqlite:///{path}")) as db:
+        pending = db.get_one(MatchRound, match_id)
+        pending.next_at = time() - 1
+        db.commit()
+        assert advance_round(db, match_id)[1:] == (True, True)
+        assert db.get_one(Match, match_id).status == "running"
+
+
 @pytest.mark.parametrize("status", ["running", "countdown"])
 def test_legacy_round_resumes_and_finishes_after_restart(tmp_path, monkeypatch, status):
     monkeypatch.setattr("backend.game.TICK_SECONDS", 0.01)
@@ -600,7 +659,7 @@ def test_incomplete_match_counts_only_played_rounds(server, tmp_path, action, st
         assert_progress(history["matches"][0], status)
 
 
-def test_waiting_roster_serves_only_current_team_avatars(server):
+def test_match_serves_avatars_only_for_its_current_or_finished_roster(server, tmp_path):
     host = register(server, "Host", "organizer")
     player = register(server, "Player")
     photo = b"\xff\xd8\xfftest-photo\xff\xd9"
@@ -641,6 +700,27 @@ def test_waiting_roster_serves_only_current_team_avatars(server):
             send(participant, "leave_match", {"match_id": match_id})["type"] == "result"
         )
         assert server.get(path, headers=host).status_code == 404
+
+        with Session(create_engine(f"sqlite:///{tmp_path / 'matches.db'}")) as db:
+            match = db.get_one(Match, match_id)
+            match.status = "finished"
+            db.add(
+                MatchRound(
+                    match_id=match_id,
+                    next_at=time(),
+                    game={
+                        "snakes": [{"team_id": team_id, "name": "Player"}],
+                    },
+                )
+            )
+            db.commit()
+
+        team = subscribe(organizer, "lobby", match_id=match_id)["participants"][0]
+        assert team["photo_url"].startswith(path + "?v=")
+        assert server.get(path, headers={"cookie": ""}).status_code == 401
+        result = server.get(team["photo_url"], headers=host)
+        assert result.status_code == 200
+        assert result.content == photo
 
 
 def test_saved_round_map_is_published_before_confirmation(server):

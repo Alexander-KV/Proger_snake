@@ -1,4 +1,9 @@
-import type { CSSProperties, ReactNode } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import type { Cell } from '../matches/socket'
 import useMatchViewportRoom from '../matches/useMatchViewportRoom'
 import type { Arena } from './api'
@@ -26,6 +31,10 @@ export function ArenaBoard({
   effects,
   highlightedSnakeId,
   fitViewport = false,
+  replay = false,
+  heading,
+  showDimensions = true,
+  fitTrainingPanel = false,
 }: {
   arena: Arena
   snakeColors?: Record<number, string>
@@ -38,8 +47,67 @@ export function ArenaBoard({
   effects?: ReactNode
   highlightedSnakeId?: number
   fitViewport?: boolean
+  replay?: boolean
+  heading?: string
+  showDimensions?: boolean
+  fitTrainingPanel?: boolean
 }) {
-  const board = useMatchViewportRoom(fitViewport)
+  const field = useRef<HTMLElement>(null)
+  const board = useMatchViewportRoom(fitViewport, field)
+  const { width: arenaWidth, height: arenaHeight } = arena
+  const hasControls = !!controls
+
+  useLayoutEffect(() => {
+    const section = field.current
+    const arena = board.current
+    const panel = section?.parentElement
+    if (!fitTrainingPanel || !section || !arena || !panel) return
+
+    const fit = () => {
+      if (!panel.clientHeight || !arena.offsetHeight) return
+      const sectionBounds = section.getBoundingClientRect()
+      const panelBounds = panel.getBoundingClientRect()
+      const panelStyle = getComputedStyle(panel)
+      const scoreboard = section.nextElementSibling
+      const remaining =
+        panel.clientHeight -
+        (sectionBounds.top -
+          panelBounds.top +
+          panel.scrollTop -
+          panel.clientTop) -
+        parseFloat(panelStyle.paddingBlockEnd) -
+        (scoreboard
+          ? scoreboard.getBoundingClientRect().height +
+            parseFloat(panelStyle.rowGap)
+          : 0)
+
+      // Панель карты сохраняет собственную высоту, даже когда колонку приходится прокручивать.
+      const nonBoardHeight =
+        sectionBounds.height - arena.getBoundingClientRect().height
+      const width = `${Math.floor((Math.max(0, remaining - nonBoardHeight) * arenaWidth) / arenaHeight)}px`
+      if (section.style.getPropertyValue('--training-board-width') !== width)
+        section.style.setProperty('--training-board-width', width)
+    }
+
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    })
+    observer.observe(panel)
+    observer.observe(section)
+    for (const element of panel.children) {
+      if (element !== section) observer.observe(element)
+    }
+    fit()
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      section.style.removeProperty('--training-board-width')
+    }
+  }, [fitTrainingPanel, board, arenaWidth, arenaHeight, hasControls])
+
+  const showTick = !replay && !heading
   function position([x, y]: Cell): CSSProperties {
     return {
       left: `${(x / arena.width) * 100}%`,
@@ -56,25 +124,26 @@ export function ArenaBoard({
   ]
 
   return (
-    <section className="algorithm-field" aria-label="Игровая карта">
+    <section
+      className="algorithm-field"
+      aria-label="Игровая карта"
+      ref={field}
+      style={
+        { '--columns': arena.width, '--rows': arena.height } as CSSProperties
+      }
+    >
       <div className="match-field-caption">
-        <h2>Игровая карта</h2>
-        <span>
-          {arena.width} × {arena.height} · Такт {arena.tick}/
-          {lastTick ?? arena.tick_limit}
-        </span>
+        <h2>{heading ?? (replay ? 'Повтор раунда' : 'Игровая карта')}</h2>
+        {(showDimensions || showTick) && (
+          <span>
+            {showDimensions && `${arena.width} × ${arena.height}`}
+            {showDimensions && showTick && ' · '}
+            {showTick && `Такт ${arena.tick}/${lastTick ?? arena.tick_limit}`}
+          </span>
+        )}
       </div>
       {status}
-      <div
-        className="match-arena"
-        ref={board}
-        style={
-          {
-            '--columns': arena.width,
-            '--rows': arena.height,
-          } as CSSProperties
-        }
-      >
+      <div className="match-arena" ref={board}>
         <div aria-hidden="true" className="algorithm-board">
           {objects.map(({ cell, kind }) => (
             <span
@@ -122,36 +191,33 @@ export function ArenaBoard({
         </div>
         {overlay}
       </div>
+      {controls && <div className="algorithm-board-controls">{controls}</div>}
       <ul className="arena-legend" aria-label="Обозначения карты">
         {Object.entries(legend).map(([kind, name]) => (
           <li key={kind}>
             <span aria-hidden="true" className={`arena-${kind}`} />
-            {name}
+            {replay && kind === 'normal'
+              ? 'Еда'
+              : replay && kind === 'obstacle'
+                ? 'Стена'
+                : name}
           </li>
         ))}
       </ul>
-      {controls}
     </section>
   )
 }
 
 export function ArenaResults({
   arena,
-  training = false,
   snakeColors,
-  archived = false,
 }: {
   arena: Arena
-  training?: boolean
   snakeColors?: Record<number, string>
-  archived?: boolean
 }) {
   if (!arena.finished) {
     return (
-      <ul
-        className="match-team-list"
-        aria-label={training ? 'Очки змеек' : 'Очки команд'}
-      >
+      <ul className="match-team-list" aria-label="Очки команд">
         {arena.snakes.map((snake, index) => (
           <li key={snake.id}>
             <span>
@@ -190,14 +256,7 @@ export function ArenaResults({
     .filter((snake) => arena.winners.includes(snake.id))
     .map((snake) => snake.name)
   return (
-    <div
-      className={
-        archived ? 'match-table-wrap match-history-results' : 'match-table-wrap'
-      }
-    >
-      {archived && (
-        <h2 className="match-history-results-title">Результаты раунда</h2>
-      )}
+    <div className="match-table-wrap">
       <p className="match-result" role="status">
         {winnerNames.length === 0
           ? 'Победителя нет'
@@ -205,15 +264,13 @@ export function ArenaResults({
       </p>
       {arena.results.length > 0 && (
         <table
-          className={
-            training ? 'match-table' : 'match-table match-results-table'
-          }
-          aria-label={archived ? 'Результаты раунда' : 'Результаты матча'}
+          className="match-table match-results-table"
+          aria-label="Результаты матча"
         >
           <thead>
             <tr>
               <th scope="col">Место</th>
-              <th scope="col">{training ? 'Змейка' : 'Команда'}</th>
+              <th scope="col">Команда</th>
               <th scope="col">Очки</th>
               <th scope="col">Длина</th>
               <th scope="col">Статус</th>
@@ -224,41 +281,27 @@ export function ArenaResults({
               <tr
                 key={row.id}
                 data-outcome={
-                  archived
-                    ? arena.winners.includes(row.id)
+                  winnerId === undefined
+                    ? undefined
+                    : row.id === winnerId
                       ? 'winner'
-                      : undefined
-                    : winnerId === undefined
-                      ? undefined
-                      : row.id === winnerId
-                        ? 'winner'
-                        : 'loser'
+                      : 'loser'
                 }
               >
                 <td>{row.place}</td>
                 <th scope="row">
-                  {training ? (
-                    row.name
-                  ) : (
-                    <span className="match-result-team">
-                      <span
-                        aria-hidden="true"
-                        className="match-team-color"
-                        style={{ backgroundColor: colors.get(row.id) }}
-                      />
-                      {row.name}
-                    </span>
-                  )}
+                  <span className="match-result-team">
+                    <span
+                      aria-hidden="true"
+                      className="match-team-color"
+                      style={{ backgroundColor: colors.get(row.id) }}
+                    />
+                    {row.name}
+                  </span>
                 </th>
                 <td>{row.score}</td>
                 <td>{row.length}</td>
-                <td
-                  data-survival={
-                    archived ? (row.alive ? 'alive' : 'dead') : undefined
-                  }
-                >
-                  {row.alive ? 'Выжила' : 'Погибла'}
-                </td>
+                <td>{row.alive ? 'Выжила' : 'Погибла'}</td>
               </tr>
             ))}
           </tbody>

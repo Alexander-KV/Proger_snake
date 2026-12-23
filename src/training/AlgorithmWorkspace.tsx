@@ -20,7 +20,7 @@ import {
   type MatchSocket,
 } from '../matches/socket'
 import { AlgorithmEditor, template } from './AlgorithmEditor'
-import AlgorithmAssistant, { AssistantWorkspace } from './AlgorithmAssistant'
+import { AssistantWorkspace } from './AlgorithmAssistant'
 import { useToast } from '../components/useToast'
 import AlgorithmHelp from './AlgorithmHelp'
 import { MatchRules } from '../matches/MatchGuide'
@@ -82,6 +82,10 @@ const workspaceTabs = [
   { id: 'history', label: 'История раундов' },
   { id: 'statistics', label: 'Статистика' },
 ] as const
+
+const soloTabs = workspaceTabs.filter(
+  ({ id }) => id !== 'versions' && id !== 'history',
+)
 
 type WorkspaceTab = (typeof workspaceTabs)[number]['id']
 
@@ -234,9 +238,11 @@ export default function AlgorithmWorkspace({
   roundHistory?: ReactNode
   statistics?: ReactNode
 }) {
-  const tabs = roundHistory
-    ? workspaceTabs
-    : workspaceTabs.filter(({ id }) => id !== 'history')
+  const tabs = !data
+    ? soloTabs
+    : roundHistory
+      ? workspaceTabs
+      : workspaceTabs.filter(({ id }) => id !== 'history')
   const key = data
     ? `snake-arena-draft-${data.my_team_id}-${data.id}`
     : trainingDraftKey(teamId)
@@ -376,7 +382,7 @@ export default function AlgorithmWorkspace({
   function chooseController(mode: ControllerType) {
     if (controllerMode === mode) return
     setControllerMode(mode)
-    if (data && mode === 'neural') setTraining(false)
+    if (mode === 'neural') setTraining(false)
   }
 
   async function check() {
@@ -466,50 +472,72 @@ export default function AlgorithmWorkspace({
       <p className="match-muted">{controllerLabels[controllerMode]}</p>
     )
 
+  const trainingScreen = (
+    <TrainingScreen
+      key={key}
+      compact={!!data || tab === 'editor'}
+      hidden={!training}
+      standaloneTab={data ? undefined : tab}
+      onSelectStandaloneTab={
+        data
+          ? undefined
+          : (next) => {
+              if (next === 'editor') setTraining(true)
+              setTab(next)
+            }
+      }
+      storageKey={data ? `${key}-test-match` : undefined}
+      source={controllerMode === 'python' ? source : undefined}
+      modelId={controllerMode === 'neural' ? modelId : undefined}
+      blocks={controllerMode === 'blocks' ? blocks : undefined}
+      teamId={data?.my_team_id ?? `solo-${teamId}`}
+      snakeColor={data?.snake_colors[data.my_team_id]}
+      snakeSkin={data?.snake_skins[data.my_team_id]}
+    />
+  )
+
   return (
     <div className="preparation-workspace">
       <div className="preparation-navigation">
-        {data && (
-          <div
-            className="preparation-tabs match-view-tabs"
-            role="tablist"
-            aria-label="Подготовка к матчу"
-          >
-            {tabs.map(({ id, label }, index) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`preparation-tab-${id}`}
-                aria-selected={tab === id}
-                aria-controls={`preparation-panel-${id}`}
-                tabIndex={tab === id ? 0 : -1}
-                onClick={() => setTab(id)}
-                onKeyDown={(event) => {
-                  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
-                  if (!keys.includes(event.key)) return
-                  event.preventDefault()
-                  const last = tabs.length - 1
-                  const next =
-                    event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? last
-                        : (index +
-                            (event.key === 'ArrowLeft' ? -1 : 1) +
-                            tabs.length) %
-                          tabs.length
-                  setTab(tabs[next].id)
-                  document
-                    .getElementById(`preparation-tab-${tabs[next].id}`)
-                    ?.focus({ preventScroll: true })
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div
+          className="preparation-tabs match-view-tabs"
+          role="tablist"
+          aria-label={data ? 'Подготовка к матчу' : 'Тренировка'}
+        >
+          {tabs.map(({ id, label }, index) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`preparation-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`preparation-panel-${id}`}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+                if (!keys.includes(event.key)) return
+                event.preventDefault()
+                const last = tabs.length - 1
+                const next =
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? last
+                      : (index +
+                          (event.key === 'ArrowLeft' ? -1 : 1) +
+                          tabs.length) %
+                        tabs.length
+                setTab(tabs[next].id)
+                document
+                  .getElementById(`preparation-tab-${tabs[next].id}`)
+                  ?.focus({ preventScroll: true })
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className="match-button preparation-help-button"
@@ -521,37 +549,32 @@ export default function AlgorithmWorkspace({
         </button>
       </div>
       <div
-        id="preparation-panel-editor"
-        role={data ? 'tabpanel' : undefined}
-        aria-labelledby={data ? 'preparation-tab-editor' : undefined}
-        hidden={tab !== 'editor'}
-        className={`algorithm-workspace${data ? ' is-match-editor' : ''}${training ? ' has-training' : ''}`}
+        id={tab === 'editor' || data ? 'preparation-panel-editor' : undefined}
+        role={tab === 'editor' || data ? 'tabpanel' : undefined}
+        aria-labelledby={
+          tab === 'editor' || data ? 'preparation-tab-editor' : undefined
+        }
+        hidden={data ? tab !== 'editor' : tab === 'assistant'}
+        className={
+          tab === 'editor'
+            ? `algorithm-workspace is-match-editor${training ? ' has-training' : ''}`
+            : undefined
+        }
         style={{ '--editor-share': editorShare } as CSSProperties}
       >
-        {data && (
-          <div className="algorithm-workspace-toolbar">
-            {controllerPicker}
-            <TrainingPanelToggle
-              open={training}
-              onClick={() => setTraining(!training)}
-            />
-          </div>
-        )}
+        <div className="algorithm-workspace-toolbar" hidden={tab !== 'editor'}>
+          {controllerPicker}
+          <TrainingPanelToggle
+            open={training}
+            onClick={() => setTraining(!training)}
+          />
+        </div>
         <section
           id="algorithm-editor-panel"
           className="algorithm-panel"
           aria-label="Редактор алгоритма"
+          hidden={tab !== 'editor'}
         >
-          {!data && (
-            <div className="training-heading">
-              <h3>Способ создания алгоритма</h3>
-              <AlgorithmAssistant
-                visible={tab === 'editor'}
-                controller={controllerMode}
-              />
-            </div>
-          )}
-          {!data && controllerPicker}
           {controllerMode === 'neural' ? (
             <NeuralWorkspace
               key={teamId}
@@ -559,7 +582,7 @@ export default function AlgorithmWorkspace({
               modelId={modelId}
               onChoose={(id) => {
                 setModelId(id)
-                if (data) setTraining(false)
+                setTraining(false)
               }}
               match={
                 data
@@ -643,7 +666,7 @@ export default function AlgorithmWorkspace({
             </>
           )}
         </section>
-        {data && training && (
+        {tab === 'editor' && training && (
           <div
             className="algorithm-panel-divider"
             role="separator"
@@ -699,18 +722,7 @@ export default function AlgorithmWorkspace({
             }}
           />
         )}
-        <TrainingScreen
-          key={key}
-          compact={!!data}
-          hidden={!training}
-          storageKey={data ? `${key}-test-match` : undefined}
-          source={controllerMode === 'python' ? source : undefined}
-          modelId={controllerMode === 'neural' ? modelId : undefined}
-          blocks={controllerMode === 'blocks' ? blocks : undefined}
-          teamId={data?.my_team_id ?? `solo-${teamId}`}
-          snakeColor={data?.snake_colors[data.my_team_id]}
-          snakeSkin={data?.snake_skins[data.my_team_id]}
-        />
+        {trainingScreen}
       </div>
       {data && (
         <>
@@ -784,7 +796,6 @@ export default function AlgorithmWorkspace({
               id="preparation-panel-history"
               role="tabpanel"
               aria-labelledby="preparation-tab-history"
-              className="match-setup-panel"
               hidden={tab !== 'history'}
             >
               {tab === 'history' && roundHistory}
@@ -794,28 +805,25 @@ export default function AlgorithmWorkspace({
             id="preparation-panel-statistics"
             role="tabpanel"
             aria-labelledby="preparation-tab-statistics"
-            className="match-setup-panel"
             hidden={tab !== 'statistics'}
           >
             {tab === 'statistics' && statistics}
           </section>
         </>
       )}
-      {data && (
-        <section
-          id="preparation-panel-assistant"
-          role="tabpanel"
-          aria-labelledby="preparation-tab-assistant"
-          hidden={tab !== 'assistant'}
-        >
-          <AssistantWorkspace
-            key={key}
-            storageKey={`${key}-assistant-chats`}
-            visible={tab === 'assistant'}
-            controller={controllerMode}
-          />
-        </section>
-      )}
+      <section
+        id="preparation-panel-assistant"
+        role="tabpanel"
+        aria-labelledby="preparation-tab-assistant"
+        hidden={tab !== 'assistant'}
+      >
+        <AssistantWorkspace
+          key={key}
+          storageKey={`${key}-assistant-chats`}
+          visible={tab === 'assistant'}
+          controller={controllerMode}
+        />
+      </section>
       <ModalDialog
         ref={replaceCodeDialog}
         heading="Заменить текущий код?"
