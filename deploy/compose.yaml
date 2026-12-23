@@ -23,7 +23,10 @@ services:
       GIGACHAT_CA_FILE: ${GIGACHAT_CA_FILE:-}
     volumes:
       - data:/app/data
-    networks: [web, execution]
+    networks:
+      web:
+        ipv4_address: 172.30.58.3
+      execution: {}
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=5).close()"]
       interval: 5s
