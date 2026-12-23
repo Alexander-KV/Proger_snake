@@ -14,7 +14,9 @@ import {
   useState,
   type ComponentPropsWithoutRef,
 } from 'react'
-import { ArenaBoard, ArenaResults } from './ArenaBoard'
+import { RoundTeamTable } from '../matches/ArchivedRoundResults'
+import { RoundPlaybackControls } from '../matches/RoundReplayControls'
+import { ArenaBoard } from './ArenaBoard'
 import { arenaColors } from './arenaColors'
 import {
   botNames,
@@ -30,12 +32,6 @@ import {
 } from './api'
 
 const testControlPaths = {
-  play: 'm8 5 12 7-12 7Z',
-  pause: 'M9 5v14m6-14v14',
-  previous: 'M6 5v14m12-13L8 12l10 6Z',
-  next: 'M18 5v14M6 6l10 6-10 6Z',
-  restart: 'M4 10a8 8 0 1 1 1 7M4 4v6h6',
-  stop: 'M6 6h12v12H6z',
   save: 'M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-7h8v7',
   load: 'M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4',
   erase: 'm3 13 9-9 8 8-7 7H9zM8 8l9 9M13 19h8',
@@ -162,6 +158,8 @@ export default function TrainingScreen({
   compact = false,
   hidden = false,
   storageKey,
+  standaloneTab,
+  onSelectStandaloneTab,
 }: {
   source?: string
   modelId?: number
@@ -172,6 +170,8 @@ export default function TrainingScreen({
   compact?: boolean
   hidden?: boolean
   storageKey?: string
+  standaloneTab?: string
+  onSelectStandaloneTab?: (tab: 'match' | 'editor' | 'statistics') => void
 }) {
   const tabId = useId()
   const [detailsTab, setDetailsTab] =
@@ -239,10 +239,9 @@ export default function TrainingScreen({
       ),
   )
   const [reviewTick, setReviewTick] = useState(saved.reviewed?.arena.tick)
-  const [stepMode, setStepMode] = useState(!!saved.run)
+  const [replaying, setReplaying] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [pausing, setPausing] = useState(false)
-  const statistics = useRef<HTMLDetailsElement>(null)
   const stream = useRef<WebSocket>(null)
   const [speed, setSpeed] = useState(saved.speed ?? 1)
   const stepDuration = 320 / speed
@@ -405,7 +404,6 @@ export default function TrainingScreen({
         if (!completed) return
       } else {
         completed = true
-        if (message.type === 'paused') setStepMode(true)
         if (message.type === 'error') notify(message.message, 'error')
       }
       setPlaying(false)
@@ -552,7 +550,7 @@ export default function TrainingScreen({
       setSamples([])
       setFrames(new Map([[next.arena.tick, next]]))
       setReviewTick(undefined)
-      setStepMode(false)
+      setReplaying(false)
       setPlaying(true)
     })
   }
@@ -578,25 +576,21 @@ export default function TrainingScreen({
     setPausing(false)
     if (!id) return
     current.current = undefined
-    if (!run?.arena.finished) {
-      if (compact) setDetailsTab('statistics')
-      requestAnimationFrame(() => {
-        if (compact) {
-          document.getElementById(`${tabId}-statistics-tab`)?.focus()
-          return
-        }
-        const report = statistics.current
-        if (!report) return
-        report.open = true
-        report.querySelector('summary')?.focus({ preventScroll: true })
-        report.scrollIntoView({ block: 'nearest' })
-      })
+    if (!compact) {
+      onSelectStandaloneTab?.(run?.arena.finished ? 'editor' : 'statistics')
+    } else if (run?.arena.finished) {
+      setDetailsTab('settings')
+    } else {
+      setDetailsTab('statistics')
+      requestAnimationFrame(() =>
+        document.getElementById(`${tabId}-statistics-tab`)?.focus(),
+      )
     }
     setRun(undefined)
     setRecovery('ready')
     setFrames(new Map())
     setReviewTick(undefined)
-    setStepMode(false)
+    setReplaying(false)
     void deleteRun(id).catch((failure) => {
       if (active.current) notify(describe(failure), 'error')
     })
@@ -604,29 +598,51 @@ export default function TrainingScreen({
 
   const viewedRun = reviewed ?? run
   const arena = viewedRun?.arena ?? map?.arena
-  const previousTick = (arena?.tick ?? 0) - 1
-  const nextTick = (arena?.tick ?? 0) + 1
+  const position = arena?.tick ?? 0
+  const lastTick = run?.arena.tick ?? 0
+  // После восстановления доступны только сохранённые кадры.
+  let firstTick = lastTick
+  while (frames.has(firstTick - 1)) firstTick -= 1
   const canStepForward =
     reviewTick === undefined
       ? recovery === 'ready' && !!run && !run.arena.finished
-      : frames.has(nextTick)
+      : frames.has(position + 1)
 
-  function stepForward() {
-    if (!run) return
-    if (reviewTick === undefined) {
-      void step(run)
+  const seek = useCallback(
+    (tick: number) => {
+      if (frames.has(tick)) setReviewTick(tick === lastTick ? undefined : tick)
+    },
+    [frames, lastTick],
+  )
+
+  useEffect(() => {
+    if (!replaying || position >= lastTick) return
+    const timer = window.setTimeout(() => {
+      seek(position + 1)
+      if (position + 1 === lastTick) setReplaying(false)
+    }, stepDuration)
+    return () => window.clearTimeout(timer)
+  }, [replaying, position, lastTick, seek, stepDuration])
+
+  function togglePlayback() {
+    if (playing) {
+      pause()
+    } else if (replaying) {
+      setReplaying(false)
+    } else if (run?.arena.finished) {
+      if (position < firstTick || position === lastTick) seek(firstTick)
+      setReplaying(true)
     } else {
-      setReviewTick(nextTick === run.arena.tick ? undefined : nextTick)
-    }
-  }
-
-  function resume() {
-    setReviewTick(undefined)
-    setStepMode(false)
-    if (!run?.arena.finished) {
+      setReviewTick(undefined)
       setError('')
       setPlaying(true)
     }
+  }
+
+  function stepForward() {
+    if (!run) return
+    if (reviewTick === undefined) void step(run)
+    else seek(position + 1)
   }
 
   const trainingColors = snakeColor
@@ -663,9 +679,8 @@ export default function TrainingScreen({
       <NumberField
         key={key}
         hideLabel={hideLabel}
-        label={compact && key === 'normal' ? 'Еда' : label}
+        label={key === 'normal' ? 'Еда' : label}
         icon={
-          compact &&
           marker && (
             <MapMarker
               kind={marker}
@@ -701,19 +716,15 @@ export default function TrainingScreen({
 
   const opponents = selectedBots.map((bot, index) => (
     <label key={index}>
-      {compact ? (
-        <span className="training-player-label">
-          <MapMarker
-            kind="head"
-            color={trainingColors?.[index + 2] ?? arenaColors[index + 1]}
-          />
-          <span aria-hidden="true">{String(index + 2).padStart(2, '0')}</span>
-        </span>
-      ) : (
-        <>Соперник{selectedBots.length > 1 ? ` ${index + 1}` : ''}</>
-      )}
+      <span className="training-player-label">
+        <MapMarker
+          kind="head"
+          color={trainingColors?.[index + 2] ?? arenaColors[index + 1]}
+        />
+        <span aria-hidden="true">{String(index + 2).padStart(2, '0')}</span>
+      </span>
       <select
-        aria-label={compact ? `Соперник ${index + 1}` : undefined}
+        aria-label={`Соперник ${index + 1}`}
         value={bot}
         onChange={(event) =>
           setBots((previous) =>
@@ -743,7 +754,7 @@ export default function TrainingScreen({
   const snakeSetting = settings.find(({ key }) => key === 'snake_count')!
 
   const detailContents = {
-    settings: compact ? (
+    settings: (
       <fieldset disabled={busy} className="training-configuration">
         <legend className="sr-only">Карта и соперники</legend>
         <section aria-label="Параметры карты">
@@ -821,33 +832,6 @@ export default function TrainingScreen({
           </button>
         </div>
       </fieldset>
-    ) : (
-      <fieldset disabled={busy}>
-        <legend className="sr-only">Карта и соперники</legend>
-        <h4>Параметры карты</h4>
-        <div className="training-settings">
-          {settings.map((field) => renderSetting(field))}
-        </div>
-        <p className="match-muted">Укажите 0, чтобы отключить объект.</p>
-        <h4>Соперники</h4>
-        <div className="training-settings training-opponents">{opponents}</div>
-        <div className="match-actions">
-          <button
-            className="match-button"
-            disabled={!valid}
-            onClick={() => prepare('generate')}
-          >
-            {map && !changed ? 'Перегенерировать карту' : 'Сгенерировать карту'}
-          </button>
-          <button
-            className="match-button"
-            disabled={!valid}
-            onClick={() => prepare('clear')}
-          >
-            Очистить карту
-          </button>
-        </div>
-      </fieldset>
     ),
     maps: (
       <fieldset disabled={busy}>
@@ -905,8 +889,9 @@ export default function TrainingScreen({
         onViewTick={
           run && !playing && !pausing
             ? (tick) => {
-                if (frames.has(tick))
-                  setReviewTick(tick === run.arena.tick ? undefined : tick)
+                setReplaying(false)
+                seek(tick)
+                if (frames.has(tick)) onSelectStandaloneTab?.('match')
               }
             : undefined
         }
@@ -914,317 +899,326 @@ export default function TrainingScreen({
     ),
   }
 
-  const details = (
+  const notices = (
     <>
-      {!run && (
-        <>
-          {!compact && (
-            <details className="training-settings-panel">
-              <summary>Карта и соперники</summary>
-              {detailContents.settings}
-            </details>
-          )}
-          <details className="training-settings-panel">
-            <summary>Сохранённые карты</summary>
-            {detailContents.maps}
-          </details>
-        </>
+      {status && (
+        <p className="match-muted" role="status">
+          {status}
+        </p>
       )}
-      <details
-        ref={statistics}
-        className="training-settings-panel"
-        open={compact && run ? true : undefined}
-      >
-        <summary>Статистика последней тренировки</summary>
-        {detailContents.statistics}
-      </details>
+      {recovery === 'checking' && (
+        <p className="match-muted" role="status">
+          Восстанавливаем тестовый матч…
+        </p>
+      )}
+      {recovery === 'unavailable' && (
+        <p className="match-muted" role="status">
+          Показан последний сохранённый такт. Чтобы снова запустить тест,
+          перезапустите его на этой карте.
+        </p>
+      )}
+      {viewedRun?.error && (
+        <p className="match-error" role="alert">
+          Решение на такте {viewedRun.error.tick}
+          {viewedRun.error.line
+            ? ` · строка ${viewedRun.error.line}`
+            : ''} · {viewedRun.error.message}
+        </p>
+      )}
+      {error && (
+        <p className="match-error" role="alert">
+          {error}
+        </p>
+      )}
+      {!run && changed && (
+        <p
+          id="training-map-warning"
+          className="training-map-warning"
+          role="status"
+        >
+          <strong>Настройки карты ещё не применены.</strong>
+          Сгенерируйте или очистите карту в настройках тестового матча, чтобы
+          запустить тест.
+        </p>
+      )}
     </>
   )
+
+  const board = arena && (
+    <ArenaBoard
+      key={run?.id ?? 'preview'}
+      arena={arena}
+      motionDuration={run ? stepDuration : 0}
+      snakeColors={trainingColors}
+      snakeSkins={trainingSkins}
+      showDimensions={false}
+      fitTrainingPanel={compact && topHeight !== undefined}
+      replay={!!run?.arena.finished}
+      status={
+        run && <AlgorithmWarning sample={run.sample} duration={stepDuration} />
+      }
+      controls={
+        <RoundPlaybackControls
+          label="Управление тестовым матчем"
+          firstTick={firstTick}
+          lastTick={lastTick}
+          position={Math.max(firstTick, position)}
+          playing={playing || replaying}
+          toggleLabel={
+            !run
+              ? 'Запустить тест'
+              : playing || replaying
+                ? 'Пауза'
+                : run.arena.finished
+                  ? 'Воспроизвести повтор раунда'
+                  : 'Продолжить тест'
+          }
+          toggleDisabled={
+            busy ||
+            pausing ||
+            (!run
+              ? changed || !hasAlgorithm
+              : run.arena.finished
+                ? firstTick === lastTick
+                : recovery !== 'ready')
+          }
+          toggleDescriptionId={
+            !run && changed ? 'training-map-warning' : undefined
+          }
+          seekDisabled={busy || playing || pausing}
+          canGoBack={!busy && !playing && position > firstTick}
+          canGoForward={!busy && !playing && canStepForward}
+          speed={speed}
+          onSpeed={changeSpeed}
+          onToggle={run ? togglePlayback : start}
+          onRestart={() => {
+            if (run?.arena.finished) {
+              seek(firstTick)
+              setReplaying(true)
+            } else {
+              start()
+            }
+          }}
+          restartLabel={
+            run?.arena.finished ? undefined : 'Перезапустить на этой карте'
+          }
+          restartDisabled={
+            !run ||
+            (run.arena.finished
+              ? firstTick === lastTick
+              : busy || recovery === 'checking' || !hasAlgorithm)
+          }
+          onSeek={(tick) => {
+            setReplaying(false)
+            seek(tick)
+          }}
+          onBack={() => {
+            setReplaying(false)
+            seek(position - 1)
+          }}
+          stop={{
+            icon: run?.arena.finished ? 'settings' : 'stop',
+            label: run?.arena.finished ? 'К настройкам' : 'Завершить тест',
+            disabled: !run || busy,
+            onClick: stop,
+          }}
+          onForward={() => {
+            setReplaying(false)
+            stepForward()
+          }}
+        />
+      }
+    />
+  )
+
+  const scoreboard = arena && (
+    <div className="training-scoreboard">
+      <section>
+        <h2 className="match-history-results-title">
+          {run?.arena.finished ? 'Результаты раунда' : 'Змейки'}
+        </h2>
+        <RoundTeamTable
+          results={
+            run?.arena.finished
+              ? run.arena.results
+              : arena.snakes.map((snake, index) => ({
+                  ...snake,
+                  place: index + 1,
+                  status: snake.alive
+                    ? snake.effects?.shield_ticks
+                      ? `Щит (${snake.effects.shield_ticks})`
+                      : snake.movement?.slowed
+                        ? 'Замедлена'
+                        : undefined
+                    : undefined,
+                }))
+          }
+          snakeColors={
+            new Map(
+              arena.snakes.map(({ id }, index) => [
+                id,
+                trainingColors?.[id] ?? arenaColors[index],
+              ]),
+            )
+          }
+          training
+          live={!run?.arena.finished}
+        />
+      </section>
+    </div>
+  )
+
+  if (!compact) {
+    return (
+      <>
+        <section
+          id="preparation-panel-match"
+          role="tabpanel"
+          aria-labelledby="preparation-tab-match"
+          hidden={standaloneTab !== 'match'}
+          className="match-completed-round"
+        >
+          {notices}
+          <div className="match-archived-round">
+            <div className="match-history-map">{board}</div>
+            {scoreboard}
+          </div>
+        </section>
+        <section
+          id="preparation-panel-statistics"
+          role="tabpanel"
+          aria-labelledby="preparation-tab-statistics"
+          hidden={standaloneTab !== 'statistics'}
+        >
+          {detailContents.statistics}
+        </section>
+      </>
+    )
+  }
 
   return (
     <>
       <section
-        id={compact ? 'algorithm-training-panel' : undefined}
+        id="algorithm-training-panel"
         hidden={hidden}
         className="algorithm-training"
         aria-labelledby="training-title"
       >
-        {compact ? (
-          <>
-            <h3 id="training-title" className="sr-only">
-              Тестовый матч
-            </h3>
-            {status && (
-              <p className="match-muted" role="status">
-                {status}
-              </p>
-            )}
-          </>
-        ) : (
-          <div className="training-heading">
-            <h3 id="training-title">Тестовый матч</h3>
-            {status && <span role="status">{status}</span>}
-          </div>
-        )}
-        {recovery === 'checking' && (
-          <p className="match-muted" role="status">
-            Восстанавливаем тестовый матч…
-          </p>
-        )}
-        {recovery === 'unavailable' && (
-          <p className="match-muted" role="status">
-            Показан последний сохранённый такт. Чтобы снова запустить тест,
-            перезапустите его на этой карте.
-          </p>
-        )}
-        {viewedRun?.error && (
-          <p className="match-error" role="alert">
-            Решение на такте {viewedRun.error.tick}
-            {viewedRun.error.line
-              ? ` · строка ${viewedRun.error.line}`
-              : ''} · {viewedRun.error.message}
-          </p>
-        )}
-        {error && (
-          <p className="match-error" role="alert">
-            {error}
-          </p>
-        )}
-        {!run && changed && (
-          <p
-            id="training-map-warning"
-            className="training-map-warning"
-            role="status"
-          >
-            <strong>Настройки карты ещё не применены.</strong>
-            Сгенерируйте или очистите карту в разделе «Карта и соперники», чтобы
-            запустить тест.
-          </p>
-        )}
-        <div className="match-actions training-toolbar">
-          {run ? (
-            <>
-              {playing ? (
-                <TestControl
-                  icon="pause"
-                  label="Пауза"
-                  disabled={pausing}
-                  onClick={pause}
-                />
-              ) : (
-                <>
-                  {(stepMode || run.arena.finished) && (
-                    <div
-                      className="match-actions"
-                      role="group"
-                      aria-label="Шаги тестового матча"
-                    >
-                      <TestControl
-                        icon="previous"
-                        label="Предыдущий такт"
-                        disabled={busy || !frames.has(previousTick)}
-                        onClick={() => setReviewTick(previousTick)}
-                      />
-                      <TestControl
-                        icon="next"
-                        label="Следующий такт"
-                        disabled={busy || !canStepForward}
-                        onClick={stepForward}
-                      />
-                    </div>
-                  )}
-                  {(!run.arena.finished || reviewTick !== undefined) && (
-                    <TestControl
-                      icon="play"
-                      primary
-                      label={
-                        run.arena.finished
-                          ? 'К итогу'
-                          : reviewTick !== undefined
-                            ? 'Продолжить с последнего такта'
-                            : 'Продолжить'
-                      }
-                      disabled={
-                        busy || (!run.arena.finished && recovery !== 'ready')
-                      }
-                      onClick={resume}
-                    />
-                  )}
-                </>
-              )}
-              <TestControl
-                icon="restart"
-                label="Перезапустить на этой карте"
-                disabled={busy || recovery === 'checking' || !hasAlgorithm}
-                onClick={start}
-              />
-              <TestControl
-                icon="stop"
-                label={run.arena.finished ? 'К настройкам' : 'Завершить тест'}
-                onClick={stop}
-              />
-            </>
-          ) : (
-            <TestControl
-              icon="play"
-              primary
-              label={busy ? 'Подождите…' : 'Запустить тест'}
-              disabled={!map || busy || changed || !hasAlgorithm}
-              aria-describedby={changed ? 'training-map-warning' : undefined}
-              onClick={start}
-            />
-          )}
-          <label className="arena-speed">
-            <span>Скорость</span>
-            <select
-              aria-label="Скорость"
-              value={speed}
-              onChange={(event) => changeSpeed(Number(event.target.value))}
-            >
-              {[0.5, 1, 2, 4].map((item) => (
-                <option value={item} key={item}>
-                  {item}×
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {run && (
-          <AlgorithmWarning sample={run.sample} duration={stepDuration} />
-        )}
-        {arena && (
-          <ArenaBoard
-            key={run?.id ?? 'preview'}
-            arena={arena}
-            motionDuration={run ? stepDuration : 0}
-            snakeColors={trainingColors}
-            snakeSkins={trainingSkins}
-          />
-        )}
-        {viewedRun && (
-          <ArenaResults
-            arena={viewedRun.arena}
-            snakeColors={trainingColors}
-            training
-          />
-        )}
-        {!compact && details}
+        <h3 id="training-title" className="sr-only">
+          Тестовый матч
+        </h3>
+        {notices}
+        {board}
+        {run && scoreboard}
       </section>
-      {compact && (
-        <>
-          <div
-            className="training-horizontal-divider"
-            hidden={hidden}
-            role="separator"
-            aria-label="Высота редактора и тестовой карты"
-            aria-orientation="horizontal"
-            aria-valuemin={220}
-            aria-valuemax={1200}
-            aria-valuenow={topHeight}
-            tabIndex={0}
-            onPointerDown={(event) => {
-              if (!event.isPrimary || event.button !== 0) return
-              const divider = event.currentTarget
-              const height =
-                divider.previousElementSibling?.getBoundingClientRect().height
-              if (!height) return
-              resizeStart.current = { y: event.clientY, height }
-              divider.focus({ preventScroll: true })
-              divider.setPointerCapture(event.pointerId)
-            }}
-            onPointerMove={(event) => {
-              const start = resizeStart.current
-              if (
-                start &&
-                event.currentTarget.hasPointerCapture(event.pointerId)
-              )
-                resizePanels(
-                  event.currentTarget,
-                  start.height + event.clientY - start.y,
-                )
-            }}
-            onLostPointerCapture={() => {
-              resizeStart.current = null
-            }}
-            onKeyDown={(event) => {
-              const height =
-                event.currentTarget.previousElementSibling?.getBoundingClientRect()
-                  .height ?? 400
-              const positions = {
-                ArrowUp: height - 24,
-                ArrowDown: height + 24,
-                Home: 220,
-                End: 1200,
-              }
-              const next = positions[event.key as keyof typeof positions]
-              if (typeof next !== 'number') return
-              event.preventDefault()
-              resizePanels(event.currentTarget, next)
-            }}
-          />
-          <section
-            ref={detailsPanel}
-            className="training-details training-detail-panel"
-            aria-label="Настройки и статистика теста"
-            hidden={hidden}
-          >
-            <div
-              className="training-detail-tabs"
-              role="tablist"
-              aria-label="Разделы тестового матча"
-            >
-              {trainingTabs.map(({ id, label }, index) => {
-                const selected = id === (run ? 'statistics' : detailsTab)
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    id={`${tabId}-${id}-tab`}
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`${tabId}-${id}-panel`}
-                    tabIndex={selected ? 0 : -1}
-                    disabled={!!run && id !== 'statistics'}
-                    onClick={() => selectDetailsTab(id)}
-                    onKeyDown={(event) => {
-                      if (run) return
-                      const positions = {
-                        ArrowLeft: (index + 2) % 3,
-                        ArrowRight: (index + 1) % 3,
-                        Home: 0,
-                        End: 2,
-                      }
-                      const position =
-                        positions[event.key as keyof typeof positions]
-                      if (typeof position !== 'number') return
-                      event.preventDefault()
-                      const next = trainingTabs[position].id
-                      selectDetailsTab(next)
-                      document
-                        .getElementById(`${tabId}-${next}-tab`)
-                        ?.focus({ preventScroll: true })
-                    }}
-                  >
-                    {label}
-                  </button>
-                )
-              })}
-            </div>
-            {trainingTabs.map(({ id }) => (
-              <div
+      <div
+        className="training-horizontal-divider"
+        hidden={hidden}
+        role="separator"
+        aria-label="Высота редактора и тестовой карты"
+        aria-orientation="horizontal"
+        aria-valuemin={220}
+        aria-valuemax={1200}
+        aria-valuenow={topHeight}
+        tabIndex={0}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return
+          const divider = event.currentTarget
+          const height =
+            divider.previousElementSibling?.getBoundingClientRect().height
+          if (!height) return
+          resizeStart.current = { y: event.clientY, height }
+          divider.focus({ preventScroll: true })
+          divider.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const start = resizeStart.current
+          if (start && event.currentTarget.hasPointerCapture(event.pointerId))
+            resizePanels(
+              event.currentTarget,
+              start.height + event.clientY - start.y,
+            )
+        }}
+        onLostPointerCapture={() => {
+          resizeStart.current = null
+        }}
+        onKeyDown={(event) => {
+          const height =
+            event.currentTarget.previousElementSibling?.getBoundingClientRect()
+              .height ?? 400
+          const positions = {
+            ArrowUp: height - 24,
+            ArrowDown: height + 24,
+            Home: 220,
+            End: 1200,
+          }
+          const next = positions[event.key as keyof typeof positions]
+          if (typeof next !== 'number') return
+          event.preventDefault()
+          resizePanels(event.currentTarget, next)
+        }}
+      />
+      <section
+        ref={detailsPanel}
+        className="training-details training-detail-panel"
+        aria-label="Настройки и статистика теста"
+        hidden={hidden}
+      >
+        <div
+          className="training-detail-tabs"
+          role="tablist"
+          aria-label="Разделы тестового матча"
+        >
+          {trainingTabs.map(({ id, label }, index) => {
+            const selected = id === (run ? 'statistics' : detailsTab)
+            return (
+              <button
                 key={id}
-                id={`${tabId}-${id}-panel`}
-                role="tabpanel"
-                aria-labelledby={`${tabId}-${id}-tab`}
-                hidden={id !== (run ? 'statistics' : detailsTab)}
-                tabIndex={0}
+                type="button"
+                id={`${tabId}-${id}-tab`}
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`${tabId}-${id}-panel`}
+                tabIndex={selected ? 0 : -1}
+                disabled={!!run && id !== 'statistics'}
+                onClick={() => selectDetailsTab(id)}
+                onKeyDown={(event) => {
+                  if (run) return
+                  const positions = {
+                    ArrowLeft: (index + 2) % 3,
+                    ArrowRight: (index + 1) % 3,
+                    Home: 0,
+                    End: 2,
+                  }
+                  const position =
+                    positions[event.key as keyof typeof positions]
+                  if (typeof position !== 'number') return
+                  event.preventDefault()
+                  const next = trainingTabs[position].id
+                  selectDetailsTab(next)
+                  document
+                    .getElementById(`${tabId}-${next}-tab`)
+                    ?.focus({ preventScroll: true })
+                }}
               >
-                {detailContents[id]}
-              </div>
-            ))}
-          </section>
-        </>
-      )}
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        {trainingTabs.map(({ id }) => (
+          <div
+            key={id}
+            id={`${tabId}-${id}-panel`}
+            role="tabpanel"
+            aria-labelledby={`${tabId}-${id}-tab`}
+            hidden={id !== (run ? 'statistics' : detailsTab)}
+            tabIndex={0}
+          >
+            {detailContents[id]}
+          </div>
+        ))}
+      </section>
     </>
   )
 }

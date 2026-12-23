@@ -2,6 +2,7 @@ import { useId, type CSSProperties, type ReactNode } from 'react'
 import { SnakeSegment } from '../training/SnakeSegment'
 import MatchCountdown from './MatchCountdown'
 import type { Cell, MatchLobbyData } from './socket'
+import useMatchViewportRoom from './useMatchViewportRoom'
 
 const teamColors = ['#8ce65d', '#58b9ff', '#ff9f61', '#d8a8ff']
 
@@ -18,6 +19,7 @@ export default function MatchArena({
 }) {
   const game = data.game
   const titleId = useId()
+  const board = useMatchViewportRoom(true)
 
   return (
     <section className="match-field" aria-labelledby={titleId}>
@@ -25,22 +27,20 @@ export default function MatchArena({
         <h2 id={titleId} tabIndex={-1}>
           {data.status === 'waiting' ? 'Размер карты' : 'Игровая карта'}
         </h2>
-        <span>
-          {data.board_size} × {data.board_height ?? data.board_size}
-          {game && ` · Такт ${game.tick}`}
-        </span>
+        {game && <span>Такт {game.tick}</span>}
       </div>
       {status}
-      <div className="match-arena">
-        <div
-          aria-hidden="true"
-          className="match-board"
-          style={
-            {
-              '--board-size': data.board_size,
-            } as CSSProperties
-          }
-        >
+      <div
+        className="match-arena"
+        ref={board}
+        style={
+          {
+            '--board-size': data.board_size,
+            '--board-height': data.board_height ?? data.board_size,
+          } as CSSProperties
+        }
+      >
+        <div aria-hidden="true" className="match-board">
           {game?.food && (
             <span className="match-food" style={position(game.food)} />
           )}
@@ -68,59 +68,5 @@ export default function MatchArena({
         )}
       </div>
     </section>
-  )
-}
-
-export function MatchScores({
-  game,
-  finished,
-  organizerId,
-}: {
-  game: NonNullable<MatchLobbyData['game']>
-  finished: boolean
-  organizerId: number
-}) {
-  const winnerNames = game.snakes
-    .filter((snake) => game.winners.includes(snake.team_id))
-    .map((snake) => snake.name)
-    .join(', ')
-
-  return (
-    <>
-      {finished && (
-        <p className="match-result" role="status">
-          {game.winners.length === 1 ? 'Победитель' : 'Ничья'} · {winnerNames}
-        </p>
-      )}
-      <ul className="match-team-list" aria-label="Очки команд">
-        {game.snakes.map((snake, index) => (
-          <li
-            key={snake.team_id}
-            data-outcome={
-              finished && game.winners.length === 1
-                ? game.winners.includes(snake.team_id)
-                  ? 'winner'
-                  : 'loser'
-                : undefined
-            }
-          >
-            <span>
-              <span
-                className="match-team-color"
-                style={{ backgroundColor: teamColors[index] }}
-              />
-              {snake.name}
-              {snake.team_id === organizerId && (
-                <span className="match-muted"> · Организатор</span>
-              )}
-            </span>
-            <span>
-              {snake.score}
-              {!snake.alive && ' · Выбыла'}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
   )
 }

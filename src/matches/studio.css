@@ -119,24 +119,12 @@
   gap: 0.3em;
   margin-block: 0.6em;
 }
-.cast-replay-controls {
+.cast-replay-controls .round-replay-controls {
   color: var(--text);
-  font-size: clamp(14px, 1.05vw, 22px);
-  margin-top: 0.75em;
+  background: var(--panel);
+  border-color: var(--line);
 }
-.cast-replay-controls .match-muted {
-  color: var(--muted);
-}
-.cast-replay-controls button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.cast-replay-controls input[type='range'] {
-  accent-color: var(--light);
-}
-.cast-replay-controls .match-playback {
-  row-gap: 0.5em;
-}
+
 .broadcast-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 31%);

@@ -1,3 +1,4 @@
+import RangeInput from './components/RangeInput'
 import { useEffect, useRef, useState } from 'react'
 import soundIcon from './assets/sound.png'
 
@@ -99,8 +100,7 @@ export function SoundOptions({
         <label key={label}>
           {label}
           <span aria-hidden="true">{volume}%</span>
-          <input
-            type="range"
+          <RangeInput
             min={0}
             max={100}
             value={volume}

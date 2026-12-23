@@ -108,7 +108,7 @@ def advance(game: Game, size: int, seed: int) -> tuple[Game, bool]:
         for index, direction in directions.items()
     }
 
-    # Занятость рассчитывается до тика. Все головы оцениваются одновременно.
+    # Занятость рассчитывается до такта. Все головы оцениваются одновременно.
     head_counts = Counter(heads.values())
     advanced = snakes.copy()
     ate = False

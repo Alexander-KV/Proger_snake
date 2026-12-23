@@ -6,12 +6,14 @@ export default function PreparationClock({
   isBreak = false,
   roundLabel,
   navigation,
+  showTimeLabel = false,
 }: {
   endsAt: number
   serverTime: number
   isBreak?: boolean
   roundLabel?: string
   navigation?: ReactNode
+  showTimeLabel?: boolean
 }) {
   const [deadline] = useState(
     () => performance.now() + (endsAt - serverTime) * 1000,
@@ -33,6 +35,7 @@ export default function PreparationClock({
 
   return (
     <ClockFace
+      isBreak={isBreak}
       roundLabel={roundLabel}
       navigation={navigation}
       label={
@@ -44,6 +47,7 @@ export default function PreparationClock({
       }
       seconds={seconds > 0 ? seconds : undefined}
       timeLabel={`До конца ${isBreak ? 'перерыва' : 'подготовки'}`}
+      showTimeLabel={showTimeLabel}
     />
   )
 }
@@ -64,20 +68,25 @@ export function PausedPreparationClock({
       label="Подготовка на паузе"
       seconds={Math.max(0, Math.ceil(remaining))}
       timeLabel="До конца подготовки осталось"
+      showTimeLabel
     />
   )
 }
 
 function ClockFace({
+  isBreak = false,
   label,
   seconds,
   timeLabel,
+  showTimeLabel,
   roundLabel,
   navigation,
 }: {
+  isBreak?: boolean
   label: string
   seconds?: number
   timeLabel: string
+  showTimeLabel: boolean
   roundLabel?: string
   navigation?: ReactNode
 }) {
@@ -85,8 +94,13 @@ function ClockFace({
     seconds === undefined
       ? undefined
       : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  const timer = time !== undefined && (
+    <span role="timer" aria-label={`${timeLabel} ${time}`}>
+      {time}
+    </span>
+  )
   return (
-    <div className="preparation-clock">
+    <div className="preparation-clock" data-break={isBreak || undefined}>
       <div className="preparation-clock-label">
         {navigation}
         {!navigation && roundLabel && <span>{roundLabel}</span>}
@@ -95,11 +109,15 @@ function ClockFace({
           <span className="preparation-clock-round">{roundLabel}</span>
         )}
       </div>
-      {time !== undefined && (
-        <span role="timer" aria-label={`${timeLabel} ${time}`}>
-          {time}
-        </span>
-      )}
+      {timer &&
+        (showTimeLabel ? (
+          <div className="preparation-clock-time">
+            <span aria-hidden="true">{timeLabel}</span>
+            {timer}
+          </div>
+        ) : (
+          timer
+        ))}
     </div>
   )
 }

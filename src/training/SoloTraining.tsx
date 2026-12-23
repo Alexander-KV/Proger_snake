@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import AlgorithmWorkspace from './AlgorithmWorkspace'
-import MatchPageHeader, { MatchBackButton } from '../matches/MatchPageHeader'
+import { MatchBackButton } from '../matches/MatchPageHeader'
 import './training.css'
 export default function SoloTraining({
   teamId,
@@ -16,9 +16,13 @@ export default function SoloTraining({
     title.current?.focus()
   }, [])
   return (
-    <main id="main" className="match-screen">
+    <main id="main" className="match-screen solo-training">
       <MatchBackButton onBack={onMenu} />
-      <MatchPageHeader headingRef={title} title="Тренировка" />
+      <header className="match-setup-panel">
+        <h1 ref={title} tabIndex={-1}>
+          Тренировка
+        </h1>
+      </header>
       <AlgorithmWorkspace teamId={teamId} username={username} />
     </main>
   )

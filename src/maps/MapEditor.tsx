@@ -2,7 +2,7 @@ import DialogIcon from '../components/DialogIcon'
 import ModalDialog from '../components/ModalDialog'
 import NumberField from '../components/NumberField'
 import { useToast } from '../components/useToast'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import type { Cell } from '../matches/socket'
 import {
   defaultConfig,
@@ -469,7 +469,16 @@ export default function MapEditor({
   const generationHelp = activeTab === 'generation'
 
   return (
-    <div className={`map-editor${matchMode ? ' map-editor-match' : ''}`}>
+    <div
+      className={`map-editor${matchMode ? ' map-editor-match' : ''}`}
+      style={
+        map
+          ? ({
+              '--map-editor-ratio': map.arena.width / map.arena.height,
+            } as CSSProperties)
+          : undefined
+      }
+    >
       <div className="map-editor-board">
         {map ? (
           <fieldset

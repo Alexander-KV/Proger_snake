@@ -322,14 +322,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     modern = game_data.get("format") == versions.ROUND_FORMAT
     if match.status == "finished":
         assert round_data is not None
-        players = (
-            preparation.participants
-            if modern and preparation
-            else [
-                {"id": snake["team_id"], "name": snake["name"]}
-                for snake in game_data["snakes"]
-            ]
-        )
+        players = finished_players(round_data, preparation)
     else:
         players = [
             {"id": player_id, "name": name}
@@ -337,31 +330,46 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         ]
 
     if match.status == "waiting":
-        roster_details = {
-            member_id: (invited, revision)
-            for member_id, invited, revision in db.exec(
-                select(
-                    MatchMembership.team_id,
-                    MatchMembership.invited,
-                    AccountPhoto.revision,
-                )
-                .outerjoin(
-                    AccountPhoto, AccountPhoto.team_id == MatchMembership.team_id
-                )
-                .where(
+        invitations = dict(
+            db.exec(
+                select(MatchMembership.team_id, MatchMembership.invited).where(
                     MatchMembership.match_id == match.id,
                     MatchMembership.role == "participant",
                 )
-            )
-        }
-        for player in players:
-            member_id = player["id"]
-            invited, revision = roster_details.get(member_id, (False, None))
-            player["invited"] = invited
-            if revision:
-                player["photo_url"] = (
-                    f"/api/matches/{match.id}/teams/{member_id}/photo?v={revision}"
+            ).all()
+        )
+        players = [
+            {**player, "invited": invitations.get(player["id"], False)}
+            for player in players
+        ]
+
+    revisions = (
+        dict(
+            db.exec(
+                select(AccountPhoto.team_id, AccountPhoto.revision).where(
+                    AccountPhoto.team_id.in_([player["id"] for player in players])
                 )
+            ).all()
+        )
+        if players
+        else {}
+    )
+    players = [
+        {
+            **player,
+            **(
+                {
+                    "photo_url": (
+                        f"/api/matches/{match.id}/teams/{player['id']}"
+                        f"/photo?v={revisions[player['id']]}"
+                    )
+                }
+                if player["id"] in revisions
+                else {}
+            ),
+        }
+        for player in players
+    ]
 
     role = "spectator"
     if account.role == "organizer" and team_id == match.organizer_team_id:
@@ -433,8 +441,11 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "my_role": role,
         "my_team_id": team_id,
         "minimum_players": MINIMUM_PLAYERS,
+        "countdown_remaining_seconds": game_data.get("countdown_remaining_seconds"),
         "starts_at": round_data.next_at
-        if match.status == "countdown" and round_data
+        if match.status == "countdown"
+        and round_data
+        and game_data.get("countdown_remaining_seconds") is None
         else None,
         "server_time": time(),
         "round_started_at": game_data.get("started_at"),
@@ -482,6 +493,18 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "snake_skins": game_data.get("snake_skins", {}),
         "algorithm_error": game_data.get("errors", {}).get(str(team_id)),
     }
+
+
+def finished_players(
+    round_data: MatchRound, preparation: MatchPreparation | None
+) -> list[dict]:
+    game_data = round_data.game
+    if game_data.get("format") == versions.ROUND_FORMAT and preparation:
+        return preparation.participants
+    return [
+        {"id": snake["team_id"], "name": snake["name"]}
+        for snake in game_data.get("snakes", [])
+    ]
 
 
 def participants(db: Session, match_id: int) -> list[tuple[int, str]]:
@@ -711,24 +734,25 @@ def organize(db: Session, team_id: int, match: Match, action: str):
         pending.next_at = time() + game_data.pop("preparation_remaining_seconds")
         pending.game = game_data
         match.status = "preparing"
-    elif action == "cancel_countdown":
+    elif action in ("cancel_countdown", "resume_countdown"):
         if match.status != "countdown":
             raise MatchError("no_countdown", "Сейчас нет активного отсчёта.")
         pending = db.get_one(MatchRound, match.id)
-        if match.round_number == 1:
-            match.status = "waiting"
-            db.delete(pending)
+        game_data = dict(pending.game)
+        remaining = game_data.get("countdown_remaining_seconds")
+        if action == "cancel_countdown":
+            if remaining is not None:
+                return False
+            remaining = pending.next_at - time()
+            if remaining <= 0:
+                raise MatchError("no_countdown", "Отсчёт уже завершён.")
+            game_data["countdown_remaining_seconds"] = remaining
         else:
-            match.status = "preparing"
-            pending.next_at = (
-                time()
-                + 60
-                * round_schedule(match)[match.round_number - 1]["preparation_minutes"]
-            )
-            pending.game = {
-                "snake_colors": pending.game.get("roster_colors", {}),
-                "snake_skins": pending.game.get("roster_skins", {}),
-            }
+            if remaining is None:
+                return False
+            pending.next_at = time() + remaining
+            game_data.pop("countdown_remaining_seconds")
+        pending.game = game_data
     elif action == "close_match":
         if match.status == "closed":
             return False
@@ -758,7 +782,12 @@ def active_rounds(db: Session) -> list[tuple[int, float]]:
         db.exec(
             select(MatchRound.match_id, MatchRound.next_at)
             .join(Match, Match.id == MatchRound.match_id)
-            .where(Match.status.in_(("countdown", "preparing", "running", "break")))
+            .where(
+                Match.status.in_(("countdown", "preparing", "running", "break")),
+                func.json_extract(MatchRound.game, "$.countdown_remaining_seconds").is_(
+                    None
+                ),
+            )
         )
     )
 
@@ -772,6 +801,11 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
         "preparing",
         "running",
         "break",
+    ):
+        return None, False, False
+    if (
+        match.status == "countdown"
+        and round_data.game.get("countdown_remaining_seconds") is not None
     ):
         return None, False, False
     now = time()
@@ -1087,7 +1121,7 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
             ):
                 raise MatchError(
                     "no_break",
-                    "Лимит тиков и время подготовки можно менять во время перерыва.",
+                    "Лимит тактов и время подготовки можно менять во время перерыва.",
                 )
             if data.map_draft is not None:
                 if match.capacity > min(
@@ -1135,9 +1169,7 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         "start_match_early",
         "resume_preparation",
         "next_round",
-    ) or (
-        action == "cancel_countdown"
-        and db.get_one(Match, match_id).status == "preparing"
+        "resume_countdown",
     ):
         next_at = db.get_one(MatchRound, match_id).next_at
     db.commit()

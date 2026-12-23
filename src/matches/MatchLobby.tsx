@@ -1,9 +1,10 @@
+import { CountdownPausedNotice } from './MatchCountdown'
+import ArchivedRoundResults, { RoundTeamTable } from './ArchivedRoundResults'
 import ModalDialog from '../components/ModalDialog'
 import { closeModal } from '../components/modalMotion'
 import { useToast } from '../components/useToast'
-import { lazy, Suspense, useRef, useState } from 'react'
-import { ArenaResults } from '../training/ArenaBoard'
-import MatchArena, { MatchScores } from './MatchArena'
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
+import MatchArena from './MatchArena'
 import MatchRoundArena from './MatchRoundArena'
 import MatchControls from './MatchControls'
 import NextRoundSettings from './NextRoundSettings'
@@ -20,8 +21,10 @@ import MatchLatency from './MatchLatency'
 import MatchStatistics from './MatchStatistics'
 import PreparationClock, { PausedPreparationClock } from './PreparationClock'
 import SnakeSkinMenu from './SnakeSkinMenu'
+import RoundPicker from './RoundPicker'
 import { MatchError, MatchSocket, type MatchLobbyData } from './socket'
-import { controllerLabels, defaultControllerTypes } from './controllerTypes'
+import ControllerMethodList from './ControllerMethodList'
+import { defaultControllerTypes } from './controllerTypes'
 import useMatchSubscription from './useMatchSubscription'
 import useMatchPlayback from './useMatchPlayback'
 import '../training/training.css'
@@ -89,6 +92,7 @@ function MatchLobbyContent({
       | 'pause_preparation'
       | 'resume_preparation'
       | 'cancel_countdown'
+      | 'resume_countdown'
       | 'select_skin'
       | 'next_round'
       | 'finish_match'
@@ -161,8 +165,9 @@ function MatchLobbyContent({
   const finished = data.status === 'finished'
   const waiting = data.status === 'waiting'
   const onBreak = data.status === 'break'
+  const roundEnded = onBreak || finished
   const completedRounds =
-    (onBreak || finished) && (data.arena || data.game)
+    roundEnded && (data.arena || data.game || data.finish_reason)
       ? [...data.round_results, { ...data, number: data.round_number }]
       : data.round_results
   const archived =
@@ -194,7 +199,9 @@ function MatchLobbyContent({
     />
   )
   const participantPreparing = isParticipant && data.status === 'preparing'
-  const separateHistory = archived !== undefined && !participantPreparing
+  const separateHistory =
+    (archived !== undefined || (data.rules.championship && !waiting)) &&
+    !participantPreparing
   const canEditMap = isOrganizer && (onBreak || organizerPreparing || paused)
   const lobbyTabs = (
     [
@@ -212,36 +219,64 @@ function MatchLobbyContent({
       ],
     ] as const
   ).filter(([, , available]) => available)
+  const showBroadcastLink =
+    !waiting && !(preparing && (isOrganizer || isParticipant))
+  const showLobbyNavigation = lobbyTabs.length > 1 || showBroadcastLink
   const activeTab = lobbyTabs.some(([id]) => id === tab) ? tab : 'lobby'
   const deadline = data.break_ends_at ?? data.preparation_ends_at
 
-  const history = archived && (
-    <>
-      <label>
-        <span>Сыгранный раунд </span>
-        <select
-          value={archived.number}
-          onChange={(event) =>
-            setArchivedNumber(Number(event.target.value) || undefined)
-          }
+  const breakManagement = isOrganizer && onBreak && (
+    <section className="match-controls">
+      <h3>Управление перерывом</h3>
+      <div className="match-actions">
+        <button
+          className="match-button"
+          disabled={busy || !online}
+          onClick={() => {
+            dialog.current?.showModal()
+          }}
         >
-          {completedRounds.map(({ number }) => (
-            <option key={number} value={number}>
-              Раунд {number}
-            </option>
-          ))}
-        </select>
-      </label>
-      <ArchivedRound
-        key={archived.number}
-        data={{
-          ...data,
-          ...archived,
-          round_number: archived.number,
-          status: 'finished',
-          round_started_at: null,
-        }}
+          Завершить матч
+        </button>
+        <button
+          className="match-button is-primary"
+          disabled={busy || !online}
+          onClick={() => void act('next_round')}
+        >
+          Следующий раунд
+        </button>
+      </div>
+      <p className="match-muted">
+        По окончании перерыва начнётся доработка алгоритмов.
+      </p>
+    </section>
+  )
+
+  const history = (
+    <>
+      <RoundPicker
+        count={data.round_schedule.length}
+        available={completedRounds.map(({ number }) => number)}
+        skipped={completedRounds
+          .filter(({ finish_reason }) => finish_reason)
+          .map(({ number }) => number)}
+        current={!onBreak && !finished ? data.round_number : undefined}
+        selected={archived?.number}
+        onSelect={setArchivedNumber}
       />
+      {archived ? (
+        <ArchivedRound
+          key={archived.number}
+          afterResults={breakManagement}
+          data={{
+            ...data,
+            ...archived,
+            round_number: archived.number,
+          }}
+        />
+      ) : (
+        <p className="match-muted">Сыгранных раундов пока нет.</p>
+      )}
     </>
   )
   const matchManagement = (
@@ -261,6 +296,7 @@ function MatchLobbyContent({
           }}
           onResumePreparation={() => void act('resume_preparation')}
           onCancelCountdown={() => void act('cancel_countdown')}
+          onResumeCountdown={() => void act('resume_countdown')}
           onCancelMatch={() => {
             dialog.current?.showModal()
           }}
@@ -313,10 +349,13 @@ function MatchLobbyContent({
         tabIndex={-1}
         className={waiting && matchNavigation ? 'sr-only' : undefined}
       >
-        {matchTitle(data)}
+        {participantPreparing ? 'Настройки матча' : matchTitle(data)}
       </h2>
+      {participantPreparing && (
+        <p className="match-preparation-name">{matchTitle(data)}</p>
+      )}
       <dl className="match-setting-summary">
-        {preparing && (
+        {preparing && !participantPreparing && (
           <>
             <div>
               <dt>Ваша роль</dt>
@@ -349,85 +388,107 @@ function MatchLobbyContent({
           </>
         )}
         <div>
-          <dt>Способы создания алгоритма</dt>
-          <dd>
-            {allowedControllers
-              .map((kind) => controllerLabels[kind])
-              .join(', ')}
-          </dd>
-        </div>
-        <div>
-          <dt>Размер карты</dt>
+          <dt>{participantPreparing ? 'Размер поля' : 'Размер карты'}</dt>
           <dd>
             {data.board_size} × {data.board_height ?? data.board_size}
           </dd>
         </div>
         <div>
-          <dt>Время на написание алгоритмов</dt>
+          <dt>
+            {participantPreparing
+              ? 'Подготовка'
+              : 'Время на написание алгоритмов'}
+          </dt>
           <dd>{data.preparation_minutes} мин.</dd>
         </div>
         <div>
-          <dt>Лимит тиков</dt>
+          <dt>Лимит тактов</dt>
           <dd>{data.tick_limit}</dd>
         </div>
+        {participantPreparing && (
+          <div>
+            <dt>Раунды</dt>
+            <dd>{data.round_schedule.length}</dd>
+          </div>
+        )}
+        <div className="match-lobby-methods">
+          <dt>Способы создания алгоритма</dt>
+          <dd>
+            <ControllerMethodList
+              methods={allowedControllers}
+              className="match-lobby-method-list"
+            />
+          </dd>
+        </div>
+        {participantPreparing && (
+          <div className="match-preparation-organizer">
+            <dt>Организатор</dt>
+            <dd>{data.organizer.name}</dd>
+          </div>
+        )}
       </dl>
     </section>
   )
+  const roundNotices = (
+    <>
+      {data.skipped.length > 0 && (
+        <ul className="match-team-list" aria-label="Команды без алгоритма">
+          {data.skipped.map((team) => (
+            <li key={team.id}>
+              <span>{team.name}</span>
+              <span>Алгоритм не отправлен</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data.algorithm_error && (
+        <p className="match-error" role="alert">
+          Такт {data.algorithm_error.tick}
+          {data.algorithm_error.line
+            ? ` · строка ${data.algorithm_error.line}`
+            : ''}{' '}
+          · {data.algorithm_error.message}
+        </p>
+      )}
+    </>
+  )
+  const roundPhotos = new Map(
+    data.participants.map(({ id, photo_url }) => [id, photo_url]),
+  )
+  const liveResults = playback.arena
+    ? playback.arena.snakes.map((snake, index) => ({
+        ...snake,
+        place: index + 1,
+        status: snake.alive
+          ? snake.effects?.shield_ticks
+            ? `Щит (${snake.effects.shield_ticks})`
+            : snake.movement?.slowed
+              ? 'Замедлена'
+              : undefined
+          : undefined,
+      }))
+    : data.game && legacyResults(data.game)
   const rosterDetails = (
     <div className={paused ? 'match-setup-panel' : undefined}>
       <div className="match-roster-heading">
         <h2 id="match-roster-title" tabIndex={-1}>
-          {finished || onBreak ? 'Результаты раунда' : 'Команды'}
+          Команды
         </h2>
-        {!finished && (
-          <span>
-            {data.participant_count} / {data.capacity}
-          </span>
-        )}
+        <span>
+          {data.participant_count} / {data.capacity}
+        </span>
       </div>
-      {playback.arena ? (
+      {liveResults ? (
         <>
-          <ArenaResults
-            arena={playback.arena}
-            snakeColors={data.snake_colors}
-          />
+          <RoundTeamTable results={liveResults} photos={roundPhotos} live />
           {data.runner_waiting && (
             <p className="match-error" role="status">
               Исполнитель Python недоступен. Матч продолжится после
               восстановления.
             </p>
           )}
-          {data.finish_reason === 'not_enough_algorithms' && (
-            <p className="match-muted">
-              Для матча нужны алгоритмы хотя бы двух команд.
-            </p>
-          )}
-          {data.skipped.length > 0 && (
-            <ul className="match-team-list" aria-label="Команды без алгоритма">
-              {data.skipped.map((team) => (
-                <li key={team.id}>
-                  <span>{team.name}</span>
-                  <span>Алгоритм не отправлен</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {data.algorithm_error && (
-            <p className="match-error" role="alert">
-              Такт {data.algorithm_error.tick}
-              {data.algorithm_error.line
-                ? ` · строка ${data.algorithm_error.line}`
-                : ''}{' '}
-              · {data.algorithm_error.message}
-            </p>
-          )}
+          {roundNotices}
         </>
-      ) : data.game ? (
-        <MatchScores
-          game={data.game}
-          finished={finished}
-          organizerId={data.organizer.id}
-        />
       ) : data.participants.length ? (
         <ul className="match-team-list match-participant-list">
           {data.participants.map((team) => (
@@ -444,41 +505,30 @@ function MatchLobbyContent({
       )}
     </div>
   )
+  const completedRound = roundEnded && (
+    <div className="match-round-section match-completed-round">
+      <ArchivedRound
+        data={data}
+        afterResults={
+          finished ? (
+            <button
+              className="match-button match-results-back"
+              onClick={onBack}
+            >
+              К матчам
+            </button>
+          ) : (
+            breakManagement
+          )
+        }
+      />
+      {roundNotices}
+    </div>
+  )
   const roster = (
     <section className="match-roster" aria-labelledby="match-roster-title">
       {rosterDetails}
-      {isOrganizer && onBreak && (
-        <section className="match-controls">
-          <h3>Управление перерывом</h3>
-          <div className="match-actions">
-            <button
-              className="match-button"
-              disabled={busy || !online}
-              onClick={() => {
-                dialog.current?.showModal()
-              }}
-            >
-              Завершить матч
-            </button>
-            <button
-              className="match-button is-primary"
-              disabled={busy || !online}
-              onClick={() => void act('next_round')}
-            >
-              Следующий раунд
-            </button>
-          </div>
-          <p className="match-muted">
-            По окончании перерыва начнётся доработка алгоритмов.
-          </p>
-        </section>
-      )}
       {matchManagement}
-      {finished && (
-        <button className="match-button match-results-back" onClick={onBack}>
-          К матчам
-        </button>
-      )}
     </section>
   )
 
@@ -486,29 +536,79 @@ function MatchLobbyContent({
     <div
       className={`match-lobby${data.status === 'preparing' ? ' is-preparing' : ''}${preparing ? ' has-preparation-clock' : ''}${finished ? ' is-finished' : ''}${setup ? ' is-setup' : ''}${waiting ? ' is-waiting' : ''}`}
     >
-      {paused && (
-        <PausedPreparationClock
-          navigation={matchNavigation}
-          remaining={data.preparation_remaining_seconds ?? 0}
-          roundLabel={roundLabel}
-        />
-      )}
-      {deadline !== null && (
-        <PreparationClock
-          key={deadline}
-          navigation={matchNavigation}
-          endsAt={deadline}
-          serverTime={data.server_time}
-          isBreak={onBreak}
-          roundLabel={preparing || matchNavigation ? roundLabel : undefined}
-        />
-      )}
-      {!waiting && !(preparing && (isOrganizer || isParticipant)) && (
-        <div className="tournament-bar">
-          <BroadcastLink matchId={data.id} className="match-link" />
+      <div className="match-overview-band match-round-section">
+        <div className="match-overview-context">
+          {paused && (
+            <PausedPreparationClock
+              navigation={matchNavigation}
+              remaining={data.preparation_remaining_seconds ?? 0}
+              roundLabel={roundLabel}
+            />
+          )}
+          {deadline !== null && (
+            <PreparationClock
+              key={deadline}
+              navigation={matchNavigation}
+              endsAt={deadline}
+              serverTime={data.server_time}
+              isBreak={onBreak}
+              roundLabel={preparing || matchNavigation ? roundLabel : undefined}
+              showTimeLabel
+            />
+          )}
+          {!waiting && !preparing && (
+            <section
+              className="match-setup-panel match-round-section"
+              aria-labelledby="match-overview-title"
+            >
+              {deadline === null && matchNavigation}
+              <h2
+                id="match-overview-title"
+                tabIndex={-1}
+                className={
+                  deadline === null && matchNavigation ? 'sr-only' : undefined
+                }
+              >
+                {matchTitle(data)}
+              </h2>
+              <dl className="lobby-overview">
+                <div>
+                  <dt>Ваша роль</dt>
+                  <dd>
+                    <MatchRoleLabel role={data.my_role} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Статус матча</dt>
+                  <dd>
+                    <MatchStatus
+                      match={data}
+                      full={data.participant_count >= data.capacity}
+                      showProgress={false}
+                    />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Раунд</dt>
+                  <dd>
+                    {data.round_number} из {data.round_schedule.length}
+                    {onBreak && ` · далее раунд ${data.round_number + 1}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Организатор матча</dt>
+                  <dd>{data.organizer.name}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
         </div>
-      )}
-      {data.rules.championship && <Standings data={data} />}
+        {data.rules.championship && <Standings data={data} lobby />}
+      </div>
+      {data.status === 'countdown' &&
+        data.countdown_remaining_seconds != null && (
+          <CountdownPausedNotice remaining={data.countdown_remaining_seconds} />
+        )}
       {data.status === 'running' && (
         <AlgorithmWarning
           sample={data.algorithm_sample}
@@ -519,89 +619,49 @@ function MatchLobbyContent({
           }
         />
       )}
-      {!waiting && !preparing && (
-        <section
-          className="match-setup-panel match-round-section"
-          aria-labelledby="match-overview-title"
-        >
-          {deadline === null && matchNavigation}
-          <h2
-            id="match-overview-title"
-            tabIndex={-1}
-            className={
-              deadline === null && matchNavigation ? 'sr-only' : undefined
-            }
+      {showLobbyNavigation && (
+        <div className="match-view-tabs match-round-section match-lobby-navigation">
+          <div
+            className="preparation-tabs"
+            role="tablist"
+            aria-label="Разделы матча"
+            ref={lobbyTabList}
           >
-            {matchTitle(data)}
-          </h2>
-          <dl className="lobby-overview">
-            <div>
-              <dt>Ваша роль</dt>
-              <dd>
-                <MatchRoleLabel role={data.my_role} />
-              </dd>
-            </div>
-            <div>
-              <dt>Статус матча</dt>
-              <dd>
-                <MatchStatus
-                  match={data}
-                  full={data.participant_count >= data.capacity}
-                  showProgress={false}
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>Раунд</dt>
-              <dd>
-                {data.round_number} из {data.round_schedule.length}
-                {onBreak && ` · далее раунд ${data.round_number + 1}`}
-              </dd>
-            </div>
-            <div>
-              <dt>Организатор матча</dt>
-              <dd>{data.organizer.name}</dd>
-            </div>
-          </dl>
-        </section>
-      )}
-      {lobbyTabs.length > 1 && (
-        <div
-          className="preparation-tabs match-round-section"
-          role="tablist"
-          aria-label="Разделы матча"
-          ref={lobbyTabList}
-        >
-          {lobbyTabs.map(([id, label], index) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`match-${id}-tab`}
-              aria-controls={`match-${id}-panel`}
-              aria-selected={activeTab === id}
-              tabIndex={activeTab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(event) => {
-                const last = lobbyTabs.length - 1
-                const navigation = {
-                  ArrowLeft: index === 0 ? last : index - 1,
-                  ArrowRight: index === last ? 0 : index + 1,
-                  Home: 0,
-                  End: last,
-                }
-                const nextIndex =
-                  navigation[event.key as keyof typeof navigation]
-                if (nextIndex === undefined) return
-                event.preventDefault()
-                setTab(lobbyTabs[nextIndex][0])
-                const buttons = lobbyTabList.current?.querySelectorAll('button')
-                buttons?.[nextIndex]?.focus()
-              }}
-            >
-              {label}
-            </button>
-          ))}
+            {lobbyTabs.map(([id, label], index) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`match-${id}-tab`}
+                aria-controls={`match-${id}-panel`}
+                aria-selected={activeTab === id}
+                tabIndex={activeTab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+                onKeyDown={(event) => {
+                  const last = lobbyTabs.length - 1
+                  const navigation = {
+                    ArrowLeft: index === 0 ? last : index - 1,
+                    ArrowRight: index === last ? 0 : index + 1,
+                    Home: 0,
+                    End: last,
+                  }
+                  const nextIndex =
+                    navigation[event.key as keyof typeof navigation]
+                  if (nextIndex === undefined) return
+                  event.preventDefault()
+                  setTab(lobbyTabs[nextIndex][0])
+                  const buttons =
+                    lobbyTabList.current?.querySelectorAll('button')
+                  buttons?.[nextIndex]?.focus()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {showBroadcastLink && (
+            <BroadcastLink matchId={data.id} className="match-broadcast-tab" />
+          )}
         </div>
       )}
       {separateTeams && (
@@ -671,7 +731,7 @@ function MatchLobbyContent({
       )}
       {separateHistory && (
         <section
-          className="match-setup-panel match-round-section"
+          className="match-round-section"
           id="match-history-panel"
           role="tabpanel"
           aria-labelledby="match-history-tab"
@@ -682,7 +742,7 @@ function MatchLobbyContent({
       )}
       {isParticipant && !participantPreparing && !waiting && (
         <section
-          className="match-setup-panel match-round-section"
+          className="match-round-section"
           id="match-statistics-panel"
           role="tabpanel"
           aria-labelledby="match-statistics-tab"
@@ -694,8 +754,8 @@ function MatchLobbyContent({
       <div
         className="match-round-section match-lobby-panel"
         id="match-lobby-panel"
-        role={lobbyTabs.length > 1 ? 'tabpanel' : undefined}
-        aria-labelledby={lobbyTabs.length > 1 ? 'match-lobby-tab' : undefined}
+        role={showLobbyNavigation ? 'tabpanel' : undefined}
+        aria-labelledby={showLobbyNavigation ? 'match-lobby-tab' : undefined}
         hidden={activeTab !== 'lobby'}
       >
         {waiting && (
@@ -728,11 +788,13 @@ function MatchLobbyContent({
             </div>
           </dl>
         )}
-        {setup || (preparing && !participantPreparing) ? (
+        {roundEnded ? (
+          completedRound
+        ) : setup || (preparing && !participantPreparing) ? (
           <div className="match-setup-column">{matchSettings}</div>
         ) : data.preparation_ends_at !== null ? null : playback.arena ? (
           <MatchRoundArena
-            data={onBreak ? { ...data, status: 'finished' } : data}
+            data={data}
             arena={playback.arena}
             status={latency}
             playback={playback}
@@ -741,7 +803,7 @@ function MatchLobbyContent({
           <MatchArena data={data} status={latency} />
         )}
 
-        {separateTeams ? (
+        {roundEnded ? null : separateTeams ? (
           <div className="lobby-management">{matchManagement}</div>
         ) : participantPreparing ? (
           <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
@@ -750,12 +812,11 @@ function MatchLobbyContent({
               teamId={data.my_team_id}
               socket={socket}
               online={online}
-              roundHistory={history ?? <p>Сыгранных раундов пока нет.</p>}
+              roundHistory={history}
               statistics={<MatchStatistics data={data} />}
               matchDetails={
                 <>
                   {matchSettings}
-                  <LobbyTeams data={data} />
                   {myColor && (
                     <SnakeSkinMenu
                       color={myColor}
@@ -764,6 +825,7 @@ function MatchLobbyContent({
                       onSelect={(skin) => void act('select_skin', { skin })}
                     />
                   )}
+                  <LobbyTeams data={data} compact />
                 </>
               }
             />
@@ -940,39 +1002,93 @@ function MatchLobbyContent({
   )
 }
 
-function ArchivedRound({ data }: { data: MatchLobbyData }) {
-  const playback = useMatchPlayback(data)
-  if (data.finish_reason === 'not_enough_algorithms') {
-    return <p>Раунд пропущен. Для игры нужны алгоритмы хотя бы двух команд.</p>
+function ArchivedRound({
+  data,
+  afterResults,
+}: {
+  data: MatchLobbyData
+  afterResults?: ReactNode
+}) {
+  const replayData = {
+    ...data,
+    status: 'finished' as const,
+    starts_at: null,
+    round_started_at: null,
   }
-  if (!playback.arena) {
-    if (!data.game) return null
+  const playback = useMatchPlayback(replayData)
+  if (data.finish_reason === 'not_enough_algorithms') {
     return (
-      <>
-        <div className="match-lobby match-archived-round">
-          <MatchArena data={data} />
-          <MatchScores
-            game={data.game}
-            finished
-            organizerId={data.organizer.id}
-          />
+      <div>
+        <p>Раунд пропущен. Для игры нужны алгоритмы хотя бы двух команд.</p>
+        {afterResults}
+      </div>
+    )
+  }
+  const photos = new Map(
+    data.participants.map(({ id, photo_url }) => [id, photo_url]),
+  )
+  if (!playback.arena) {
+    if (!data.game) return afterResults
+    const { snakes, winners } = data.game
+    const results = legacyResults({
+      ...data.game,
+      snakes: [...snakes].sort(
+        (left, right) =>
+          Number(right.alive) - Number(left.alive) || right.score - left.score,
+      ),
+    })
+    return (
+      <div className="match-archived-round">
+        <div className="match-history-map">
+          <MatchArena data={replayData} />
+          <p className="match-muted">Кадры повтора не сохранены.</p>
         </div>
-        <p className="match-muted">Кадры повтора не сохранены.</p>
-      </>
+        <div>
+          <ArchivedRoundResults
+            results={results}
+            winners={winners}
+            photos={photos}
+          />
+          {afterResults}
+        </div>
+      </div>
     )
   }
   return (
-    <div className="match-lobby match-archived-round">
-      <MatchRoundArena
-        data={data}
-        arena={playback.arena}
-        status={null}
-        playback={playback}
-      />
-      <ArenaResults arena={playback.arena} snakeColors={data.snake_colors} />
-      {!playback.available && (
-        <p className="match-muted">Кадры повтора не сохранены.</p>
-      )}
+    <div className="match-archived-round">
+      <div className="match-history-map">
+        <MatchRoundArena
+          data={replayData}
+          arena={playback.arena}
+          status={null}
+          playback={playback}
+          archived
+        />
+        {!playback.available && (
+          <p className="match-muted">Кадры повтора не сохранены.</p>
+        )}
+      </div>
+      <div>
+        {data.arena && (
+          <ArchivedRoundResults
+            results={data.arena.results}
+            winners={data.arena.winners}
+            photos={photos}
+          />
+        )}
+        {afterResults}
+      </div>
     </div>
   )
+}
+
+function legacyResults(game: NonNullable<MatchLobbyData['game']>) {
+  return game.snakes.map((snake, index) => ({
+    id: snake.team_id,
+    name: snake.name,
+    place: index + 1,
+    score: snake.score,
+    length: snake.body.length,
+    alive: snake.alive,
+  }))
 }

@@ -4,8 +4,8 @@ import { EventLayer, Lineup, Victory } from './ShowEffects'
 import { useStudio } from './Studio'
 import { arenaColors } from '../training/arenaColors'
 import { useRef, useState } from 'react'
-import MatchCountdown from './MatchCountdown'
-import MatchPlaybackControls from './MatchPlaybackControls'
+import MatchCountdown, { CountdownPausedNotice } from './MatchCountdown'
+import RoundReplayControls from './RoundReplayControls'
 import PreparationClock from './PreparationClock'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
 import type { MatchLobbyData, RoundResult } from './socket'
@@ -22,13 +22,19 @@ const phases = {
   break: 'Перерыв',
   finished: 'Итоги',
 }
-export function Standings({ data }: { data: MatchLobbyData }) {
+export function Standings({
+  data,
+  lobby = false,
+}: {
+  data: MatchLobbyData
+  lobby?: boolean
+}) {
   const final = data.status === 'finished'
   const leaders = data.standings.filter(
     (row) => row.place === 1 && row.played > 0,
   )
   return (
-    <section className="cup-table">
+    <section className={lobby ? 'cup-table match-standings' : 'cup-table'}>
       <h2>{final ? 'Итоги чемпионата' : 'Общий зачёт'}</h2>
       {final && (
         <p className="cup-title">
@@ -41,17 +47,27 @@ export function Standings({ data }: { data: MatchLobbyData }) {
         <table>
           <thead>
             <tr>
-              <th>Команда</th>
-              <th>Игры</th>
-              <th>Счёт</th>
-              <th>Очки</th>
+              {lobby && <th scope="col">Место</th>}
+              <th scope="col">Команда</th>
+              <th scope="col">Игры</th>
+              <th scope="col">Счёт</th>
+              <th scope="col">Очки</th>
             </tr>
           </thead>
           <tbody>
             {data.standings.map((row) => (
-              <tr key={row.id}>
+              <tr
+                key={row.id}
+                className={
+                  lobby && row.id === data.my_team_id
+                    ? 'is-own-team'
+                    : undefined
+                }
+              >
+                {lobby && <td>{row.place}</td>}
                 <th scope="row">
-                  {row.place}. {row.name}
+                  {!lobby && `${row.place}. `}
+                  {row.name}
                 </th>
                 <td>{row.played}</td>
                 <td>{row.score}</td>
@@ -196,6 +212,11 @@ export function Broadcast({
             : 'Восстанавливаем подключение…'}
         </p>
       )}
+      {!replay &&
+        data.status === 'countdown' &&
+        data.countdown_remaining_seconds != null && (
+          <CountdownPausedNotice remaining={data.countdown_remaining_seconds} />
+        )}
       <BroadcastRound
         key={replay ? `replay-${replay.number}` : `live-${data.round_number}`}
         data={data}
@@ -327,12 +348,15 @@ function BroadcastRound({
             snakeColors={data.snake_colors}
             snakeSkins={skins}
             controls={
-              replay ? (
+              replay &&
+              playback.available &&
+              data.arena &&
+              data.first_replay_tick !== null ? (
                 <div className="cast-replay-controls">
-                  <MatchPlaybackControls
-                    data={data}
+                  <RoundReplayControls
+                    firstTick={data.first_replay_tick}
+                    finalArena={data.arena}
                     playback={playback}
-                    replay
                   />
                 </div>
               ) : null
