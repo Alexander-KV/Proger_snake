@@ -1,11 +1,16 @@
 # Развёртывание Snake Arena
 
 При пуше в `main` [GitHub Actions](../.github/workflows/deploy.yml)
-проверяет frontend и backend, собирает два образа для `linux/amd64`
+параллельно проверяет frontend и backend в отдельных заданиях. После успеха
+обеих проверок workflow собирает два образа для `linux/amd64`
 и публикует их в GitHub Container Registry. Для репозитория
 `Alexander-KV/Proger_snake` образы называются
 `ghcr.io/alexander-kv/proger_snake` и `ghcr.io/alexander-kv/proger_snake-runner`.
 Каждый получает тег с полным SHA коммита. На сервер передаются ссылки по digest.
+
+BuildKit хранит отдельные кэши образов в GitHub Actions. В кэш приложения
+входят промежуточные слои frontend, в том числе установка npm-зависимостей.
+Первый запуск заполняет кэш, последующие переиспользуют доступные слои.
 
 ## Настройка GitHub
 
