@@ -5,13 +5,16 @@ export default function MatchPlaybackControls({
   data,
   playback,
   replay = false,
+  archived = false,
 }: {
   data: Pick<MatchLobbyData, 'status' | 'arena' | 'first_replay_tick'>
   playback: ReturnType<typeof useMatchPlayback>
   replay?: boolean
+  archived?: boolean
 }) {
   const reviewing = playback.paused && !playback.catchingUp && !playback.playing
   const restart = replay && reviewing
+  const startArchived = archived && !playback.paused
   return (
     <>
       {playback.available && (
@@ -24,7 +27,7 @@ export default function MatchPlaybackControls({
             type="button"
             className="match-button"
             onClick={
-              restart
+              restart || startArchived
                 ? playback.restart
                 : reviewing
                   ? playback.resume
@@ -32,15 +35,23 @@ export default function MatchPlaybackControls({
             }
             disabled={playback.stepping}
           >
-            {restart
-              ? 'С начала'
-              : reviewing
-                ? data.status === 'finished'
-                  ? 'К итогу'
-                  : 'К прямому эфиру'
-                : data.status === 'finished' && !playback.paused
-                  ? 'Повтор матча'
-                  : 'Пауза'}
+            {startArchived ? (
+              <>
+                <span aria-hidden="true">▶</span> Повтор раунда
+              </>
+            ) : restart ? (
+              'С начала'
+            ) : reviewing ? (
+              data.status === 'finished' ? (
+                'К итогу'
+              ) : (
+                'К прямому эфиру'
+              )
+            ) : data.status === 'finished' && !playback.paused ? (
+              'Повтор матча'
+            ) : (
+              'Пауза'
+            )}
           </button>
           {playback.paused && (
             <>

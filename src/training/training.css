@@ -698,25 +698,46 @@
 
 .snake-skins {
   grid-column: 1 / -1;
+  min-width: 0;
+  text-align: center;
 }
 
-.snake-skins-layout {
+.snake-skin-carousel-controls {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 1rem 1.5rem;
+  grid-template-columns: auto minmax(0, 27.5rem) auto;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.375rem, 2vw, 1.25rem);
+}
+
+.snake-skin-arrow {
+  display: grid;
+  place-items: center;
+  inline-size: clamp(2.5rem, 6vw, 3rem);
+  block-size: clamp(2.5rem, 6vw, 3rem);
+  min-height: 0;
+  padding: 0;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.snake-skin-caption {
+  margin-block: 0.55rem 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .snake-skins-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  display: flex;
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 0.375rem;
 }
 
-@media (max-width: 640px) {
-  .snake-skins-layout {
-    grid-template-columns: 1fr;
-  }
+.snake-skins-list > li {
+  flex: 0 1 7.5rem;
+  min-width: 0;
 }
 
 .snake-skin-option {
@@ -726,24 +747,53 @@
 }
 
 .snake-skin-option[aria-pressed='true'] {
+  border-color: var(--color-accent);
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 
+.snake-skins :is(.snake-skin-arrow, .snake-skin-option):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.snake-skins button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+
 .snake-skin-preview {
-  --preview-cell: clamp(1.875rem, 5vw, 2.5rem);
   display: grid;
-  grid-template-columns: repeat(6, var(--preview-cell));
-  grid-template-rows: repeat(4, var(--preview-cell));
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  aspect-ratio: 2;
+  min-width: 0;
+  border: 1px solid #ddd;
   background:
     linear-gradient(to right, #ddd 1px, transparent 1px),
     linear-gradient(to bottom, #ddd 1px, transparent 1px), #f7f4f5;
-  background-size: var(--preview-cell) var(--preview-cell);
-  box-shadow: inset 0 0 0 1px #ddd;
+  background-size: calc(100% / 12) calc(100% / 6);
+}
+
+.snake-skin-drawing {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
 }
 
 .snake-skin-preview .arena-head {
   position: relative;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snake-skin-drawing {
+    animation: snake-skin-enter 180ms ease-out both;
+  }
+
+  @keyframes snake-skin-enter {
+    from {
+      opacity: 0.45;
+    }
+  }
 }
 
 .preparation-workspace {
@@ -788,6 +838,18 @@
   color: var(--color-accent);
 }
 
+.match-view-tabs [role='tab'] {
+  border-width: 0;
+  border-block-end-width: 2px;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.match-view-tabs [aria-selected='true'] {
+  border-block-end-color: var(--color-accent);
+  background: transparent;
+}
+
 .preparation-workspace [hidden] {
   display: none;
 }
@@ -796,7 +858,37 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 1.25rem;
+  gap: 1rem;
+}
+
+@media (min-width: 821px) {
+  .preparation-match-details:has(> .snake-skins) {
+    grid-template-areas: 'settings skin' 'teams skin';
+    gap: 0.65rem;
+
+    > .match-setup-details {
+      grid-area: settings;
+    }
+    > .lobby-team-panel {
+      grid-area: teams;
+    }
+    > .snake-skins {
+      grid-area: skin;
+    }
+  }
+}
+
+@media (min-width: 1220px) {
+  .preparation-match-details:has(> .snake-skins) {
+    grid-template-areas: 'settings skin teams';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .preparation-match-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .is-preparing .preparation-match-details .match-roster {
@@ -1358,14 +1450,181 @@
   text-align: end;
 }
 
-.algorithm-statistics-round {
-  display: grid;
-  gap: 0.375rem;
-  justify-self: start;
-}
-
 .algorithm-statistics-preview {
   width: min(100%, 36rem);
+  justify-self: center;
+}
+
+.match-statistics-detail {
+  gap: 0.45rem;
+}
+
+.match-statistics-detail .algorithm-statistics-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.match-statistics-detail .algorithm-statistics-metrics > div {
+  padding: 0.4rem clamp(0.45rem, 1.15vw, 0.9rem);
+  border-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.match-statistics-detail .algorithm-statistics-metrics > div + div {
+  border-inline-start: 1px solid #e3dadd;
+}
+
+.match-statistics-detail .algorithm-statistics-metrics :is(dd, dt) {
+  margin-bottom: 0;
+}
+
+.match-statistics-detail
+  :is(.algorithm-statistics-time, .algorithm-statistics-count) {
+  font-size: clamp(1.35rem, 2.4vw, 2rem);
+}
+
+.match-statistics-detail [data-alert] {
+  color: var(--color-accent);
+}
+
+.match-statistics-detail .algorithm-statistics-chart {
+  gap: 0.25rem;
+}
+
+.match-statistics-detail .algorithm-statistics-chart-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+}
+
+.algorithm-statistics-deadline-label {
+  color: #625b60;
+  font-size: 0.8rem;
+}
+
+.algorithm-statistics-deadline,
+.match-statistics-detail .algorithm-statistics-gridline.is-selected {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.algorithm-statistics-deadline {
+  stroke: #625b60;
+}
+
+.match-statistics-detail .algorithm-statistics-plot {
+  height: clamp(9rem, var(--match-viewport-room, 20rem), 20.625rem);
+}
+
+.match-statistics-detail .algorithm-statistics-plot:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.match-statistics-detail .algorithm-statistics-tooltip,
+.match-statistics-detail .algorithm-statistics-marker {
+  box-shadow: none;
+}
+
+.match-statistics-detail .algorithm-statistics-marker {
+  border: 1px solid white;
+}
+
+.algorithm-statistics-events {
+  grid-column: 2;
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  padding-inline-end: 2rem;
+  font-size: 0.75rem;
+}
+
+.algorithm-statistics-events i,
+.algorithm-statistics-event,
+.algorithm-statistics-tick-marker {
+  display: inline-block;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.algorithm-statistics-event,
+.algorithm-statistics-tick-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.algorithm-statistics-tick-marker {
+  top: 100%;
+  block-size: 0.25rem;
+}
+
+:is(.algorithm-statistics-events i, .algorithm-statistics-event).is-late {
+  border: 1px solid var(--color-accent);
+  background: white;
+  transform: rotate(45deg);
+}
+
+.algorithm-statistics-event.is-late {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.match-statistics-detail .algorithm-statistics-axis-name {
+  grid-row: 3;
+}
+
+.match-statistics-detail .algorithm-statistics-navigation {
+  gap: 0.3rem 0.55rem;
+}
+
+.match-statistics-detail input[type='range'] {
+  flex: 1 1 9rem;
+  min-width: 5rem;
+  accent-color: var(--color-accent);
+}
+
+.match-statistics-detail .algorithm-statistics-arrow {
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid #a4a0a2;
+  background: white;
+}
+
+.match-statistics-detail button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.match-statistics-detail .algorithm-statistics-navigation .match-button {
+  min-block-size: 2rem;
+  padding: 0.25rem 0.65rem;
+}
+
+.match-statistics-frame .algorithm-statistics-preview .match-arena {
+  --match-viewport-room: 55svh;
+  width: min(100%, calc(55svh * var(--columns) / var(--rows)));
+  margin-inline: auto;
+}
+
+@media (max-width: 600px) {
+  .match-statistics-detail .algorithm-statistics-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .match-statistics-detail
+    .algorithm-statistics-metrics
+    > div:nth-child(n + 3) {
+    border-top: 1px solid #e3dadd;
+  }
+
+  .match-statistics-detail .algorithm-statistics-metrics > div:nth-child(odd) {
+    border-inline-start: 0;
+  }
 }
 
 .training-detail-tabs {

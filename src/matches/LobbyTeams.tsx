@@ -9,7 +9,10 @@ export default function LobbyTeams({
   readyTeams?: ReadonlySet<number>
 }) {
   return (
-    <section className="lobby-team-panel" aria-labelledby="lobby-team-title">
+    <section
+      className="match-setup-panel lobby-team-panel"
+      aria-labelledby="lobby-team-title"
+    >
       <div className="lobby-team-heading">
         <h2 id="lobby-team-title">Команды в лобби</h2>
         <span className="lobby-team-count">
@@ -34,7 +37,12 @@ export default function LobbyTeams({
           </thead>
           <tbody>
             {data.participants.map((team, index) => (
-              <tr key={team.id}>
+              <tr
+                key={team.id}
+                className={
+                  team.id === data.my_team_id ? 'is-own-team' : undefined
+                }
+              >
                 <td>{index + 1}</td>
                 <th scope="row">
                   <div className="lobby-team-identity">

@@ -2,6 +2,7 @@ import { useId, type CSSProperties, type ReactNode } from 'react'
 import { SnakeSegment } from '../training/SnakeSegment'
 import MatchCountdown from './MatchCountdown'
 import type { Cell, MatchLobbyData } from './socket'
+import useMatchViewportRoom from './useMatchViewportRoom'
 
 const teamColors = ['#8ce65d', '#58b9ff', '#ff9f61', '#d8a8ff']
 
@@ -18,6 +19,7 @@ export default function MatchArena({
 }) {
   const game = data.game
   const titleId = useId()
+  const board = useMatchViewportRoom(true)
 
   return (
     <section className="match-field" aria-labelledby={titleId}>
@@ -31,16 +33,17 @@ export default function MatchArena({
         </span>
       </div>
       {status}
-      <div className="match-arena">
-        <div
-          aria-hidden="true"
-          className="match-board"
-          style={
-            {
-              '--board-size': data.board_size,
-            } as CSSProperties
-          }
-        >
+      <div
+        className="match-arena"
+        ref={board}
+        style={
+          {
+            '--board-size': data.board_size,
+            '--board-height': data.board_height ?? data.board_size,
+          } as CSSProperties
+        }
+      >
+        <div aria-hidden="true" className="match-board">
           {game?.food && (
             <span className="match-food" style={position(game.food)} />
           )}
