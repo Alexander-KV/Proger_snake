@@ -509,11 +509,6 @@ function MatchLobbyContent({
               showTimeLabel
             />
           )}
-          {!waiting && !(preparing && (isOrganizer || isParticipant)) && (
-            <div className="tournament-bar">
-              <BroadcastLink matchId={data.id} className="match-link" />
-            </div>
-          )}
           {!waiting && !preparing && (
             <section
               className="match-setup-panel match-round-section"
@@ -944,6 +939,15 @@ function MatchLobbyContent({
           </ModalDialog>
         )}
       </div>
+      {!waiting && !(preparing && (isOrganizer || isParticipant)) && (
+        <footer className="match-broadcast-footer match-round-section">
+          <BroadcastLink
+            matchId={data.id}
+            className="match-button is-primary"
+            label="Открыть трансляцию"
+          />
+        </footer>
+      )}
     </div>
   )
 }

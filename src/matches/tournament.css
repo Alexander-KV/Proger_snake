@@ -10,7 +10,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.tournament-bar,
 .arena-broadcast header {
   display: flex;
   align-items: center;
@@ -18,13 +17,9 @@
   gap: 1rem;
   flex-wrap: wrap;
 }
-.tournament-bar,
 .cup-table,
 .arena-notice {
   grid-column: 1/-1;
-}
-.tournament-bar {
-  font-weight: 600;
 }
 .cup-table {
   border-top: 2px solid var(--color-ink);

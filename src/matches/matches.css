@@ -1213,6 +1213,19 @@
   gap: 0.55rem;
 }
 
+.match-broadcast-footer {
+  display: flex;
+  justify-content: center;
+  padding-block-start: 0.4rem;
+}
+
+.match-broadcast-footer .lobby-broadcast-button {
+  justify-content: center;
+  inline-size: min(100%, 16rem);
+  min-block-size: 3.25rem;
+  font-size: 1.05rem;
+}
+
 .lobby-broadcast-icon {
   position: relative;
   width: 1.15em;
