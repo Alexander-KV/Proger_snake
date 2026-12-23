@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import ModalDialog from '../components/ModalDialog'
 import AlgorithmStatistics, {
   type AlgorithmSample,
 } from '../training/AlgorithmStatistics'
 import { ArenaBoard } from '../training/ArenaBoard'
 import type { Arena } from '../training/api'
 import type { MatchLobbyData } from './socket'
+import { tickDuration } from './rules'
+import RoundPicker from './RoundPicker'
 
 function RoundStatistics({
   data,
@@ -17,7 +20,12 @@ function RoundStatistics({
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [previewTick, setPreviewTick] = useState<number>()
+  const previewDialog = useRef<HTMLDialogElement>(null)
   const matchId = data.id
+  const archived = data.round_results.find(({ number }) => number === round)
+  const roundTicks = archived
+    ? archived.arena?.tick
+    : (data.arena?.tick ?? data.game?.tick)
 
   useEffect(() => {
     const request = new AbortController()
@@ -41,6 +49,7 @@ function RoundStatistics({
         <p>Не удалось загрузить статистику раунда.</p>
         <button
           className="match-button"
+          type="button"
           onClick={() => {
             setError(false)
             setAttempt(attempt + 1)
@@ -52,18 +61,44 @@ function RoundStatistics({
     )
   if (!samples) return <p role="status">Загружаем статистику…</p>
   if (!samples.length)
-    return <p>Для вашей команды в этом раунде нет замеров.</p>
+    return (
+      <p>
+        Для вашей команды в этом раунде нет замеров.
+        {roundTicks !== undefined && ` Всего тактов: ${roundTicks}.`}
+      </p>
+    )
   return (
     <>
-      <AlgorithmStatistics samples={samples} onViewTick={setPreviewTick} />
-      {previewTick !== undefined && (
-        <RoundFrame
-          key={previewTick}
-          data={data}
-          round={round}
-          tick={previewTick}
-        />
-      )}
+      <AlgorithmStatistics
+        samples={samples}
+        roundTicks={roundTicks}
+        deadlineAt={(tick) => tickDuration(data.rules, tick - 1)}
+        onOpenTick={(tick) => {
+          setPreviewTick(tick)
+          previewDialog.current?.showModal()
+        }}
+      />
+      <ModalDialog
+        ref={previewDialog}
+        heading={
+          previewTick === undefined
+            ? 'Карта такта'
+            : `Карта такта ${previewTick}`
+        }
+        className="match-statistics-frame"
+        onClose={() => {
+          if (!previewDialog.current?.open) setPreviewTick(undefined)
+        }}
+      >
+        {previewTick !== undefined && (
+          <RoundFrame
+            key={previewTick}
+            data={data}
+            round={round}
+            tick={previewTick}
+          />
+        )}
+      </ModalDialog>
     </>
   )
 }
@@ -118,29 +153,37 @@ function RoundFrame({
 
 export default function MatchStatistics({ data }: { data: MatchLobbyData }) {
   const [selected, setSelected] = useState<number>()
-  const last =
-    data.status === 'break' || data.status === 'finished'
-      ? data.round_number
-      : data.round_number - 1
-  if (!last) return <p>Статистика появится после первого раунда.</p>
-
-  const round = Math.min(selected ?? last, last)
+  const ended = data.status === 'break' || data.status === 'finished'
+  const rounds = ended
+    ? [...data.round_results, { ...data, number: data.round_number }]
+    : data.round_results
+  const skipped = rounds.filter(
+    (round) =>
+      round.finish_reason ||
+      round.skipped.some(({ id }) => id === data.my_team_id),
+  )
+  const available = rounds
+    .filter((round) => !skipped.includes(round))
+    .map(({ number }) => number)
+  const round =
+    selected !== undefined && available.includes(selected)
+      ? selected
+      : available.at(-1)
   return (
-    <div className="algorithm-statistics">
-      <label className="algorithm-statistics-round">
-        Раунд
-        <select
-          value={round}
-          onChange={(event) => setSelected(Number(event.target.value))}
-        >
-          {Array.from({ length: last }, (_, index) => (
-            <option key={index + 1} value={index + 1}>
-              Раунд {index + 1}
-            </option>
-          ))}
-        </select>
-      </label>
-      <RoundStatistics key={round} data={data} round={round} />
+    <div className="match-statistics-workspace">
+      <RoundPicker
+        count={data.round_schedule.length}
+        available={available}
+        skipped={skipped.map(({ number }) => number)}
+        current={ended ? undefined : data.round_number}
+        selected={round}
+        onSelect={setSelected}
+      />
+      {round === undefined ? (
+        <p>Пока нет раундов со статистикой вашей команды.</p>
+      ) : (
+        <RoundStatistics key={round} data={data} round={round} />
+      )}
     </div>
   )
 }
