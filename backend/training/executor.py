@@ -60,6 +60,7 @@ class Executor:
             token = os.getenv("SNAKE_RUNNER_TOKEN") or settings.get(
                 "SNAKE_RUNNER_TOKEN", ""
             )
+        self.host = os.getenv("SNAKE_RUNNER_HOST", "127.0.0.1")
         self.port = port
         self.token = token
 
@@ -71,7 +72,7 @@ class Executor:
                 raise ValueError
             async with asyncio.timeout(4):
                 reader, writer = await asyncio.open_connection(
-                    "127.0.0.1", self.port, limit=RESPONSE_LIMIT
+                    self.host, self.port, limit=RESPONSE_LIMIT
                 )
                 writer.write(data + b"\n")
                 await writer.drain()
