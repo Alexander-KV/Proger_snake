@@ -13,11 +13,13 @@ export default function MatchRoundArena({
   arena,
   status,
   playback,
+  archived = false,
 }: {
   data: MatchLobbyData
   arena: Arena
   status: ReactNode
   playback: ReturnType<typeof useMatchPlayback>
+  archived?: boolean
 }) {
   const startedAt = data.round_started_at
   const [intro, setIntro] = useState({ startedAt, visible: startedAt !== null })
@@ -59,16 +61,27 @@ export default function MatchRoundArena({
       </div>
     ) : null
 
-  const controls = <MatchPlaybackControls data={data} playback={playback} />
+  const controls = (
+    <MatchPlaybackControls
+      data={data}
+      playback={playback}
+      archived={archived}
+    />
+  )
   const finished = data.status === 'finished'
 
   return (
     <ArenaBoard
       arena={arena}
+      fitViewport
       motionDuration={playback.duration}
       status={
         finished ? (
-          status
+          archived ? (
+            controls
+          ) : (
+            status
+          )
         ) : (
           <>
             {status}
@@ -76,7 +89,7 @@ export default function MatchRoundArena({
           </>
         )
       }
-      controls={finished ? controls : undefined}
+      controls={finished && !archived ? controls : undefined}
       overlay={overlay}
       highlightedSnakeId={
         showIntro && mySnake && mySnake.alive ? mySnake.id : undefined

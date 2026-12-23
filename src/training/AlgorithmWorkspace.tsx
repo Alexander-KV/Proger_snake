@@ -471,7 +471,7 @@ export default function AlgorithmWorkspace({
       <div className="preparation-navigation">
         {data && (
           <div
-            className="preparation-tabs"
+            className="preparation-tabs match-view-tabs"
             role="tablist"
             aria-label="Подготовка к матчу"
           >

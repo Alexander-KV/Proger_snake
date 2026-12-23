@@ -306,6 +306,16 @@
   font-weight: 400;
 }
 
+.preparation-clock-time {
+  display: grid;
+  justify-items: end;
+  gap: 0.2rem;
+  margin-inline-start: auto;
+  color: #625b60;
+  font-size: 0.875rem;
+  text-align: end;
+}
+
 .match-inline-navigation {
   display: flex;
   flex-wrap: wrap;
@@ -624,15 +634,17 @@
 }
 
 .match-setting-summary > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-block: 0.55rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+  gap: 0.6rem;
+  padding-block: 0.4rem;
   border-top: 1px solid #d7d2d4;
+  overflow-wrap: anywhere;
 }
 
 .match-setting-summary dd {
   font-weight: 700;
+  text-align: end;
 }
 
 .match-setup-details p,
@@ -726,8 +738,260 @@
   grid-column: 1 / -1;
 }
 
+.match-overview-band,
+.match-overview-context {
+  display: contents;
+}
+
+.match-screen:has(
+  :is(
+    #match-lobby-panel:not([hidden], :has(.preparation-workspace)),
+    #match-history-panel:not([hidden]),
+    #match-statistics-panel:not([hidden]),
+    #preparation-panel-match:not([hidden]),
+    #preparation-panel-history:not([hidden]),
+    #preparation-panel-statistics:not([hidden])
+  )
+) {
+  width: min(100%, 80rem);
+  margin-block: 0.75rem;
+
+  > .match-back {
+    margin-bottom: 0.35rem;
+  }
+
+  .match-lobby,
+  .preparation-workspace {
+    row-gap: 0.55rem;
+  }
+
+  .preparation-navigation {
+    padding-bottom: 0.35rem;
+  }
+
+  .match-view-tabs [role='tab'] {
+    min-height: 2.4rem;
+    padding-block: 0.35rem;
+  }
+
+  .match-overview-context > .match-setup-panel,
+  .preparation-clock,
+  :is(
+    #match-history-panel,
+    #preparation-panel-history,
+    #preparation-panel-statistics,
+    #match-statistics-panel
+  ) {
+    min-width: 0;
+    padding: 0.55rem 0.75rem;
+  }
+
+  .match-standings {
+    padding-block: 0.25rem 0;
+  }
+
+  .match-standings :is(th, td) {
+    padding: 0.24rem 0.45rem;
+  }
+
+  @media (min-width: 821px) {
+    .match-overview-band:has(> .match-standings):has(
+        > .match-overview-context > *
+      ) {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      align-items: start;
+      gap: 1rem;
+
+      > * {
+        grid-column: auto;
+      }
+    }
+
+    .match-overview-context {
+      display: grid;
+      grid-column: 1 / -1;
+      gap: 0.35rem;
+      min-width: 0;
+    }
+
+    .match-overview-context:empty {
+      display: none;
+    }
+
+    .match-overview-context .lobby-overview {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.35rem 0.75rem;
+    }
+
+    .algorithm-field > .match-arena {
+      width: min(
+        100%,
+        calc(
+          max(10rem, var(--match-viewport-room, 100svh)) * var(--columns) /
+            var(--rows)
+        )
+      );
+      margin-inline: auto;
+    }
+
+    .match-field > .match-arena {
+      width: min(
+        100%,
+        calc(
+          max(10rem, var(--match-viewport-room, 100svh)) * var(--board-size) /
+            var(--board-height)
+        )
+      );
+      margin-inline: auto;
+    }
+
+    .match-board {
+      grid-template-rows: repeat(var(--board-height), minmax(0, 1fr));
+      aspect-ratio: var(--board-size) / var(--board-height);
+      background-size: calc(100% / var(--board-size))
+        calc(100% / var(--board-height));
+    }
+
+    .match-board :is(.match-snake-head, .match-snake-body) {
+      height: calc(100% / var(--board-height));
+    }
+
+    .match-roster .match-results-table {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .match-roster .match-results-table :is(th, td) {
+      min-width: 0;
+      padding: 0.45rem 0.35rem;
+    }
+  }
+}
+
+.match-history-rounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.match-history-rounds button {
+  padding: 0.45rem 0.75rem;
+}
+
+.match-history-rounds small {
+  display: block;
+  margin-top: 0.2rem;
+  font-weight: 400;
+}
+
+.match-history-rounds [aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.match-history-rounds button:disabled {
+  color: #625b60;
+  background: #f8f4f5;
+  cursor: default;
+}
+
 .match-archived-round {
-  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+.match-archived-round > * {
+  min-width: 0;
+}
+
+.match-archived-round .match-field-caption {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.match-archived-round .match-board {
+  grid-template-rows: repeat(var(--board-height), minmax(0, 1fr));
+  aspect-ratio: var(--board-size) / var(--board-height);
+  background-size: calc(100% / var(--board-size))
+    calc(100% / var(--board-height));
+}
+
+.match-archived-round .match-board :is(.match-snake-head, .match-snake-body) {
+  height: calc(100% / var(--board-height));
+}
+
+.match-history-map .match-playback {
+  margin: 0 0 0.75rem;
+}
+
+.match-history-map .arena-legend {
+  gap: 0.35rem 0.8rem;
+  margin-block: 0.55rem 0.1rem;
+  font-size: 0.94rem;
+}
+
+.match-history-map .arena-legend li {
+  gap: 0.4rem;
+}
+
+.match-history-results-title {
+  margin-bottom: 0.55rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.match-history-results .match-table {
+  table-layout: fixed;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-history-results .match-table :is(th, td) {
+  padding: 0.5rem clamp(0.2rem, 0.6vw, 0.65rem);
+  overflow-wrap: anywhere;
+}
+
+.match-history-results .match-table th:nth-child(2) {
+  width: 35%;
+}
+
+.match-history-results
+  .match-table
+  :is(th, td):is(:nth-child(1), :nth-child(3), :nth-child(4)) {
+  text-align: end;
+}
+
+.match-history-results .match-table [data-outcome='winner'],
+.match-standings .is-own-team {
+  background: #f9edf0;
+}
+
+.match-history-results [data-survival='alive'] {
+  color: #246036;
+}
+
+.match-history-results [data-survival='dead'] {
+  color: var(--color-accent);
+}
+
+.match-standings table :is(th, td):first-child {
+  text-align: end;
+}
+
+.match-standings table :is(th, td):nth-child(2),
+.match-standings tbody th[scope='row'] {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .match-archived-round {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .match-round-card .number-field-label {
@@ -795,8 +1059,9 @@
   margin: 0;
 }
 
-.lobby-team-panel {
-  border: 1px solid #e6dee0;
+:is(.match-setup-details, .lobby-team-panel) {
+  min-width: 0;
+  padding: 0.85rem clamp(0.65rem, 2vw, 1.15rem);
 }
 
 .lobby-team-heading {
@@ -805,12 +1070,11 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 0.4rem 1rem;
-  padding: 1rem 1.15rem;
+  margin-block-end: 0.6rem;
 }
 
 .lobby-team-heading h2 {
-  font-size: 1.2rem;
-  font-weight: 700;
+  margin: 0;
 }
 
 .lobby-team-count,
@@ -825,20 +1089,21 @@
 }
 
 .lobby-team-readiness {
-  margin: 0;
-  padding: 0 1.15rem 0.75rem;
+  margin: 0 0 0.55rem;
   color: #5e585c;
 }
 
 .lobby-team-table {
   width: 100%;
+  table-layout: fixed;
   text-align: start;
 }
 
 .lobby-team-table :is(th, td) {
-  padding: 0.65rem clamp(0.5rem, 2vw, 1.15rem);
+  padding: 0.4rem clamp(0.3rem, 1vw, 0.65rem);
   border-top: 1px solid #e6dee0;
   text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .lobby-team-table thead {
@@ -847,8 +1112,19 @@
 }
 
 .lobby-team-table :is(th, td):first-child {
-  width: 1%;
   font-variant-numeric: tabular-nums;
+}
+
+.lobby-team-table thead th:first-child {
+  width: 2.3rem;
+}
+
+.lobby-team-table thead th:nth-child(2) {
+  width: 40%;
+}
+
+.lobby-team-table .is-own-team {
+  background: #f9edf0;
 }
 
 .lobby-team-identity {
@@ -864,15 +1140,22 @@
 }
 
 .lobby-team-identity .account-avatar {
-  flex: 0 0 2.45rem;
-  width: 2.45rem;
+  flex: 0 0 2rem;
+  width: 2rem;
   overflow: hidden;
 }
 
 .lobby-team-panel .match-empty-roster {
   margin: 0;
-  padding: 1rem 1.15rem;
+  padding: 0.55rem 0 0;
   border-top: 1px solid #e6dee0;
+}
+
+@media (max-width: 440px) {
+  .lobby-team-identity {
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
 }
 
 .lobby-share,

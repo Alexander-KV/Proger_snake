@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import type { Cell } from '../matches/socket'
+import useMatchViewportRoom from '../matches/useMatchViewportRoom'
 import type { Arena } from './api'
 
 import { arenaColors } from './arenaColors'
@@ -24,6 +25,7 @@ export function ArenaBoard({
   overlay,
   effects,
   highlightedSnakeId,
+  fitViewport = false,
 }: {
   arena: Arena
   snakeColors?: Record<number, string>
@@ -35,7 +37,9 @@ export function ArenaBoard({
   overlay?: ReactNode
   effects?: ReactNode
   highlightedSnakeId?: number
+  fitViewport?: boolean
 }) {
+  const board = useMatchViewportRoom(fitViewport)
   function position([x, y]: Cell): CSSProperties {
     return {
       left: `${(x / arena.width) * 100}%`,
@@ -61,17 +65,17 @@ export function ArenaBoard({
         </span>
       </div>
       {status}
-      <div className="match-arena">
-        <div
-          aria-hidden="true"
-          className="algorithm-board"
-          style={
-            {
-              '--columns': arena.width,
-              '--rows': arena.height,
-            } as CSSProperties
-          }
-        >
+      <div
+        className="match-arena"
+        ref={board}
+        style={
+          {
+            '--columns': arena.width,
+            '--rows': arena.height,
+          } as CSSProperties
+        }
+      >
+        <div aria-hidden="true" className="algorithm-board">
           {objects.map(({ cell, kind }) => (
             <span
               key={cell.join(',')}
@@ -135,10 +139,12 @@ export function ArenaResults({
   arena,
   training = false,
   snakeColors,
+  archived = false,
 }: {
   arena: Arena
   training?: boolean
   snakeColors?: Record<number, string>
+  archived?: boolean
 }) {
   if (!arena.finished) {
     return (
@@ -184,7 +190,14 @@ export function ArenaResults({
     .filter((snake) => arena.winners.includes(snake.id))
     .map((snake) => snake.name)
   return (
-    <div className="match-table-wrap">
+    <div
+      className={
+        archived ? 'match-table-wrap match-history-results' : 'match-table-wrap'
+      }
+    >
+      {archived && (
+        <h2 className="match-history-results-title">Результаты раунда</h2>
+      )}
       <p className="match-result" role="status">
         {winnerNames.length === 0
           ? 'Победителя нет'
@@ -195,7 +208,7 @@ export function ArenaResults({
           className={
             training ? 'match-table' : 'match-table match-results-table'
           }
-          aria-label="Результаты матча"
+          aria-label={archived ? 'Результаты раунда' : 'Результаты матча'}
         >
           <thead>
             <tr>
@@ -211,11 +224,15 @@ export function ArenaResults({
               <tr
                 key={row.id}
                 data-outcome={
-                  winnerId === undefined
-                    ? undefined
-                    : row.id === winnerId
+                  archived
+                    ? arena.winners.includes(row.id)
                       ? 'winner'
-                      : 'loser'
+                      : undefined
+                    : winnerId === undefined
+                      ? undefined
+                      : row.id === winnerId
+                        ? 'winner'
+                        : 'loser'
                 }
               >
                 <td>{row.place}</td>
@@ -235,7 +252,13 @@ export function ArenaResults({
                 </th>
                 <td>{row.score}</td>
                 <td>{row.length}</td>
-                <td>{row.alive ? 'Выжила' : 'Погибла'}</td>
+                <td
+                  data-survival={
+                    archived ? (row.alive ? 'alive' : 'dead') : undefined
+                  }
+                >
+                  {row.alive ? 'Выжила' : 'Погибла'}
+                </td>
               </tr>
             ))}
           </tbody>
