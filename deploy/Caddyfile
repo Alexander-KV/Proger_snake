@@ -1,0 +1,14 @@
+{
+    admin off
+    default_sni 138.124.255.49
+}
+
+138.124.255.49 {
+    tls {
+        issuer acme {
+            profile shortlived
+        }
+    }
+
+    reverse_proxy 172.30.58.2:80
+}

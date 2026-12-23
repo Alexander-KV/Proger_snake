@@ -257,7 +257,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 queue.append(now)
         return await call_next(request)
 
-    def set_session(db: Session, team_id: int, response: Response):
+    def set_session(db: Session, team_id: int, request: Request, response: Response):
         token = secrets.token_urlsafe(32)
         db.add(
             AuthSession(
@@ -272,12 +272,12 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             max_age=604800,
             httponly=True,
             samesite="lax",
-            secure=False,
+            secure=request.url.scheme == "https",
             path="/",
         )
 
     @app.post("/api/auth/register", status_code=201)
-    def register(data: Registration, response: Response):
+    def register(data: Registration, request: Request, response: Response):
         with Session(engine) as db:
             team = Team(
                 username=data.username,
@@ -292,13 +292,13 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
                 db.rollback()
                 raise HTTPException(409, "Username уже занят")
             assert team.id is not None
-            set_session(db, team.id, response)
+            set_session(db, team.id, request, response)
             account = account_view(db, team)
             db.commit()
             return account
 
     @app.post("/api/auth/login")
-    def login(data: Login, response: Response):
+    def login(data: Login, request: Request, response: Response):
         with Session(engine) as db:
             team = db.exec(select(Team).where(Team.username == data.username)).first()
             try:
@@ -308,7 +308,7 @@ def create_app(db_path=Path("data/snake-arena.db"), *, executor=None):
             if not valid or team is None:
                 raise HTTPException(401, "Неверный username или пароль")
             assert team.id is not None
-            set_session(db, team.id, response)
+            set_session(db, team.id, request, response)
             account = account_view(db, team)
             db.commit()
             return account
