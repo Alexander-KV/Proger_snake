@@ -20,6 +20,7 @@ services:
       GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
       GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-}
       GIGACHAT_MODEL: ${GIGACHAT_MODEL:-}
+      GIGACHAT_CA_FILE: ${GIGACHAT_CA_FILE:-}
     volumes:
       - data:/app/data
     networks: [web, execution]
