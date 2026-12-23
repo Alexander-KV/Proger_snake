@@ -497,10 +497,7 @@ h1 > span:first-child {
 }
 .sound-options input {
   grid-column: 1 / -1;
-  width: 100%;
   min-height: 24px;
-  accent-color: var(--color-accent);
-  cursor: pointer;
 }
 @keyframes sound-dropdown-in {
   from {
