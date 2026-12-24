@@ -543,18 +543,17 @@
 .match-board {
   position: relative;
   display: grid;
-  grid-template: repeat(var(--board-height), minmax(0, 1fr)) / repeat(
-      var(--board-size),
+  grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(
+      var(--columns),
       minmax(0, 1fr)
     );
-  aspect-ratio: var(--board-size) / var(--board-height);
+  aspect-ratio: var(--columns) / var(--rows);
   border: 1px solid #a49a9e;
   background-color: #fbf9fa;
   background-image:
     linear-gradient(to right, #ddd6d9 1px, transparent 1px),
     linear-gradient(to bottom, #ddd6d9 1px, transparent 1px);
-  background-size: calc(100% / var(--board-size))
-    calc(100% / var(--board-height));
+  background-size: calc(100% / var(--columns)) calc(100% / var(--rows));
   background-position: -1px -1px;
 }
 
@@ -622,9 +621,8 @@
 .match-snake-head,
 .match-snake-body {
   position: absolute;
-  inset: 0 auto auto 0;
-  width: calc(100% / var(--board-size));
-  height: calc(100% / var(--board-height));
+  width: calc(100% / var(--columns));
+  height: calc(100% / var(--rows));
   margin: 0;
   border: 1px solid transparent;
   background-clip: padding-box;
@@ -1028,8 +1026,8 @@
         max(
           var(--match-board-min-width, 0px),
           calc(
-            max(10rem, var(--match-viewport-room, 100svh)) * var(--board-size) /
-              var(--board-height)
+            max(10rem, var(--match-viewport-room, 100svh)) * var(--columns) /
+              var(--rows)
           )
         )
       );

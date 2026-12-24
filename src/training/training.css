@@ -432,11 +432,6 @@
   border-radius: 25%;
 }
 
-.algorithm-board .arena-head,
-.algorithm-board .arena-body {
-  inset: 0 auto auto 0;
-}
-
 .arena-body {
   opacity: 0.72;
 }

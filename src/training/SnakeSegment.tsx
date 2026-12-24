@@ -1,10 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { Cell } from '../matches/socket'
 
-function translate(x: number, y: number) {
-  return `${x * 100}% ${y * 100}%`
-}
-
 export function SnakeSegment({
   cell: [x, y],
   tick,
@@ -46,8 +42,10 @@ export function SnakeSegment({
     animation.current =
       element.current?.animate(
         [
-          { translate: translate(from.x, from.y) },
-          { translate: translate(x, y) },
+          {
+            transform: `translate(${(from.x - x) * 100}%, ${(from.y - y) * 100}%)`,
+          },
+          { transform: 'translate(0, 0)' },
         ],
         { duration, easing: 'linear' },
       ) ?? null
@@ -59,7 +57,11 @@ export function SnakeSegment({
     <span
       ref={element}
       className={className}
-      style={{ translate: translate(x, y), backgroundColor: color }}
+      style={{
+        left: `calc(${x} * 100% / var(--columns))`,
+        top: `calc(${y} * 100% / var(--rows))`,
+        backgroundColor: color,
+      }}
     />
   )
 }

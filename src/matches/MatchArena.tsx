@@ -35,8 +35,8 @@ export default function MatchArena({
         ref={board}
         style={
           {
-            '--board-size': data.board_size,
-            '--board-height': data.board_height ?? data.board_size,
+            '--columns': data.board_size,
+            '--rows': data.board_height ?? data.board_size,
           } as CSSProperties
         }
       >
