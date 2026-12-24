@@ -1,7 +1,9 @@
 import pytest
 
 from backend.training.blocks import BlockProgram, compile_blocks
+from backend.training.engine import advance
 from backend.training.protocol import SOURCE_LIMIT
+from backend.training.state import ArenaState, Snake, build_observation
 from backend.training.worker import evaluate
 
 
@@ -174,3 +176,32 @@ def test_any_condition_can_trigger_a_turn_to_avoid_water():
         ]
         == "LEFT"
     )
+
+
+def test_blocks_avoid_an_opponents_water_target():
+    state = ArenaState(
+        width=5,
+        height=5,
+        snakes=(
+            Snake(id=1, name="Первая", body=((1, 2), (0, 2)), direction="RIGHT"),
+            Snake(
+                id=2,
+                name="Вторая",
+                body=((2, 3), (2, 4)),
+                direction="UP",
+                target=(2, 2),
+            ),
+        ),
+        water={(2, 2)},
+        food={(3, 2): "normal"},
+        obstacles={(1, 3)},
+    )
+    result = evaluate(
+        {
+            "source": compile_blocks(BlockProgram(rules=[], fallback="food")),
+            "state": build_observation(state, 1),
+            "memory": None,
+        }
+    )
+    assert result["direction"] == "UP"
+    assert all(snake.alive for snake in advance(state, {1: result["direction"]}).snakes)

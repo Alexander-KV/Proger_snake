@@ -77,6 +77,9 @@ def decide(state, memory):
     blocked = {tuple(cell) for cell in state["obstacles"]}
     for other in [snake] + state["opponents"]:
         blocked.update(map(tuple, other["body"]))
+        target = other["movement"].get("target")
+        if target is not None:
+            blocked.add(tuple(target))
     width, height = state["width"], state["height"]
 
     def is_free(cx, cy):
