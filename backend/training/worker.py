@@ -121,14 +121,7 @@ def evaluate(job: dict) -> dict:
         return error("runtime", f"{type(exc).__name__}: {message}", line)
 
 
-def main():
-    job = json.loads(sys.stdin.buffer.readline(REQUEST_LIMIT))
-    # CPython загружает хеширование при первом строковом seed.
-    random.Random("snake-arena")
-    restrict(online=job.get("online") is True)
-    output = sys.stdout.buffer
-    output.write(b"ready\n")
-    output.flush()
+def decide_job(job):
     state = job["state"]
     if "neural_weights" in job:
         try:
@@ -145,7 +138,25 @@ def main():
         )
     else:
         response = evaluate(job)
-    output.write(encode(response) + b"\n")
+    return response
+
+
+def main():
+    job = json.loads(sys.stdin.buffer.readline(REQUEST_LIMIT))
+    persistent = job.get("persistent") is True
+    # CPython загружает хеширование при первом строковом seed.
+    random.Random("snake-arena")
+    restrict(online=job.get("online") is True)
+    output = sys.stdout.buffer
+    output.write(b"ready\n")
     output.flush()
-    # После ответа завершаем одноразовый процесс без финализации CPython.
+    while True:
+        output.write(encode(decide_job(job)) + b"\n")
+        output.flush()
+        if not persistent:
+            break
+        raw = sys.stdin.buffer.readline(REQUEST_LIMIT)
+        if not raw:
+            break
+        job = json.loads(raw)
     os._exit(0)

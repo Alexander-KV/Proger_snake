@@ -12,8 +12,12 @@ from backend.training.state import ArenaState, arena_view, build_observation
 
 
 class OnlineDecisions:
-    def __init__(self, executor: Executor):
+    def __init__(self, executor: Executor, *, reuse_processes=False):
         self.executor = executor
+        self.open_session = (
+            getattr(executor, "match_session", None) if reuse_processes else None
+        )
+        self.sessions = {}
         self.pending: dict[int, asyncio.Task] = {}
         self.samples: dict[str, dict] = {}
 
@@ -37,6 +41,12 @@ class OnlineDecisions:
         options = {"online": True}
         if bots is not None:
             options["training"] = True
+        if self.open_session is not None and isinstance(sources[id], str):
+            if id not in self.sessions:
+                self.sessions[id] = self.open_session()
+            return await self.sessions[id].decide_measured(
+                sources[id], observation, memories.get(str(id))
+            )
         decide = getattr(self.executor, "decide_measured", self.executor.decide)
         return await decide(sources[id], observation, memories.get(str(id)), **options)
 
@@ -76,13 +86,18 @@ class OnlineDecisions:
         await self.cancel(snake.id for snake in state.snakes if not snake.alive)
 
     async def cancel(self, ids: Iterable[int]):
-        tasks = [self.pending.pop(id) for id in ids if id in self.pending]
+        tasks = []
+        for id in ids:
+            if id in self.sessions:
+                self.sessions.pop(id).close()
+            if id in self.pending:
+                tasks.append(self.pending.pop(id))
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def close(self):
-        await self.cancel(tuple(self.pending))
+        await self.cancel(self.pending.keys() | self.sessions.keys())
 
 
 @dataclass

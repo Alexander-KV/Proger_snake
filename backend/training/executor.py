@@ -88,6 +88,9 @@ class Executor:
             if writer is not None:
                 writer.close()
 
+    def match_session(self):
+        return MatchSession(self)
+
     async def ready(self):
         if await self.request({"ping": True}) != {"ready": True}:
             raise ExecutorUnavailable
@@ -121,8 +124,8 @@ class Executor:
         direction, _ = await self.run(state, bot=bot, seed=seed)
         return direction
 
-    async def run(self, state: dict, **options):
-        response = await self.request(dict(state=state, **options))
+    async def run(self, state: dict, *, request=None, **options):
+        response = await (request or self.request)(dict(state=state, **options))
         elapsed = response.pop("elapsed_ms", None) if options.get("measure") else None
         if (
             type(elapsed) not in (int, float)
@@ -150,3 +153,62 @@ class Executor:
             raise failure
         result = response["direction"], response["memory"]
         return (*result, elapsed) if options.get("measure") else result
+
+
+class MatchSession:
+    def __init__(self, executor: Executor):
+        self.executor = executor
+        self.reader = None
+        self.writer = None
+
+    def close(self):
+        if self.writer is not None:
+            self.writer.close()
+        self.reader = self.writer = None
+
+    async def decide_measured(self, source, state, memory):
+        return await self.executor.decide_measured(
+            source, state, memory, online=True, request=self.request
+        )
+
+    async def request(self, payload: dict):
+        try:
+            async with asyncio.timeout(4):
+                if self.writer is not None and self.reader.at_eof():
+                    self.close()
+                if self.writer is None:
+                    data = {
+                        **payload,
+                        "token": self.executor.token,
+                        "match_session": True,
+                    }
+                    self.reader, self.writer = await asyncio.open_connection(
+                        self.executor.host, self.executor.port, limit=RESPONSE_LIMIT
+                    )
+                else:
+                    data = {"state": payload["state"], "memory": payload["memory"]}
+                raw = encode(data)
+                if len(raw) >= REQUEST_LIMIT:
+                    raise ValueError
+                self.writer.write(raw + b"\n")
+                await self.writer.drain()
+                accepted = json.loads(await self.reader.readline())
+            if accepted == {"accepted": True, "match_session": True}:
+                response = json.loads(await self.reader.readline())
+            else:
+                # Старый раннер обслуживает только один запрос на соединение.
+                response = (
+                    json.loads(await self.reader.readline())
+                    if accepted == {"accepted": True}
+                    else accepted
+                )
+                self.close()
+            if type(response) is not dict:
+                raise ValueError
+            return response
+        except asyncio.CancelledError:
+            self.close()
+            raise
+        except (OSError, TimeoutError, ValueError, RecursionError) as exc:
+            self.close()
+            raise ExecutorUnavailable from exc

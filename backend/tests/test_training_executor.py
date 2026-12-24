@@ -272,3 +272,108 @@ sys.stdout.buffer.flush()
         assert reply == {"direction": "UP", "memory": None}
     else:
         assert reply["error"]["code"] == "timeout"
+
+
+def test_match_session_reuses_worker_and_closes_it(monkeypatch):
+    from backend.training.runner import Runner
+
+    worker = """
+import json
+import os
+import sys
+import time
+job = json.loads(sys.stdin.buffer.readline())
+print("ready", flush=True)
+while job:
+    if job["memory"] == "crash":
+        sys.exit(1)
+    if job["memory"] == "wait":
+        time.sleep(60)
+    print(json.dumps({"direction": "UP", "memory": os.getpid()}), flush=True)
+    if not job["persistent"]:
+        break
+    line = sys.stdin.buffer.readline()
+    job = json.loads(line) if line else None
+"""
+    monkeypatch.setattr("backend.training.runner.WORKER", worker)
+    monkeypatch.setattr("backend.training.runner.MAX_MATCH_SESSIONS", 2)
+
+    async def scenario():
+        runner = Runner(b"test-token")
+        server = await asyncio.start_server(runner.handle, "127.0.0.1", 0)
+        async with server:
+            executor = Executor(server.sockets[0].getsockname()[1], "test-token")
+            executor.host = "127.0.0.1"
+            first = executor.match_session()
+            second = executor.match_session()
+            extra = executor.match_session()
+            source = "def decide(state, memory): pass"
+            state = {"self": {"allowed_directions": ["UP"]}}
+            try:
+                _, pid, _ = await first.decide_measured(source, state, None)
+                _, repeated, _ = await first.decide_measured(source, state, None)
+                _, other, _ = await second.decide_measured(source, state, None)
+                assert pid == repeated and pid != other
+                _, overflow, _ = await extra.decide_measured(source, state, None)
+                _, next_overflow, _ = await extra.decide_measured(source, state, None)
+                assert overflow != next_overflow
+                assert runner.sessions == 2
+                with pytest.raises(AlgorithmError) as exc:
+                    await first.decide_measured(source, state, "crash")
+                assert exc.value.code == "runtime"
+                _, restarted, _ = await first.decide_measured(source, state, None)
+                assert restarted not in (pid, other)
+                active = asyncio.create_task(
+                    first.decide_measured(source, state, "wait")
+                )
+                try:
+                    async with asyncio.timeout(1):
+                        while runner.pending == 0:
+                            await asyncio.sleep(0.01)
+                finally:
+                    active.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await active
+                for _ in range(100):
+                    if runner.sessions == 1:
+                        break
+                    await asyncio.sleep(0.01)
+                assert runner.sessions == 1
+            finally:
+                first.close()
+                second.close()
+                extra.close()
+                for _ in range(100):
+                    if runner.sessions == 0:
+                        break
+                    await asyncio.sleep(0.01)
+                assert runner.sessions == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(
+    not os.environ.get("SNAKE_RUNNER_TOKEN"),
+    reason="Нужен работающий контейнер исполнителя",
+)
+def test_container_match_session_preserves_module_state():
+    async def scenario():
+        executor = Executor()
+        session = executor.match_session()
+        state = {"self": {"allowed_directions": ["UP"]}}
+        source = """import random
+
+def decide(state, memory):
+    if memory is None:
+        random.seed(42)
+    return {"direction": "UP", "memory": random.random()}
+"""
+        try:
+            _, first, _ = await session.decide_measured(source, state, None)
+            _, second, _ = await session.decide_measured(source, state, first)
+            assert first == 0.6394267984578837
+            assert second == 0.025010755222666936
+        finally:
+            session.close()
+
+    asyncio.run(scenario())

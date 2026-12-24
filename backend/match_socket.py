@@ -123,7 +123,7 @@ class MatchSocket:
             return operation(db, *args)
 
     async def run_round(self, match_id: int, next_at: float):
-        decisions = OnlineDecisions(self.executor)
+        decisions = OnlineDecisions(self.executor, reuse_processes=True)
         try:
             while next_at is not None:
                 await asyncio.sleep(max(0, next_at - time()))
