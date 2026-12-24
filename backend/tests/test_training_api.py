@@ -1,4 +1,6 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
@@ -188,3 +190,48 @@ def test_saved_map_names_are_unique_per_account(tmp_path):
             == 200
         )
         assert client.post(url, headers=visitor, json=duplicate).status_code == 201
+
+
+@pytest.mark.parametrize("pause", [True, False])
+def test_training_stream_cancels_pending_decision(tmp_path, pause):
+    started = Event()
+    cancelled = Event()
+
+    class SlowFirstDecision(Decisions):
+        async def decide(self, source, observation, memory, **kwargs):
+            if not started.is_set():
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            return await super().decide(source, observation, memory, **kwargs)
+
+    with TestClient(
+        create_app(tmp_path / "pause.db", executor=SlowFirstDecision())
+    ) as client:
+        owner = register(client, "Owner") | {"origin": "http://testserver"}
+        root = "/api/training/runs"
+        response = client.post(
+            root,
+            headers=owner,
+            json={
+                "draft": {"seed": 4, "cleared": True},
+                "bots": ["hunter"],
+                "source": "fixture",
+            },
+        )
+        assert response.status_code == 201
+        path = root + "/" + response.json()["id"]
+        with client.websocket_connect(
+            path + "/play?duration_ms=640", headers=owner
+        ) as ws:
+            assert ws.receive_json()["arena"]["tick"] == 0
+            assert started.wait(1)
+            if pause:
+                ws.send_json({"type": "pause"})
+                assert ws.receive_json() == {"type": "paused"}
+        assert cancelled.wait(1)
+        result = client.post(path + "/step", headers=owner, json={"expected_tick": 0})
+        assert result.status_code == 200
+        assert result.json()["arena"]["tick"] == 1

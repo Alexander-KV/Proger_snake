@@ -3,6 +3,7 @@ from time import monotonic, time
 from typing import Annotated, Literal
 from uuid import uuid4
 
+from anyio import CancelScope
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
@@ -377,10 +378,14 @@ def make_router(engine, executor):
         except WebSocketDisconnect:
             return
         finally:
-            playing.discard(run_id)
-            if receiver is not None:
-                receiver.cancel()
-                await asyncio.gather(receiver, return_exceptions=True)
+            try:
+                with CancelScope(shield=True):
+                    if receiver is not None:
+                        receiver.cancel()
+                        await asyncio.gather(receiver, return_exceptions=True)
+                    await run.suspend()
+            finally:
+                playing.discard(run_id)
 
         try:
             if failure is not None:

@@ -132,10 +132,14 @@ class Run:
         self.started_at = monotonic()
         self.decisions.start(self.state, {1: self.source}, self.memories, self.bots)
 
+    async def suspend(self):
+        decisions, self.decisions = self.decisions, None
+        if decisions is not None:
+            await decisions.close()
+
     async def close(self):
         self.closed = True
-        if self.decisions:
-            await self.decisions.close()
+        await self.suspend()
 
     async def step(
         self, executor, duration_ms: int | None, halted: asyncio.Event | None = None
