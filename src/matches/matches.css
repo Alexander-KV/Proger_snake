@@ -543,17 +543,18 @@
 .match-board {
   position: relative;
   display: grid;
-  grid-template: repeat(var(--board-size), minmax(0, 1fr)) / repeat(
+  grid-template: repeat(var(--board-height), minmax(0, 1fr)) / repeat(
       var(--board-size),
       minmax(0, 1fr)
     );
-  aspect-ratio: 1;
+  aspect-ratio: var(--board-size) / var(--board-height);
   border: 1px solid #a49a9e;
   background-color: #fbf9fa;
   background-image:
     linear-gradient(to right, #ddd6d9 1px, transparent 1px),
     linear-gradient(to bottom, #ddd6d9 1px, transparent 1px);
-  background-size: calc(100% / var(--board-size)) calc(100% / var(--board-size));
+  background-size: calc(100% / var(--board-size))
+    calc(100% / var(--board-height));
   background-position: -1px -1px;
 }
 
@@ -623,7 +624,7 @@
   position: absolute;
   inset: 0 auto auto 0;
   width: calc(100% / var(--board-size));
-  height: calc(100% / var(--board-size));
+  height: calc(100% / var(--board-height));
   margin: 0;
   border: 1px solid transparent;
   background-clip: padding-box;
@@ -1010,9 +1011,12 @@
     .algorithm-field > :is(.match-arena, .algorithm-board-controls) {
       width: min(
         100%,
-        calc(
-          max(10rem, var(--match-viewport-room, 100svh)) * var(--columns) /
-            var(--rows)
+        max(
+          var(--match-board-min-width, 0px),
+          calc(
+            max(10rem, var(--match-viewport-room, 100svh)) * var(--columns) /
+              var(--rows)
+          )
         )
       );
       margin-inline: auto;
@@ -1021,23 +1025,15 @@
     .match-field > .match-arena {
       width: min(
         100%,
-        calc(
-          max(10rem, var(--match-viewport-room, 100svh)) * var(--board-size) /
-            var(--board-height)
+        max(
+          var(--match-board-min-width, 0px),
+          calc(
+            max(10rem, var(--match-viewport-room, 100svh)) * var(--board-size) /
+              var(--board-height)
+          )
         )
       );
       margin-inline: auto;
-    }
-
-    .match-board {
-      grid-template-rows: repeat(var(--board-height), minmax(0, 1fr));
-      aspect-ratio: var(--board-size) / var(--board-height);
-      background-size: calc(100% / var(--board-size))
-        calc(100% / var(--board-height));
-    }
-
-    .match-board :is(.match-snake-head, .match-snake-body) {
-      height: calc(100% / var(--board-height));
     }
 
     .match-roster .match-results-table {
@@ -1049,6 +1045,62 @@
       min-width: 0;
       padding: 0.45rem 0.35rem;
     }
+  }
+}
+
+.match-lobby:not(.is-waiting)
+  .match-lobby-panel
+  > :is(.algorithm-field, .match-field) {
+  --match-board-min-width: 28rem;
+  min-width: 0;
+}
+
+@media (height <= 800px) {
+  .match-screen:has(.match-lobby-panel > .algorithm-field) {
+    margin-block: 0.5rem;
+
+    .match-lobby,
+    .lobby-overview {
+      row-gap: 0.35rem;
+    }
+
+    .match-overview-context > .match-setup-panel {
+      padding-block: 0.35rem;
+    }
+
+    .match-setup-panel > .match-inline-navigation {
+      margin-bottom: 0.35rem;
+    }
+
+    .match-field-caption,
+    .match-roster-heading {
+      padding-bottom: 0.3rem;
+    }
+
+    .match-latency {
+      margin-block: 0.125rem 0.25rem;
+    }
+  }
+}
+
+@media (width <= 820px) {
+  .match-overview-context .lobby-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .match-lobby:not(.is-waiting)
+    .match-lobby-panel:has(> :is(.algorithm-field, .match-field))
+    > :is(.algorithm-field, .match-field, .match-roster) {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .match-lobby:not(.is-waiting)
+    .match-lobby-panel
+    > :is(.algorithm-field, .match-field)
+    > :is(.match-arena, .algorithm-board-controls) {
+    max-inline-size: 34rem;
+    margin-inline: auto;
   }
 }
 
@@ -1100,17 +1152,6 @@
 .match-archived-round .match-field-caption {
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
-}
-
-.match-archived-round .match-board {
-  grid-template-rows: repeat(var(--board-height), minmax(0, 1fr));
-  aspect-ratio: var(--board-size) / var(--board-height);
-  background-size: calc(100% / var(--board-size))
-    calc(100% / var(--board-height));
-}
-
-.match-archived-round .match-board :is(.match-snake-head, .match-snake-body) {
-  height: calc(100% / var(--board-height));
 }
 
 .match-history-map

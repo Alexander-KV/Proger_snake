@@ -1,8 +1,7 @@
 .app-shell {
-  --shell-inline-gutter-ratio: 0.055;
   max-width: 1680px;
   margin: auto;
-  padding-inline: calc(min(100%, 1680px) * var(--shell-inline-gutter-ratio));
+  padding-inline: clamp(0.875rem, calc(8vw - 3.5rem), 5.775rem);
   min-height: 100svh;
   display: flex;
   flex-direction: column;
@@ -10,8 +9,8 @@
 }
 .site-header {
   --header-stripe-height: 3px;
-  min-height: 88px;
-  gap: 20px;
+  min-height: clamp(3.75rem, 9.78svh, 5.5rem);
+  gap: 1.25rem;
   position: relative;
   z-index: 25;
 }
@@ -59,14 +58,19 @@
 .brand {
   color: var(--color-ink);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 800;
   letter-spacing: 1.1px;
   width: max-content;
   white-space: nowrap;
 }
+.brand > svg {
+  flex: none;
+  inline-size: 1.5625rem;
+  block-size: 1.5625rem;
+}
 .brand-dot {
-  font-size: 22px;
+  font-size: 1.375rem;
 }
 .main-layout {
   flex: 1;
@@ -78,7 +82,7 @@
 }
 .hero {
   position: relative;
-  min-height: 580px;
+  min-height: clamp(26rem, 64.45svh, 36.25rem);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -196,9 +200,9 @@ h1 > span:first-child {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 100px;
-  gap: 21px;
-  padding: 20px 19px;
+  min-height: clamp(4.5rem, 11.12svh, 6.25rem);
+  gap: 1.3125rem;
+  padding: clamp(0.65rem, 2.23svh, 1.25rem) 1.1875rem;
 }
 .menu-button::after {
   content: '';
@@ -285,9 +289,6 @@ h1 > span:first-child {
   }
 }
 @media (max-width: 1000px) {
-  .app-shell {
-    --shell-inline-gutter-ratio: 0.05;
-  }
   .main-layout {
     gap: 3%;
     grid-template-columns: 1fr 1fr;
@@ -305,14 +306,8 @@ h1 > span:first-child {
   .menu-description {
     font-size: 15px;
   }
-  .hero {
-    min-height: 580px;
-  }
 }
 @media (max-width: 700px) {
-  .site-header {
-    min-height: 80px;
-  }
   .main-layout {
     grid-template-columns: 1fr;
     gap: 35px;
@@ -322,7 +317,7 @@ h1 > span:first-child {
     min-height: 530px;
   }
   h1 {
-    font-size: 92px;
+    font-size: clamp(3.75rem, 15vw, 5.75rem);
   }
   .arena-visual {
     top: 155px;
@@ -362,12 +357,12 @@ h1 > span:first-child {
 .account-trigger {
   --control-hover-fill: #fdf7f8;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px 10px;
+  grid-template-columns: minmax(0, 1fr) 2.625rem 0.625rem;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 54px;
-  padding: 5px 10px;
+  min-height: 3.375rem;
+  padding: 0.3125rem 0.625rem;
   border: 1px solid transparent;
   text-align: right;
 }
@@ -509,7 +504,7 @@ h1 > span:first-child {
   .site-header {
     flex-wrap: wrap;
     gap: 12px;
-    padding-block: 12px;
+    padding-block: 0.5rem;
   }
   .header-controls {
     max-width: 100%;

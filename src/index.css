@@ -8,6 +8,7 @@
 
 :root {
   font-family: var(--font-sans);
+  font-size: clamp(0.875em, calc(0.625em + min(0.417vw, 0.667svh)), 1em);
   color: var(--color-ink);
   background: #fff;
   font-synthesis: none;
