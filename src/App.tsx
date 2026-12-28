@@ -28,6 +28,8 @@ import {
 import useSiteAudio from './useSiteAudio'
 import './App.css'
 
+const LearningPage = lazy(() => import('./learning/LearningPage'))
+const learningSection = 5
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
 const sections = [
   {
@@ -48,6 +50,7 @@ const sections = [
     description: 'Узнай, как устроено соревнование.',
   },
   { title: 'Тренировка', description: 'Проверь алгоритм на карте с ботами.' },
+  { title: 'Обучение', description: 'Разберись, как змейка думает и ходит.' },
 ]
 
 function ArenaVisual() {
@@ -156,7 +159,8 @@ function App() {
         !(
           (team?.role === 'participant' && index === 0) ||
           (team?.role !== 'organizer' && index === 2) ||
-          (team?.role === 'organizer' && index === 4)
+          (team?.role === 'organizer' && index === 4) ||
+          (index === learningSection && team?.role !== 'participant')
         ),
     )
 
@@ -171,6 +175,7 @@ function App() {
   }
 
   function showSection(index: number) {
+    if (index === learningSection && team?.role !== 'participant') return
     if (index === 4) {
       setActiveSection(null)
       openMatchRoute('training')
@@ -389,8 +394,7 @@ function App() {
       <ScreenStage
         page={page}
         render={({ matchRoute, activeSection }) => {
-          const selected =
-            activeSection === null ? null : sections[activeSection]
+          const selected = activeSection === 3 ? sections[activeSection] : null
           return matchRoute === 'maps' ? (
             team?.role === 'organizer' ? (
               <MyMaps key={team.id} onMenu={returnToMenu} />
@@ -469,6 +473,11 @@ function App() {
                 )}
               </main>
             )
+          ) : activeSection === learningSection &&
+            team?.role === 'participant' ? (
+            <Suspense fallback={<p data-screen-pending>Загружаем обучение…</p>}>
+              <LearningPage onMenu={returnToMenu} headingRef={headingRef} />
+            </Suspense>
           ) : (
             <main id="main" className="main-layout">
               <section className="hero" aria-labelledby="hero-title">
