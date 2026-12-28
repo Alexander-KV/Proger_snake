@@ -24,6 +24,7 @@ import { AssistantWorkspace } from './AlgorithmAssistant'
 import { useToast } from '../components/useToast'
 import AlgorithmHelp from './AlgorithmHelp'
 import AlgorithmRules from './AlgorithmRules'
+import BlocksHelp from './BlocksHelp'
 import { GuideTabs } from '../matches/MatchGuide'
 import {
   availableControllerTypes,
@@ -855,9 +856,10 @@ export default function AlgorithmWorkspace({
           tabs={[
             {
               id: 'algorithm',
-              label: 'Написание алгоритма',
+              label: 'Python код',
               content: <AlgorithmHelp />,
             },
+            { id: 'blocks', label: 'Блоки', content: <BlocksHelp /> },
             { id: 'rules', label: 'Правила', content: <AlgorithmRules /> },
           ]}
         />

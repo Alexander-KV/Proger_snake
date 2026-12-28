@@ -31,7 +31,7 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
                     "line": 2,
                 }
             },
-            {"direction": "LEFT", "memory": None},
+            {"direction": "DOWN", "memory": None},
             {"direction": "UP", "memory": {"path": [[3, 2]]}},
         ]
     )
@@ -60,7 +60,7 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
 
     async def scenario():
         executor = Executor(8765, "test-token")
-        state = {"self": {"allowed_directions": ["UP"]}}
+        state = observations_for_python()
         for code in ("syntax", "direction"):
             with pytest.raises(AlgorithmError) as error:
                 await executor.decide(BlockSource("code"), state, None)
@@ -305,7 +305,7 @@ while job:
             second = executor.match_session()
             extra = executor.match_session()
             source = BlockSource("def decide(state, memory): pass")
-            state = {"self": {"allowed_directions": ["UP"]}}
+            state = observations_for_python()
             try:
                 _, pid, _ = await first.decide_measured(source, state, None)
                 _, repeated, _ = await first.decide_measured(source, state, None)
