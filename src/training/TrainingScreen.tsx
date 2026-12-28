@@ -570,7 +570,7 @@ export default function TrainingScreen({
     setTopHeight(next)
   }
 
-  function stop() {
+  function resetTest() {
     const id = current.current
     setPlaying(false)
     setPausing(false)
@@ -913,8 +913,8 @@ export default function TrainingScreen({
       )}
       {recovery === 'unavailable' && (
         <p className="match-muted" role="status">
-          Показан последний сохранённый такт. Чтобы снова запустить тест,
-          перезапустите его на этой карте.
+          Показан последний сохранённый такт. Сбросьте тест, затем нажмите
+          «Запустить тест».
         </p>
       )}
       {viewedRun?.error && (
@@ -991,23 +991,9 @@ export default function TrainingScreen({
           speed={speed}
           onSpeed={changeSpeed}
           onToggle={run ? togglePlayback : start}
-          onRestart={() => {
-            if (run?.arena.finished) {
-              seek(firstTick)
-              setReplaying(true)
-            } else {
-              start()
-            }
-          }}
-          restartLabel={
-            run?.arena.finished ? undefined : 'Перезапустить на этой карте'
-          }
-          restartDisabled={
-            !run ||
-            (run.arena.finished
-              ? firstTick === lastTick
-              : busy || recovery === 'checking' || !hasAlgorithm)
-          }
+          onRestart={resetTest}
+          restartLabel="Сбросить тест"
+          restartDisabled={!run || busy}
           onSeek={(tick) => {
             setReplaying(false)
             seek(tick)
@@ -1015,12 +1001,6 @@ export default function TrainingScreen({
           onBack={() => {
             setReplaying(false)
             seek(position - 1)
-          }}
-          stop={{
-            icon: run?.arena.finished ? 'settings' : 'stop',
-            label: run?.arena.finished ? 'К настройкам' : 'Завершить тест',
-            disabled: !run || busy,
-            onClick: stop,
           }}
           onForward={() => {
             setReplaying(false)

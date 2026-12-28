@@ -5,23 +5,20 @@ import type useMatchPlayback from './useMatchPlayback'
 const iconPaths = {
   play: 'm9 6 10 6-10 6z',
   pause: 'M9 5v14m6-14v14',
-  settings:
-    'M10 3h4l.7 2.5 2 .9L19 5l2 3.5-1.8 1.8v3.4l1.8 1.8-2 3.5-2.3-1.4-2 .9L14 21h-4l-.7-2.5-2-.9L5 19l-2-3.5 1.8-1.8v-3.4L3 8.5 5 5l2.3 1.4 2-.9L10 3Z',
   restart: 'M4 10a8 8 0 1 1 1 7M4 4v6h6',
   previous: 'm15 5-7 7 7 7',
   next: 'm9 5 7 7-7 7',
   live: 'M6 4v16m4-8h10m-4-4 4 4-4 4',
 }
 
-type ReplayIconName = keyof typeof iconPaths | 'stop'
+type ReplayIconName = keyof typeof iconPaths
 
 function ReplayIcon({ name }: { name: ReplayIconName }) {
-  const size = name === 'stop' || name === 'settings' ? 20 : 16
   return (
     <svg
       aria-hidden="true"
-      width={size}
-      height={size}
+      width="16"
+      height="16"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -29,25 +26,7 @@ function ReplayIcon({ name }: { name: ReplayIconName }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {name === 'stop' ? (
-        <>
-          <circle cx="12" cy="12" r="9" />
-          <rect
-            x="8"
-            y="8"
-            width="8"
-            height="8"
-            rx="1"
-            fill="currentColor"
-            stroke="none"
-          />
-        </>
-      ) : (
-        <>
-          <path d={iconPaths[name]} />
-          {name === 'settings' && <circle cx="12" cy="12" r="3" />}
-        </>
-      )}
+      <path d={iconPaths[name]} />
     </svg>
   )
 }
@@ -131,7 +110,6 @@ export function RoundPlaybackControls({
   onSeek,
   onBack,
   onForward,
-  stop,
   onLive,
   liveDisabled,
   catchingUp,
@@ -157,12 +135,6 @@ export function RoundPlaybackControls({
   onSeek: (tick: number) => void
   onBack: () => void
   onForward: () => void
-  stop?: {
-    icon: 'stop' | 'settings'
-    label: string
-    disabled: boolean
-    onClick: () => void
-  }
   onLive?: () => void
   liveDisabled?: boolean
   catchingUp?: boolean
@@ -220,18 +192,6 @@ export function RoundPlaybackControls({
         >
           <ReplayIcon name="next" />
         </button>
-        {stop && (
-          <button
-            type="button"
-            className="match-button"
-            aria-label={stop.label}
-            title={stop.label}
-            disabled={stop.disabled}
-            onClick={stop.onClick}
-          >
-            <ReplayIcon name={stop.icon} />
-          </button>
-        )}
         <span
           className="round-replay-position"
           aria-label={`Такт ${position} из ${lastTick}`}
