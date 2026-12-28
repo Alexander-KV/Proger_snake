@@ -7,48 +7,13 @@ import torch
 from sb3_contrib import MaskablePPO
 
 from backend.training.bots import NAMES
-from backend.training.maps import ArenaConfig
 from backend.training.neural_policy import SHAPE
-from ml.environment import SnakeArenaEnv
+from ml.curriculum import EVALUATION_MAPS
+from ml.environment import SnakeArenaEnv, duel_metrics
 from ml.report import write_json
 
 VALIDATION_SEED = 880_000
 TEST_SEED = 990_000
-MAPS = (
-    ArenaConfig(width=11, height=9, tick_limit=100, obstacles=4, water=7),
-    ArenaConfig(width=16, height=12, tick_limit=120, obstacles=8, water=15),
-    ArenaConfig(width=19, height=13, tick_limit=140, obstacles=12, water=16, normal=6),
-)
-
-
-def duel_metrics(model, opponent, seed, games):
-    env = SnakeArenaEnv(opponent=opponent, configs=MAPS)
-    wins = draws = score = bot_score = ticks = alive = 0
-    for i in range(games):
-        obs, _ = env.reset(seed=seed + i)
-        while not env.state.finished:
-            action, _ = model.predict(
-                obs, deterministic=True, action_masks=env.action_masks()
-            )
-            obs, *_ = env.step(action)
-        winners = env.state.winners
-        wins += winners == [env.agent_id]
-        draws += len(winners) != 1
-        score += env.agent.score
-        bot_score += env.state.snakes[2 - env.agent_id].score
-        ticks += env.state.tick
-        alive += env.agent.alive
-    return {
-        "games": games,
-        "wins": wins,
-        "draws": draws,
-        "losses": games - wins - draws,
-        "match_points": (wins + 0.5 * draws) / games,
-        "average_score": score / games,
-        "average_bot_score": bot_score / games,
-        "average_ticks": ticks / games,
-        "survived": alive,
-    }
 
 
 def load_policy(path):
@@ -70,7 +35,14 @@ def evaluate(path, seed, games):
     print(f"Модель: {path or 'необученная'}", flush=True)
     rows = {}
     for kind, name in NAMES.items():
-        row = rows[kind] = duel_metrics(model, kind, seed, games)
+        env = SnakeArenaEnv(opponent=kind, configs=EVALUATION_MAPS)
+
+        def choose_action(obs):
+            return model.predict(
+                obs, deterministic=True, action_masks=env.action_masks()
+            )[0]
+
+        row = rows[kind] = duel_metrics(env, choose_action, seed, games)
         print(
             f"{name}: {row['wins']}/{row['draws']}/{row['losses']}, "
             f"средний счёт {row['average_score']:.1f}",

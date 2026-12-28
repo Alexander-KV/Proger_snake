@@ -89,11 +89,12 @@ def test_chat_uses_safe_payload_and_refreshes_token(settings, tmp_path, monkeypa
             "Источник: docs/assistant-knowledge.md",
             "## Правила игры",
             "## Блоки и пример схемы",
-            "python.exe -m ml.train",
+            "from ml.cnn import train",
             "Источник: docs/contracts/algorithm.md",
             "allowed_directions",
             "Источник: docs/contracts/neural-model.md",
-            "[48, 64, 64, 4]",
+            "[1, 11, 11, 11]",
+            "snake.onnx",
             "Источник: docs/contracts/match-ticks.md",
         ):
             assert expected in context

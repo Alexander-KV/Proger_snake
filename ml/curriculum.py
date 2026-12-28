@@ -41,3 +41,10 @@ STAGES = (
         ("hunter", "hunter", "hunter", "pathfinding", "survival", "random"),
     ),
 )
+
+# Контрольные карты отличаются от наборов обучения.
+EVALUATION_MAPS = (
+    ArenaConfig(width=11, height=9, tick_limit=100, obstacles=4, water=7),
+    ArenaConfig(width=16, height=12, tick_limit=120, obstacles=8, water=15),
+    ArenaConfig(width=19, height=13, tick_limit=140, obstacles=12, water=16, normal=6),
+)

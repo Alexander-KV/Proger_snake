@@ -50,8 +50,8 @@ const examples = {
       'Как обучить нейросеть для Snake Arena и что такое награда?',
     ],
     [
-      'Загрузить .snakeai',
-      'Как экспортировать ZIP в .snakeai и отправить модель в матч?',
+      'Обучить CNN в Colab',
+      'Как обучить CNN в Google Colab, скачать .onnx и отправить модель в матч?',
     ],
   ],
 } as const satisfies Record<

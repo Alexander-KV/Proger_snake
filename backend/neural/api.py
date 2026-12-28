@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from fastapi.responses import Response
 from sqlalchemy import func, text
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
@@ -10,9 +11,11 @@ from backend.neural.format import (
     MODELS_PER_TEAM,
     UPLOAD_LIMIT,
     controller_payload,
-    parse_model,
 )
+from backend.neural.notebook import make_notebook
+from backend.neural.onnx_model import parse_onnx
 from backend.neural.storage import NeuralModel, NeuralVersion, owned_model
+from backend.training.cnn import CNN_SHAPE, CNN_TAG
 from backend.training.executor import AlgorithmError, ExecutorUnavailable
 from backend.training.maps import ArenaConfig, generate_map
 from backend.training.neural_policy import OBSERVATION_VERSION, SHAPE
@@ -22,17 +25,26 @@ ModelPath = Annotated[int, Path(gt=0, le=2**63 - 1)]
 
 
 def model_view(model: NeuralModel):
+    cnn = model.parameters.startswith(CNN_TAG)
     return {
         "id": model.id,
         "name": model.name,
-        "architecture": SHAPE,
-        "observation_version": OBSERVATION_VERSION,
+        "architecture": CNN_SHAPE if cnn else SHAPE,
+        "observation_version": 2 if cnn else OBSERVATION_VERSION,
         "size_bytes": model.size_bytes,
     }
 
 
 def make_neural_router(engine, executor):
     router = APIRouter(prefix="/api/neural/models")
+
+    @router.get("/training.ipynb")
+    def notebook():
+        return Response(
+            make_notebook(),
+            media_type="application/x-ipynb+json",
+            headers={"Content-Disposition": 'attachment; filename="snake-arena.ipynb"'},
+        )
 
     def player(request: Request) -> int:
         with Session(engine) as db:
@@ -60,7 +72,7 @@ def make_neural_router(engine, executor):
 
     def store_model(team_id, raw):
         try:
-            name, parameters = parse_model(raw)
+            name, parameters = parse_onnx(raw)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         with Session(engine) as db:
@@ -85,6 +97,9 @@ def make_neural_router(engine, executor):
 
     @router.post("", status_code=201)
     async def upload(request: Request, team_id: TeamId):
+        declared = request.headers.get("X-Snake-Format")
+        if declared is not None and declared != "onnx":
+            raise HTTPException(422, "Загрузите модель Snake Arena в формате .onnx.")
         raw = bytearray()
         async for chunk in request.stream():
             if len(raw) + len(chunk) > UPLOAD_LIMIT:

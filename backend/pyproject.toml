@@ -5,6 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
     "argon2-cffi==25.1.0",
     "fastapi==0.162.6",
+    "onnx==1.20.1",
     "sqlmodel==0.0.50",
     "uvicorn==0.54.0",
     "websockets>=17.4",

@@ -10,6 +10,11 @@
 !public/**
 !backend/
 !backend/**
+!ml/
+ml/**
+!ml/environment.py
+!ml/curriculum.py
+!ml/cnn.py
 !docs/
 !docs/**
 **/.venv

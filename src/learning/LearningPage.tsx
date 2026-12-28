@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { MatchBackButton } from '../matches/MatchPageHeader'
-import { blocksChapters, neuralChapters } from './controllerGuides'
+import {
+  blocksChapters,
+  neuralObservationChapter,
+  neuralPaths,
+} from './controllerGuides'
 import { gameChapters } from './TrainingIntro'
 import './learning.css'
 
@@ -41,15 +45,19 @@ export default function LearningPage({
   headingRef: React.Ref<HTMLHeadingElement>
 }) {
   const [guide, setGuide] = useState<(typeof guides)[number][0]>('python')
-  const otherChapters = guide === 'blocks' ? blocksChapters : neuralChapters
+  const [neuralPath, setNeuralPath] = useState<'beginner' | 'advanced'>(
+    'beginner',
+  )
+  const otherChapters =
+    guide === 'blocks'
+      ? blocksChapters
+      : [neuralObservationChapter, ...neuralPaths[neuralPath].chapters]
   const guideContents =
     guide === 'python'
       ? pythonChapters
       : otherChapters.map(({ id, title }) => [id, title] as const)
-  const contents = [
-    ...gameChapters.map(({ id, title }) => [id, title] as const),
-    ...guideContents,
-  ]
+  const gameContents = gameChapters.map(({ id, title }) => [id, title] as const)
+  const contents = [...gameContents, ...guideContents]
 
   return (
     <main id="main" className="learning-page">
@@ -74,7 +82,13 @@ export default function LearningPage({
                     type="radio"
                     name="learning-guide"
                     checked={guide === id}
-                    onChange={() => setGuide(id)}
+                    onChange={() => {
+                      setGuide(id)
+                      if (id === 'neural')
+                        document
+                          .getElementById('learning-article')
+                          ?.scrollIntoView()
+                    }}
                   />
                   <span>{label}</span>
                 </label>
@@ -103,7 +117,28 @@ export default function LearningPage({
             </ol>
           </nav>
         </aside>
-        <article className="learning-article">
+        <article className="learning-article" id="learning-article">
+          {guide === 'neural' && (
+            <div className="learning-neural-navigation">
+              <fieldset className="learning-path-picker">
+                <legend>Выберите руководство</legend>
+                {(['beginner', 'advanced'] as const).map((id) => (
+                  <label key={id}>
+                    <input
+                      type="radio"
+                      name="neural-learning-path"
+                      checked={neuralPath === id}
+                      onChange={() => setNeuralPath(id)}
+                    />
+                    <span className="learning-path-choice">
+                      <strong>{neuralPaths[id].label}</strong>
+                      <span>{neuralPaths[id].description}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          )}
           {gameChapters.map(({ id, title, content }) => (
             <section key={id} id={`learning-${id}`} tabIndex={-1}>
               <h2>{title}</h2>

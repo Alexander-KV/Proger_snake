@@ -14,9 +14,10 @@ import os
 import random
 import resource
 import sys
+from base64 import b64decode
 
 from backend.training.bots import decide_bot
-from backend.training.neural_policy import decide_neural
+from backend.training.neural_policy import ACTIONS, decide_neural
 from backend.training.protocol import REQUEST_LIMIT, encode, error, validate_result
 from backend.training.vision import INTERNAL_DIRECTIONS, position_lookup
 
@@ -36,11 +37,14 @@ MODULES = {
 }
 
 
-def restrict(*, online=False):
+def limit_resources(*, online=False):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_AS, (96 * 1024**2, 96 * 1024**2))
     if not online:
         resource.setrlimit(resource.RLIMIT_CPU, (1, 1))
+
+
+def restrict():
     lib = ctypes.CDLL("libseccomp.so.2")
     lib.seccomp_init.argtypes = (ctypes.c_uint32,)
     lib.seccomp_init.restype = ctypes.c_void_p
@@ -152,8 +156,29 @@ def evaluate(job: dict) -> dict:
         return error("runtime", f"{type(exc).__name__}: {message}", line)
 
 
-def decide_job(job):
+def prepare_cnn(encoded):
+    model = b64decode(encoded, validate=True)
+    runtime = ctypes.CDLL("/app/cnn_runtime.so")
+    runtime.prepare.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    runtime.predict.argtypes = [ctypes.POINTER(ctypes.c_float)] * 3
+    if runtime.prepare(model, len(model)):
+        raise ValueError("Ошибка инициализации CNN.")
+    return runtime
+
+
+def decide_job(job, runtime=None):
     state = job["state"]
+    if runtime is not None:
+        board = (ctypes.c_float * 1331)(*state["board"])
+        info = (ctypes.c_float * 8)(*state["info"])
+        scores = (ctypes.c_float * 4)()
+        if runtime.predict(board, info, scores) or not all(map(math.isfinite, scores)):
+            return error("model", "Не удалось рассчитать ход CNN.")
+        allowed = state["self"]["allowed_directions"]
+        direction = max(
+            (a for a in ACTIONS if a in allowed), key=lambda a: scores[ACTIONS.index(a)]
+        )
+        return validate_result({"direction": direction, "memory": None}, allowed)
     if "neural_weights" in job:
         try:
             response = validate_result(
@@ -177,12 +202,14 @@ def main():
     persistent = job.get("persistent") is True
     # CPython загружает хеширование при первом строковом seed.
     random.Random("snake-arena")
-    restrict(online=job.get("online") is True)
+    limit_resources(online=job.get("online") is True)
+    runtime = prepare_cnn(job["cnn_model"]) if "cnn_model" in job else None
+    restrict()
     output = sys.stdout.buffer
     output.write(b"ready\n")
     output.flush()
     while True:
-        output.write(encode(decide_job(job)) + b"\n")
+        output.write(encode(decide_job(job, runtime)) + b"\n")
         output.flush()
         if not persistent:
             break

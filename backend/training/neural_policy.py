@@ -23,6 +23,7 @@ WIRE_SIZE = 4 * ((WEIGHTS.size + 2) // 3)
 @dataclass(frozen=True)
 class NeuralController:
     weights: str
+    cnn: bool = False
 
 
 def distances(targets, width, height, obstacles):
