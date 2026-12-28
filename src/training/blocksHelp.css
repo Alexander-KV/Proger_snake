@@ -64,6 +64,16 @@
   background: #fbf9fa;
 }
 
+.blocks-help-vision-board {
+  position: relative;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.blocks-help-vision-caption {
+  margin-block-start: 0.3rem;
+  font-size: 0.875rem;
+}
+
 .blocks-help-cell {
   position: relative;
   display: grid;
