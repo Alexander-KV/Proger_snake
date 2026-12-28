@@ -134,6 +134,21 @@ export default function AlgorithmHelp() {
     return direction`}</code>
         </pre>
       </section>
+      <section>
+        <h3>Ограничения</h3>
+        <p>
+          Размер исходника — до 8000 байт в UTF-8. Контрольная проверка
+          ограничена 100 мс после запуска исполнителя. В игре змейка сохраняет
+          направление, пока вычисляется ответ. Ручной шаг теста ждёт ответа.
+        </p>
+        <p>
+          Доступны <code>collections</code>, <code>collections.abc</code>,{' '}
+          <code>functools</code>, <code>heapq</code>, <code>itertools</code>,{' '}
+          <code>math</code>, <code>operator</code> и <code>random</code>. Лимит
+          адресного пространства — 96 МиБ. Файлы и сеть недоступны, вывод{' '}
+          <code>print</code> подавляется.
+        </p>
+      </section>
     </div>
   )
 }
