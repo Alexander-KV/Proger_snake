@@ -58,7 +58,7 @@ Linux seccomp ограничивает системные вызовы. Вызо
 [Ограничение ресурсов контейнеров](https://docs.docker.com/engine/containers/resource_constraints/)
 [Фильтрация системных вызовов через libseccomp](https://libseccomp.readthedocs.io/en/latest/man/man3/seccomp_load.3/)
 
-Контракт — строгий JSON для `memory`, включая `null`, до 16 КиБ
+Контракт — строгий JSON для `memory`, включая `null`, до 16 кБ
 в UTF-8 после сериализации. В первом вызове передаётся `None`. Результат —
 словарь с ключами `direction` и `memory`. Между вызовами состояние передаётся
 через `memory`, исходник загружается в новый процесс на каждом решении.

@@ -13,6 +13,7 @@ from backend.neural.format import controller_payload
 from backend.neural.storage import NeuralModel, NeuralVersion
 from backend.training.blocks import BlockProgram
 from backend.training.maps import ArenaConfig, MapDraft, generate_map, materialize_map
+from backend.training.protocol import BlockSource
 from backend.training.state import ArenaState, encode_state
 
 ROUND_FORMAT = 2
@@ -137,7 +138,8 @@ def version_controller(db: Session, version_id: int):
     link = db.get(NeuralVersion, version_id)
     if link is not None:
         return controller_payload(db.get_one(NeuralModel, link.model_id).parameters)
-    return db.get_one(AlgorithmVersion, version_id).source
+    source = db.get_one(AlgorithmVersion, version_id).source
+    return BlockSource(source) if db.get(BlockVersion, version_id) else source
 
 
 def round_versions(

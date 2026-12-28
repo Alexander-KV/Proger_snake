@@ -23,7 +23,8 @@ import { AlgorithmEditor, template } from './AlgorithmEditor'
 import { AssistantWorkspace } from './AlgorithmAssistant'
 import { useToast } from '../components/useToast'
 import AlgorithmHelp from './AlgorithmHelp'
-import { MatchRules } from '../matches/MatchGuide'
+import AlgorithmRules from './AlgorithmRules'
+import { GuideTabs } from '../matches/MatchGuide'
 import {
   availableControllerTypes,
   controllerLabels,
@@ -33,7 +34,11 @@ import {
 import NeuralWorkspace from '../neural/NeuralWorkspace'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
-import { legacyTrainingDraftKey, trainingDraftKey } from './drafts'
+import {
+  legacyTrainingDraftKey,
+  loadPythonDraft,
+  trainingDraftKey,
+} from './drafts'
 import { useTabScroll } from './useTabScroll'
 
 function TrainingPanelToggle({
@@ -247,15 +252,9 @@ export default function AlgorithmWorkspace({
     ? `snake-arena-draft-${data.my_team_id}-${data.id}`
     : trainingDraftKey(teamId)
   const legacyKey = !data && username ? legacyTrainingDraftKey(username) : key
-  const [source, setSource] = useState(() => {
-    try {
-      return (
-        localStorage.getItem(key) ?? localStorage.getItem(legacyKey) ?? template
-      )
-    } catch {
-      return template
-    }
-  })
+  const [source, setSource] = useState(() =>
+    loadPythonDraft(key, legacyKey, template),
+  )
   const blocksKey = `${key}-blocks`
   const [blocks, setBlocks] = useState(() => {
     try {
@@ -267,12 +266,10 @@ export default function AlgorithmWorkspace({
     return loadProgram(blocksKey)
   })
   const [tab, setTab] = useTabScroll<WorkspaceTab>('editor')
-  const [helpTab, setHelpTab] = useState<'docs' | 'rules'>('docs')
   const helpButton = useRef<HTMLButtonElement>(null)
   const helpDialog = useRef<HTMLDialogElement>(null)
   const replaceCodeDialog = useRef<HTMLDialogElement>(null)
   const pendingVersion = useRef<AlgorithmVersion>(null)
-  const helpTabs = useRef<HTMLDivElement>(null)
   const [training, setTraining] = useState(true)
   const [editorShare, setEditorShare] = useState(60)
   const panelDrag = useRef<{ x: number; share: number; width: number }>(null)
@@ -852,59 +849,18 @@ export default function AlgorithmWorkspace({
         className="preparation-help-dialog"
         heading="Справка"
       >
-        <div
-          ref={helpTabs}
-          className="preparation-tabs"
-          role="tablist"
-          aria-label="Разделы справки"
-        >
-          {(['docs', 'rules'] as const).map((id) => (
-            <button
-              type="button"
-              key={id}
-              role="tab"
-              id={`help-tab-${id}`}
-              aria-selected={helpTab === id}
-              aria-controls={`help-panel-${id}`}
-              tabIndex={helpTab === id ? 0 : -1}
-              onClick={() => setHelpTab(id)}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
-                  return
-                event.preventDefault()
-                const next = id === 'docs' ? 'rules' : 'docs'
-                setHelpTab(next)
-                helpTabs.current
-                  ?.querySelector<HTMLButtonElement>(`#help-tab-${next}`)
-                  ?.focus()
-              }}
-            >
-              {id === 'docs'
-                ? 'Документация по написанию алгоритмов'
-                : 'Правила'}
-            </button>
-          ))}
-        </div>
-        <div
-          className="preparation-help-content"
-          role="tabpanel"
-          id="help-panel-docs"
-          aria-labelledby="help-tab-docs"
-          hidden={helpTab !== 'docs'}
-          tabIndex={0}
-        >
-          <AlgorithmHelp />
-        </div>
-        <div
-          className="preparation-help-content"
-          role="tabpanel"
-          id="help-panel-rules"
-          aria-labelledby="help-tab-rules"
-          hidden={helpTab !== 'rules'}
-          tabIndex={0}
-        >
-          <MatchRules />
-        </div>
+        <GuideTabs
+          label="Разделы справки"
+          lobby
+          tabs={[
+            {
+              id: 'algorithm',
+              label: 'Написание алгоритма',
+              content: <AlgorithmHelp />,
+            },
+            { id: 'rules', label: 'Правила', content: <AlgorithmRules /> },
+          ]}
+        />
       </ModalDialog>
     </div>
   )

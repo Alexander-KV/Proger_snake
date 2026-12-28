@@ -7,6 +7,10 @@ REQUEST_LIMIT = 256 * 1024
 RESPONSE_LIMIT = 24 * 1024
 
 
+class BlockSource(str):
+    """Код, скомпилированный из блоков сервером."""
+
+
 def error(code: str, message: str, line: int | None = None) -> dict:
     return {"error": {"code": code, "message": message, "line": line}}
 
@@ -42,12 +46,12 @@ def validate_result(result, allowed):
     if type(result["direction"]) is not str or result["direction"] not in allowed:
         return error(
             "direction",
-            "Направление должно входить в state['self']['allowed_directions'].",
+            "Змейка не может двигаться в выбранном направлении.",
         )
     try:
         json_memory(result["memory"])
         if len(encode(result["memory"])) > MEMORY_LIMIT:
             raise ValueError
     except (ValueError, RecursionError, MemoryError):
-        return error("memory", "Память должна быть JSON-значением размером до 16 КиБ.")
+        return error("memory", "Память должна быть JSON-значением размером до 16 кБ.")
     return result

@@ -29,7 +29,7 @@ class OnlineDecisions:
         bots=None,
     ):
         for snake in state.snakes:
-            if snake.alive and snake.id not in self.pending:
+            if snake.alive and snake.target is None and snake.id not in self.pending:
                 self.pending[snake.id] = asyncio.create_task(
                     self.decide(state, snake.id, sources, memories, bots)
                 )
@@ -83,7 +83,12 @@ class OnlineDecisions:
     async def commit(self, state: ArenaState, consumed: set[int]):
         for id in consumed:
             del self.pending[id]
-        await self.cancel(snake.id for snake in state.snakes if not snake.alive)
+        await self.cancel(
+            snake.id
+            for snake in state.snakes
+            if not snake.alive
+            or (snake.target is not None and snake.id in self.pending)
+        )
 
     async def cancel(self, ids: Iterable[int]):
         tasks = []

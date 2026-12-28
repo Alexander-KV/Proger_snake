@@ -294,8 +294,16 @@ async def main():
         raise RuntimeError("Задайте SNAKE_RUNNER_TOKEN длиной от 32 байт.")
     check = await execute(
         {
-            "source": "def decide(state, memory): return {'direction': 'RIGHT', 'memory': None}",
-            "state": {"self": {"allowed_directions": ["RIGHT"]}},
+            "source": (
+                "def decide(state, get_pos):\n"
+                "    return 'вправо' if get_pos(0, 0) == 'своя голова' else 'влево'"
+            ),
+            "state": {
+                "self": {"allowed_directions": ["RIGHT"]},
+                "state": {"поле_зрения": 2},
+                "bounds": [0, 0, 2, 2],
+                "cells": [[0, 0, "своя голова"]],
+            },
             "memory": None,
         }
     )

@@ -9,6 +9,7 @@ import useMatchViewportRoom from '../matches/useMatchViewportRoom'
 import type { Arena } from './api'
 
 import { arenaColors } from './arenaColors'
+import ArenaVisionMask from './ArenaVisionMask'
 import { SnakeSegment } from './SnakeSegment'
 const legend = {
   normal: 'Обычная еда',
@@ -39,6 +40,7 @@ export function ArenaBoard({
   overlay,
   effects,
   highlightedSnakeId,
+  visionSnakeId,
   fitViewport = false,
   replay = false,
   heading,
@@ -55,6 +57,7 @@ export function ArenaBoard({
   overlay?: ReactNode
   effects?: ReactNode
   highlightedSnakeId?: number
+  visionSnakeId?: number
   fitViewport?: boolean
   replay?: boolean
   heading?: string
@@ -185,6 +188,10 @@ export function ArenaBoard({
     }
   }
 
+  const visionSnake = arena.snakes.find((snake) => snake.id === visionSnakeId)
+  const origin = visionSnake?.body[0]
+  const radius = visionSnake?.vision_radius
+
   const objects = [
     ...arena.water.map((cell) => ({ cell, kind: 'water' })),
     ...arena.obstacles.map((cell) => ({ cell, kind: 'obstacle' })),
@@ -259,6 +266,16 @@ export function ArenaBoard({
           )}
           <div className="arena-obstacle-effects" ref={debris} />
           {effects}
+          {origin && radius !== undefined && (
+            <ArenaVisionMask
+              origin={origin}
+              radius={radius}
+              width={arenaWidth}
+              height={arenaHeight}
+              tick={arena.tick}
+              duration={motionDuration}
+            />
+          )}
         </div>
         {overlay}
       </div>

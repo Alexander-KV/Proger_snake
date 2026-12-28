@@ -1,71 +1,139 @@
+const stateFields = [
+  ['направление_змейки', 'str', 'Текущее направление.'],
+  ['длина_змейки', 'int', 'Число сегментов, включая голову.'],
+  ['такт', 'int', 'Номер текущего такта, начиная с нуля.'],
+  ['осталось_тактов', 'int', 'Число тактов до лимита, включая предстоящий.'],
+  ['поле_зрения', 'int', 'Радиус обзора от головы в клетках.'],
+  ['очки', 'int', 'Счёт к началу такта.'],
+] as const
+
 export default function AlgorithmHelp() {
   return (
     <div className="algorithm-documentation">
-      <p>
-        <code>decide(state, memory)</code> получает снимок перед ходом. Верните
-        словарь с <code>direction</code> из{' '}
-        <code>state["self"]["allowed_directions"]</code> и <code>memory</code>.
-        Первый вызов получает <code>None</code>. Память сохраняется между
-        тактами как JSON до 16 КиБ.
-      </p>
-      <dl>
-        <dt>Карта и время</dt>
-        <dd>
-          <code>width</code>, <code>height</code>, <code>tick</code>,{' '}
-          <code>ticks_remaining</code>. Координаты <code>[x, y]</code>{' '}
-          отсчитываются от левого верхнего угла с нуля.
-        </dd>
-        <dt>Змейки</dt>
-        <dd>
-          <code>self</code> и <code>opponents</code>. У каждой есть{' '}
-          <code>id</code>, <code>name</code>, <code>head</code>,{' '}
-          <code>body</code> от головы к хвосту, <code>direction</code>,{' '}
-          <code>length</code>, <code>score</code>, <code>alive</code>,{' '}
-          <code>movement</code> и <code>effects.shield_ticks</code>.
-        </dd>
-        <dt>Движение</dt>
-        <dd>
-          <code>movement</code> содержит <code>origin</code>,{' '}
-          <code>target</code>, <code>progress</code>, <code>in_water</code>,{' '}
-          <code>slowed</code> и <code>can_turn</code>. На середине водного шага{' '}
-          <code>head</code> содержит дробную координату, а <code>progress</code>{' '}
-          равен 0.5.
-        </dd>
-        <dt>Объекты</dt>
-        <dd>
-          <code>obstacles</code>, <code>water</code> и <code>poison</code>{' '}
-          содержат координаты. У <code>food</code> есть <code>cell</code> и{' '}
-          <code>kind</code> (<code>normal</code> или <code>gold</code>). У{' '}
-          <code>powerups</code> есть <code>cell</code>, <code>kind</code>,{' '}
-          <code>duration</code>, <code>blocks_poison</code> и{' '}
-          <code>blocks_water_slowdown</code>.
-        </dd>
-      </dl>
-      <p>
-        Змейки ходят одновременно и не разворачиваются на 180°. При столкновении
-        со стеной, телом или головой змейка погибает. Общая цель или обмен
-        клетками голов убивает обеих. Хвост освобождается на полном ходе без
-        роста.
-      </p>
-      <p>
-        Шаг в воду занимает два такта. Поворот возможен только из целой клетки.
-        Обычная и золотая еда дают 10 и 30 очков соответственно. Любая еда
-        удлиняет змейку на одну клетку. Яд укорачивает её на одну клетку. Для
-        змейки длиной в две клетки яд смертелен без щита. Щит на 10 тактов
-        убирает замедление водой и поглощает один яд.
-      </p>
-      <p>
-        Матч выигрывает единственная выжившая змейка. По лимиту тактов
-        сравниваются очки выживших, при равенстве объявляется ничья. Если
-        погибли все, победителя нет.
-      </p>
-      <p>
-        На решение отводится 100 мс. Доступны <code>collections</code>,{' '}
-        <code>functools</code>, <code>heapq</code>, <code>itertools</code>,{' '}
-        <code>math</code>, <code>operator</code> и <code>random</code>. При
-        ошибке змейка продолжает движение в текущем направлении с прежней
-        памятью.
-      </p>
+      <section>
+        <h3>Шаблон функции</h3>
+        <pre>
+          <code>{`def decide(state, get_pos):
+    # Здесь выбираем направление.
+    ...`}</code>
+        </pre>
+        <p>Игра вызывает эту функцию, когда змейке нужно выбрать ход.</p>
+      </section>
+      <section>
+        <h3>
+          Описание функции <code>decide</code>
+        </h3>
+        <div className="algorithm-signature-details">
+          <div className="algorithm-signature-card">
+            <h4>Аргументы</h4>
+            <p>
+              <code>state</code> — словарь (<code>dict</code>) с данными о
+              змейке и текущем такте.
+            </p>
+            <p>
+              <code>get_pos</code> — функция, которая принимает две
+              целочисленные координаты (<code>int</code>) и возвращает то, что
+              находится в клетке (<code>str</code>). Например,{' '}
+              <code>get_pos(1, 0)</code> проверяет клетку справа от головы.
+            </p>
+          </div>
+          <div className="algorithm-signature-card">
+            <h4>Что должна вернуть функция</h4>
+            <p>
+              Строку (<code>str</code>) с направлением: <code>"вверх"</code>,{' '}
+              <code>"вниз"</code>, <code>"влево"</code> или{' '}
+              <code>"вправо"</code>. В шаблоне замените <code>...</code> на{' '}
+              <code>return</code> с нужным направлением.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h3>Поля state</h3>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Ключ</th>
+              <th scope="col">Тип</th>
+              <th scope="col">Значение</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stateFields.map(([key, type, description]) => (
+              <tr key={key}>
+                <th scope="row">
+                  <code>{key}</code>
+                </th>
+                <td>
+                  <code>{type}</code>
+                </td>
+                <td>{description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>
+          Пример снимка на такте 12. Змейка съела одно обычное яблоко и движется
+          вправо.
+        </p>
+        <pre>
+          <code>{`state = {
+    "направление_змейки": "вправо",
+    "длина_змейки": 3,
+    "такт": 12,
+    "осталось_тактов": 88,
+    "поле_зрения": 3,
+    "очки": 10,
+}`}</code>
+        </pre>
+      </section>
+      <section>
+        <h3>
+          Как читать клетки. Функция <code>get_pos</code>.
+        </h3>
+        <p>
+          В <code>get_pos(x, y)</code> координаты отсчитываются{' '}
+          <strong>от головы</strong> <code>(0, 0)</code>. Ось <code>x</code>{' '}
+          направлена вправо, <code>y</code> — вверх{' '}
+          <em>независимо от направления змейки</em>. Радиус 2 означает квадрат 5
+          × 5. Каждый сегмент сверх стартовой длины добавляет клетку к радиусу.
+        </p>
+        <ul>
+          <li>
+            <code>get_pos(0, 0)</code> вернёт <code>"своя голова"</code>.
+          </li>
+          <li>
+            <code>get_pos(1, 1)</code> проверит клетку справа сверху.
+          </li>
+          <li>
+            <code>get_pos(3, 0)</code> при радиусе 2 вернёт{' '}
+            <code>"вне поля зрения"</code>.
+          </li>
+        </ul>
+        <p>
+          Возможные ответы: <code>"пусто"</code>, <code>"своя голова"</code>,
+          <code>"своё тело"</code>, <code>"соперник"</code>,{' '}
+          <code>"яблоко"</code>, <code>"золотое яблоко"</code>,{' '}
+          <code>"препятствие"</code>, <code>"вода"</code>, <code>"яд"</code> и{' '}
+          <code>"щит"</code>. Для позиции в пределах радиуса{' '}
+          <u>за краем арены</u> ответ — <code>"за полем"</code>, за пределами
+          радиуса —<code>"вне поля зрения"</code>.
+        </p>
+      </section>
+      <section>
+        <h3>Пример алгоритма</h3>
+        <p>
+          Если сверху яблоко и змейка не движется вниз, она поворачивает вверх.
+          В остальных случаях едет прямо.
+        </p>
+        <pre>
+          <code>{`def decide(state, get_pos):
+    direction = state["направление_змейки"]
+    if direction != "вниз" and get_pos(0, 1) == "яблоко":
+        return "вверх"
+    return direction`}</code>
+        </pre>
+      </section>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import modelGuide from '../../docs/contracts/neural-model.md?url'
 import playerGuide from '../assets/snake-arena-neural-guide.docx?url'
+import AlgorithmRules from '../training/AlgorithmRules'
 
 export default function MatchGuide() {
   return (
@@ -15,7 +16,7 @@ export default function MatchGuide() {
             <>
               <details className="lobby-guide-section" open>
                 <summary>Общее</summary>
-                <MatchRules />
+                <AlgorithmRules />
               </details>
               <details className="lobby-guide-section">
                 <summary>Нейросети</summary>
@@ -40,7 +41,7 @@ function MatchDocumentation() {
       <p>
         Организатор задаёт время на написание кода в минутах. Во время
         подготовки откройте редактор и напишите функцию
-        <code> decide(state, memory)</code>. В редакторе можно проверить код,
+        <code> decide(state, get_pos)</code>. В редакторе можно проверить код,
         открыть справку по полям и запустить тестовый матч.
       </p>
       <p>
@@ -58,14 +59,14 @@ export function RulesTabs() {
     <GuideTabs
       label="Разделы правил"
       tabs={[
-        { id: 'game', label: 'Правила игры', content: <MatchRules /> },
+        { id: 'game', label: 'Правила игры', content: <AlgorithmRules /> },
         { id: 'neural', label: 'Нейросети', content: <NeuralRules /> },
       ]}
     />
   )
 }
 
-function GuideTabs({
+export function GuideTabs({
   label,
   lobby = false,
   tabs,
@@ -141,8 +142,8 @@ function NeuralRules() {
     <>
       <p>
         В матч можно загрузить обученную модель в формате <code>.snakeai</code>{' '}
-        размером до 512 КиБ. На каждом такте модель получает 48 признаков карты
-        и оценивает четыре направления движения.
+        размером до 512 кБ. На каждом такте модель получает 48 признаков карты и
+        оценивает четыре направления движения.
       </p>
       <h3>Как отправить модель</h3>
       <ol>
@@ -188,37 +189,6 @@ function NeuralRules() {
           Спецификация формата
         </a>
       </div>
-    </>
-  )
-}
-
-export function MatchRules() {
-  return (
-    <>
-      <p>
-        На одной клетчатой карте соревнуются змейки команд. Змейками управляют
-        алгоритмы, а команды наблюдают за игрой.
-      </p>
-      <p>
-        Все змейки ходят одновременно. Столкновение с границей или телом змейки
-        смертельно даже со щитом. При общей цели или обмене клетками
-        голов погибают обе змейки.
-      </p>
-      <p>
-        Обычная еда прибавляет 10 очков, золотая — 30. Обе увеличивают длину на
-        одну клетку. Яд укорачивает змейку на одну клетку. Для змейки длиной в
-        две клетки яд смертелен без щита. В воде шаг занимает два такта. Щит
-        действует 10 тактов и защищает от замедления в воде. Щит расходуется,
-        когда змейка поглощает яд или разрушает один блок препятствия. Без
-        щита столкновение с препятствием смертельно.
-      </p>
-      <p>
-        В Survival единственная выжившая змейка побеждает сразу. По лимиту
-        тактов выигрывает выжившая команда с наибольшим счётом. При равенстве
-        возможна ничья. Если погибли все, победителя нет. В Score Attack раунд
-        длится до лимита тактов или гибели всех. Побеждает лидер по очкам, даже
-        если он выбыл. При равном счёте лидеры делят победу.
-      </p>
     </>
   )
 }

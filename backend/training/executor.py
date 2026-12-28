@@ -9,9 +9,11 @@ from backend.training.neural_policy import NeuralController
 from backend.training.protocol import (
     REQUEST_LIMIT,
     RESPONSE_LIMIT,
+    BlockSource,
     encode,
     validate_result,
 )
+from backend.training.vision import python_observation
 
 LOCAL_SETTINGS = Path(__file__).resolve().parents[2] / ".env.local"
 RUNNER_KEYS = {"SNAKE_RUNNER_TOKEN", "SNAKE_RUNNER_PORT"}
@@ -118,7 +120,13 @@ class Executor:
     ):
         if isinstance(source, NeuralController):
             return await self.run(state, neural_weights=source.weights, **options)
-        return await self.run(state, source=source, memory=memory, **options)
+        if isinstance(source, BlockSource):
+            return await self.run(
+                state, source=source, blocks=True, memory=memory, **options
+            )
+        return await self.run(
+            python_observation(state), source=source, memory=None, **options
+        )
 
     async def bot(self, bot: BotKind, state: dict, seed: int):
         direction, _ = await self.run(state, bot=bot, seed=seed)

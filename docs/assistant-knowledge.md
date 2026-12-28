@@ -59,44 +59,30 @@ React и TypeScript отображают поле и редакторы. FastAPI
 
 ## Пример на Python
 
-Стартовый пример выбирает среди допустимых направлений соседнюю клетку без
-препятствия, яда или видимого тела, затем сравнивает расстояние до еды.
-Он консервативно считает хвост занятым и не прогнозирует ход соперников.
-Если безопасных вариантов нет, возвращает первое разрешённое направление.
+Перед каждым решением Python-алгоритм получает `state` и функцию `get_pos`.
+Ключи `state`: `направление_змейки`, `длина_змейки`, `такт`,
+`осталось_тактов`, `поле_зрения` и `очки`. Координаты отсчитываются от
+головы: вправо по x и вверх по y. При радиусе 2 виден квадрат 5 × 5.
+На втором такте шага в воду алгоритм не вызывается.
+
+Пример предпочитает яблоко в соседней клетке и учитывает запрет разворота.
 
 ```python
-def decide(state, memory):
-    snake = state["self"]
-    allowed = snake["allowed_directions"]
-    if len(allowed) == 1:
-        return {"direction": allowed[0], "memory": memory}
-    shifts = {"UP": (0, -1), "RIGHT": (1, 0), "DOWN": (0, 1), "LEFT": (-1, 0)}
-    x, y = snake["movement"]["origin"]
-    blocked = {tuple(cell) for cell in state["obstacles"] + snake["body"]}
-    for opponent in state["opponents"]:
-        blocked.update(tuple(cell) for cell in opponent["body"])
-    if not snake["effects"]["shield_ticks"]:
-        blocked.update(tuple(cell) for cell in state["poison"])
-    food = [item["cell"] for item in state["food"]]
-    best = allowed[0]
-    best_distance = None
-    for direction in allowed:
-        dx, dy = shifts[direction]
-        nx, ny = x + dx, y + dy
-        if not (0 <= nx < state["width"] and 0 <= ny < state["height"]):
+def decide(state, get_pos):
+    current = state["направление_змейки"]
+    opposite = {"вверх": "вниз", "вниз": "вверх", "влево": "вправо", "вправо": "влево"}
+    shifts = {"вверх": (0, 1), "вниз": (0, -1), "влево": (-1, 0), "вправо": (1, 0)}
+    best = current
+    best_score = -1
+    for direction, (x, y) in shifts.items():
+        if direction == opposite[current]:
             continue
-        if (nx, ny) in blocked:
-            continue
-        distance = min((abs(nx - fx) + abs(ny - fy) for fx, fy in food), default=0)
-        if best_distance is None or distance < best_distance:
-            best, best_distance = direction, distance
-    return {"direction": best, "memory": memory}
+        cell = get_pos(x, y)
+        score = {"золотое яблоко": 3, "яблоко": 2, "пусто": 1, "щит": 1, "вода": 0}
+        if score.get(cell, -1) > best_score:
+            best, best_score = direction, score[cell]
+    return best
 ```
-
-Улучшения для сравнения на тренировке: обход в ширину вместо расстояния
-по сетке, оценка площади свободной области после хода, штраф за возможную
-общую цель с соперником. `allowed_directions` учитывает разворот и воду,
-поэтому при одном разрешённом ходе достаточно вернуть его сразу.
 
 ## Блоки и пример схемы
 
@@ -163,7 +149,7 @@ py -3.11 -m venv ml/.venv
 совместимой сборки PyTorch и драйвера.
 
 Файл для команды — экспортированный `snake-demo.snakeai`. Это JSON с
-числовыми весами. Текущий загрузчик проверяет размер до 512 КиБ и контракт
+числовыми весами. Текущий загрузчик проверяет размер до 512 кБ и контракт
 v1 с архитектурой `[48, 64, 64, 4]`. В разделе «Правила → Нейросети» есть
 руководство Word и спецификация. Если файл не принимается, проверьте
 расширение, формат и размеры слоёв. ZIP нужен для продолжения обучения.

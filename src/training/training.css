@@ -212,8 +212,7 @@
 }
 
 .algorithm-panel h3,
-.algorithm-training h3,
-.algorithm-documentation dt {
+.algorithm-training h3 {
   font-size: 1.15rem;
   font-weight: 700;
 }
@@ -417,6 +416,19 @@
     linear-gradient(to right, #ddd6d9 1px, transparent 1px),
     linear-gradient(to bottom, #ddd6d9 1px, transparent 1px);
   background-size: calc(100% / var(--columns)) calc(100% / var(--rows));
+}
+
+.arena-vision-mask {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.arena-visible-area {
+  position: absolute;
+  box-shadow: 0 0 0 100vmax rgb(20 16 28 / 48%);
 }
 
 .arena-cell {
@@ -896,28 +908,151 @@
 
 .preparation-help-dialog .modal-body {
   flex: 1;
-  grid-template-rows: auto minmax(0, 1fr);
-  align-content: stretch;
-  overflow: hidden;
-}
-
-.preparation-help-dialog .preparation-tabs {
-  border-bottom: 1px solid #d7d2d4;
-}
-
-.preparation-help-dialog .preparation-help-content {
+  grid-template-columns: minmax(0, 1fr);
   overflow: auto;
-  padding-right: 1rem;
   overflow-wrap: anywhere;
 }
 
-.preparation-help-content p + p,
-.algorithm-documentation dl {
+.preparation-help-dialog .rules-tab-panel {
+  padding-top: 1rem;
+}
+
+.algorithm-rule-elements {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.algorithm-rules ul {
+  list-style: disc;
+  padding-inline-start: 1.35rem;
+}
+
+.algorithm-rules li + li {
+  margin-top: 0.55rem;
+}
+
+.lobby-guide-section > .algorithm-rules {
   margin-top: 0.75rem;
 }
 
-.algorithm-documentation dd {
+.algorithm-rule-elements > div {
+  display: grid;
+  grid-template-columns: 1.35rem minmax(0, 1fr);
+  column-gap: 0.7rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #e4dbe0;
+  border-radius: 0.5rem;
+}
+
+.algorithm-rule-elements span {
+  width: 1.25rem;
+  height: 1.25rem;
+  align-self: center;
+}
+
+.algorithm-rule-elements dd {
+  grid-column: 2;
+  margin: 0;
+}
+
+.algorithm-documentation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  font-synthesis: weight style;
+  line-height: 1.65;
+}
+
+.algorithm-documentation :is(dt, strong, thead th) {
+  font-weight: 750;
+}
+
+.algorithm-documentation em {
+  font-style: italic;
+}
+
+.algorithm-documentation :is(u, a) {
+  text-decoration: underline;
+  text-decoration-thickness: 0.1em;
+  text-underline-offset: 0.17em;
+}
+
+.algorithm-documentation :not(pre) > code {
+  padding: 0.08em 0.3em;
+  border-radius: 0.25em;
+  color: #692039;
+  background: #f3e5ec;
+  box-decoration-break: clone;
+}
+
+.algorithm-documentation :is(dd, p, ul, table, pre) {
   margin-bottom: 0.6rem;
+}
+
+.algorithm-documentation section + section {
+  border-top: 1px solid #e4dbe0;
+  padding-top: 1.25rem;
+}
+
+.algorithm-documentation h3 {
+  margin: 0 0 0.7rem;
+  color: var(--color-ink);
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.algorithm-signature-details {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.algorithm-signature-card {
+  padding: 0.75rem 1rem;
+  border: 1px solid #e4dbe0;
+  border-radius: 0.5rem;
+}
+
+.algorithm-signature-card h4 {
+  margin-bottom: 0.55rem;
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.algorithm-signature-card p {
+  margin: 0.2rem 0 0;
+}
+
+.algorithm-signature-card p + p {
+  margin-top: 0.6rem;
+}
+
+.algorithm-documentation table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.algorithm-documentation :is(th, td) {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid #e4dbe0;
+  vertical-align: top;
+}
+
+.algorithm-documentation tbody th {
+  font-weight: 400;
+}
+
+.algorithm-documentation ul {
+  padding-inline-start: 1.2rem;
+  list-style: disc;
+}
+
+.algorithm-documentation pre {
+  padding: 0.85rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  background: #f8f4f5;
 }
 
 .training-scoreboard {

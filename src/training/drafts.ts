@@ -1,3 +1,42 @@
+const previousPythonTemplates = new Set([
+  `def decide(state, memory):
+    snake = state["self"]
+    return {
+        "direction": snake["direction"],
+        "memory": memory,
+    }`,
+  `def decide(state):
+    return {"direction": state["self"]["direction"]}`,
+  `def decide(state):
+    return state["self"]["direction"]`,
+  `from collections.abc import Callable
+
+
+def decide(state: dict, get_pos: Callable[[int, int], str]) -> str:
+    return state["направление_змейки"]`,
+  `from collections.abc import Callable
+
+
+def decide(state: dict, get_pos: Callable) -> str:
+    return state["направление_змейки"]`,
+])
+
+export function loadPythonDraft(
+  key: string,
+  legacyKey: string,
+  template: string,
+): string {
+  try {
+    const draft = localStorage.getItem(key) ?? localStorage.getItem(legacyKey)
+    if (draft !== null && !previousPythonTemplates.has(draft.trimEnd())) {
+      return draft
+    }
+  } catch {
+    // Без доступа к хранилищу редактор откроет шаблон.
+  }
+  return template
+}
+
 const trainingDraftPrefix = 'snake-arena-training-draft-'
 
 export function trainingDraftKey(teamId: number) {

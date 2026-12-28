@@ -6,7 +6,19 @@ import pytest
 
 from backend.training.executor import AlgorithmError, Executor, ExecutorUnavailable
 from backend.training.maps import ArenaConfig, generate_map
-from backend.training.state import build_observation
+from backend.training.protocol import BlockSource
+from backend.training.state import ArenaState, Snake, build_observation
+
+
+def observations_for_python():
+    return build_observation(
+        ArenaState(
+            width=10,
+            height=10,
+            snakes=(Snake(id=1, name="А", body=((2, 2), (2, 3)), direction="UP"),),
+        ),
+        1,
+    )
 
 
 def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
@@ -51,17 +63,17 @@ def test_executor_preserves_errors_and_revalidates_decisions(monkeypatch):
         state = {"self": {"allowed_directions": ["UP"]}}
         for code in ("syntax", "direction"):
             with pytest.raises(AlgorithmError) as error:
-                await executor.decide("code", state, None)
+                await executor.decide(BlockSource("code"), state, None)
             assert error.value.code == code
             if code == "syntax":
                 assert error.value.line == 2
-        assert await executor.decide("code", state, [1], online=True) == (
+        assert await executor.decide(BlockSource("code"), state, [1], online=True) == (
             "UP",
             {"path": [[3, 2]]},
         )
         assert inputs[-1]["memory"] == [1] and inputs[-1]["online"] is True
         with pytest.raises(ExecutorUnavailable):
-            await executor.decide("code", state, None)
+            await executor.decide(BlockSource("code"), state, None)
 
     asyncio.run(scenario())
 
@@ -85,36 +97,27 @@ def test_container_enforces_contract_deadline_and_isolation():
         )
         for direction, observation in zip(directions, observations):
             assert direction in observation["self"]["allowed_directions"]
-        observation = {"self": {"allowed_directions": ["UP"]}}
-        correct = """from collections import deque
-def decide(state, memory):
-    path = deque(memory or ())
-    path.append([4, 5])
-    return {"direction": "UP", "memory": list(path)}
+        observation = observations_for_python()
+        correct = """def decide(state, get_pos):
+    if get_pos(0, 0) == "своя голова":
+        return state["направление_змейки"]
+    return "влево"
 """
         for source, category, line in (
             ("def decide(", "syntax", 1),
             ("pass", "missing_decide", None),
-            ("def decide(state, memory):\n    return unknown", "runtime", 2),
-            ("def decide(state, memory): return None", "result", None),
+            ("def decide(state): return 'вверх'", "missing_decide", None),
+            ("def decide(state, get_pos):\n    return unknown", "runtime", 2),
+            ("def decide(state, get_pos): return None", "result", None),
+            ("def decide(state, get_pos): return 'вниз'", "direction", None),
+            ("def decide(state, get_pos): return 'UP'", "direction", None),
             (
-                "def decide(state, memory): return {'direction': 'DOWN', 'memory': None}",
-                "direction",
-                None,
+                "def decide(state, get_pos): return open('/nonexistent')",
+                "restricted",
+                1,
             ),
             (
-                "def decide(state, memory): return {'direction': 'UP', 'memory': {1, 2}}",
-                "memory",
-                None,
-            ),
-            (
-                "def decide(state, memory): return {'direction': 'UP', 'memory': 'x' * 17000}",
-                "memory",
-                None,
-            ),
-            ("def decide(state, memory): return open('/nonexistent')", "restricted", 1),
-            (
-                "def decide(state, memory): return bytearray(120_000_000)",
+                "def decide(state, get_pos): return bytearray(120_000_000)",
                 "resource",
                 None,
             ),
@@ -124,19 +127,14 @@ def decide(state, memory):
             assert (exc.value.code, exc.value.line) == (category, line)
         results = await asyncio.gather(
             executor.decide(
-                "def decide(state, memory):\n    while True: pass", observation, None
+                "def decide(state, get_pos):\n    while True: pass", observation, None
             ),
             executor.decide(correct, observation, None, online=True),
             return_exceptions=True,
         )
         assert isinstance(results[0], AlgorithmError)
         assert results[0].code == "timeout"
-        assert results[1] == ("UP", [[4, 5]])
-        assert await executor.decide(correct, observation, results[1][1]) == (
-            "UP",
-            [[4, 5], [4, 5]],
-        )
-        assert await executor.decide(correct, observation, None) == ("UP", [[4, 5]])
+        assert results[1] == ("UP", None)
 
     asyncio.run(scenario())
 
@@ -224,9 +222,8 @@ def test_online_executor_cancels_worker_when_match_releases_call(monkeypatch):
             "backend.training.executor.asyncio.open_connection", connect
         )
         executor = Executor(8765, "test-token")
-        observation = {"self": {"allowed_directions": ["UP"]}}
         decision = asyncio.create_task(
-            executor.decide("code", observation, None, online=True)
+            executor.decide("code", observations_for_python(), None, online=True)
         )
         try:
             await asyncio.wait_for(started.wait(), 1)
@@ -307,7 +304,7 @@ while job:
             first = executor.match_session()
             second = executor.match_session()
             extra = executor.match_session()
-            source = "def decide(state, memory): pass"
+            source = BlockSource("def decide(state, memory): pass")
             state = {"self": {"allowed_directions": ["UP"]}}
             try:
                 _, pid, _ = await first.decide_measured(source, state, None)
@@ -360,20 +357,71 @@ def test_container_match_session_preserves_module_state():
     async def scenario():
         executor = Executor()
         session = executor.match_session()
-        state = {"self": {"allowed_directions": ["UP"]}}
+        state = observations_for_python()
         source = """import random
 
-def decide(state, memory):
-    if memory is None:
+def decide(state, get_pos):
+    if state["такт"] == 0:
         random.seed(42)
-    return {"direction": "UP", "memory": random.random()}
+    return "вверх" if random.random() > 0.5 else "вправо"
 """
         try:
-            _, first, _ = await session.decide_measured(source, state, None)
-            _, second, _ = await session.decide_measured(source, state, first)
-            assert first == 0.6394267984578837
-            assert second == 0.025010755222666936
+            first, _, _ = await session.decide_measured(source, state, None)
+            second, _, _ = await session.decide_measured(
+                source, {**state, "tick": 1}, None
+            )
+            assert (first, second) == ("UP", "RIGHT")
         finally:
             session.close()
+
+    asyncio.run(scenario())
+
+
+def test_python_receives_only_visible_cells_and_relative_coordinates():
+    from backend.training.worker import evaluate
+
+    class LocalExecutor(Executor):
+        async def request(self, payload):
+            return evaluate(payload)
+
+    async def scenario():
+        state = ArenaState(
+            width=10,
+            height=10,
+            tick=12,
+            snakes=(
+                Snake(
+                    id=1,
+                    name="А",
+                    body=((1, 2), (2, 2), (3, 2)),
+                    direction="LEFT",
+                    score=10,
+                ),
+                Snake(id=2, name="Б", body=((4, 3), (4, 4)), direction="UP"),
+            ),
+            food={(0, 1): "gold", (5, 2): "normal"},
+        )
+        source = """def decide(state, get_pos):
+    assert state == {
+        "направление_змейки": "влево",
+        "длина_змейки": 3,
+        "такт": 12,
+        "осталось_тактов": 288,
+        "поле_зрения": 3,
+        "очки": 10,
+    }
+    assert get_pos(0, 0) == "своя голова"
+    assert get_pos(2, 0) == "своё тело"
+    assert get_pos(-1, 1) == "золотое яблоко"
+    assert get_pos(3, -1) == "соперник"
+    assert get_pos(4, 0) == "вне поля зрения"
+    assert get_pos(-2, 0) == "за полем"
+    assert get_pos(0, 3) == "за полем"
+    assert get_pos(0, 1) == "пусто"
+    return "вверх"
+"""
+        executor = LocalExecutor(8765, "test-token")
+        observation = build_observation(state, 1)
+        assert await executor.decide(source, observation, None) == ("UP", None)
 
     asyncio.run(scenario())

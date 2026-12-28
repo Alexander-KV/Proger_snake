@@ -2,6 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictInt
 
+from backend.training.protocol import BlockSource
+
 Turn = Literal["straight", "left", "right"]
 Move = Literal["straight", "left", "right", "space", "food"]
 Metric = Literal["free", "space", "food", "poison", "water", "gold", "shield"]
@@ -45,7 +47,7 @@ class BlockProgram(BaseModel):
     fallback: Action
 
 
-def compile_blocks(program: BlockProgram) -> str:
+def compile_blocks(program: BlockProgram) -> BlockSource:
     # Только проверенные значения попадают в литерал программы.
     rules = [
         (
@@ -55,7 +57,7 @@ def compile_blocks(program: BlockProgram) -> str:
         )
         for rule in program.rules
     ]
-    return (
+    return BlockSource(
         f"RULES = {rules!r}\nFALLBACK = {action_spec(program.fallback)!r}\n" + DECISION
     )
 

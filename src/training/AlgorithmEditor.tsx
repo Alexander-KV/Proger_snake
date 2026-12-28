@@ -14,12 +14,8 @@ import {
 } from '@codemirror/view'
 import { useEffect, useRef, type RefObject } from 'react'
 
-export const template = `def decide(state, memory):
-    snake = state["self"]
-    return {
-        "direction": snake["direction"],
-        "memory": memory,
-    }
+export const template = `def decide(state, get_pos):
+    return state["направление_змейки"]
 `
 
 export function AlgorithmEditor({

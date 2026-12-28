@@ -132,3 +132,44 @@ def test_training_moves_on_deadline_and_manual_step_can_be_stopped():
             await run.close()
 
     asyncio.run(play())
+
+
+def test_python_is_not_called_when_finishing_water_step():
+    from backend.training.runs import Run
+
+    async def play():
+        calls = []
+
+        class Executor:
+            async def decide(self, source, state, memory, **options):
+                calls.append(state["tick"])
+                return "RIGHT", None
+
+        state = ArenaState(
+            width=12,
+            height=12,
+            snakes=(
+                Snake(id=1, name="А", body=((2, 2), (1, 2)), direction="RIGHT"),
+                Snake(id=2, name="Б", body=((2, 8), (1, 8)), direction="RIGHT"),
+            ),
+            water={(3, 2)},
+        )
+        executor = Executor()
+        run = Run("test", 1, state, "А", {2: "hunter"})
+
+        async def bot(*_args):
+            return "RIGHT"
+
+        executor.bot = bot
+        try:
+            await run.step(executor, None)
+            assert run.state.snakes[0].target == (3, 2)
+            await run.step(executor, None)
+            assert run.state.snakes[0].target is None
+            assert run.state.snakes[0].body[0] == (3, 2)
+            await run.step(executor, None)
+            assert calls[:2] == [0, 2]
+        finally:
+            await run.close()
+
+    asyncio.run(play())

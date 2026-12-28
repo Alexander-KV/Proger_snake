@@ -69,7 +69,9 @@ def test_block_rules_compare_available_space_and_respect_water_step(
         "food": [],
     }
     assert (
-        evaluate({"source": source, "memory": None, "state": state})["direction"]
+        evaluate({"source": source, "memory": None, "state": state, "blocks": True})[
+            "direction"
+        ]
         == expected
     )
 
@@ -121,9 +123,14 @@ def test_weighted_move_trades_food_for_safety(poison_penalty, expected):
         "water": [],
     }
     assert (
-        evaluate({"source": compile_blocks(program), "memory": None, "state": state})[
-            "direction"
-        ]
+        evaluate(
+            {
+                "source": compile_blocks(program),
+                "memory": None,
+                "state": state,
+                "blocks": True,
+            }
+        )["direction"]
         == expected
     )
 
@@ -171,9 +178,14 @@ def test_any_condition_can_trigger_a_turn_to_avoid_water():
         "water": [[2, 1]],
     }
     assert (
-        evaluate({"source": compile_blocks(program), "memory": None, "state": state})[
-            "direction"
-        ]
+        evaluate(
+            {
+                "source": compile_blocks(program),
+                "memory": None,
+                "state": state,
+                "blocks": True,
+            }
+        )["direction"]
         == "LEFT"
     )
 
@@ -200,6 +212,7 @@ def test_blocks_avoid_an_opponents_water_target():
         {
             "source": compile_blocks(BlockProgram(rules=[], fallback="food")),
             "state": build_observation(state, 1),
+            "blocks": True,
             "memory": None,
         }
     )

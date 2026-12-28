@@ -59,6 +59,7 @@ export type Arena = {
   snakes: (Omit<Result, 'place'> & {
     body: Cell[]
     head: Cell | null
+    vision_radius?: number
     effects?: { shield_ticks: number }
     movement: { progress: number; in_water: boolean; slowed: boolean } | null
   })[]

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.training.geometry import OPPOSITE, VECTORS, Cell, Direction
+from backend.training.geometry import OPPOSITE, VECTORS, Cell, Direction, vision_radius
 
 FoodKind = Literal["normal", "gold"]
 SHIELD_TICKS = 10
@@ -200,7 +200,10 @@ def arena_view(state: ArenaState) -> dict:
         height=state.height,
         tick=state.tick,
         tick_limit=state.tick_limit,
-        snakes=[snake_view(state, s) for s in state.snakes],
+        snakes=[
+            dict(snake_view(state, s), vision_radius=vision_radius(s.length))
+            for s in state.snakes
+        ],
         finished=state.finished,
         winners=state.winners,
         results=state.result_rows() if state.finished else [],

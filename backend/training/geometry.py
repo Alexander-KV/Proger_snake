@@ -19,3 +19,7 @@ OPPOSITE: dict[Direction, Direction] = {
 def move(cell: Cell, direction: Direction) -> Cell:
     dx, dy = VECTORS[direction]
     return cell[0] + dx, cell[1] + dy
+
+
+def vision_radius(length: int) -> int:
+    return max(2, length)

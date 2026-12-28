@@ -1,9 +1,11 @@
 import builtins
 import collections
+import collections.abc
 import ctypes
 import errno
 import functools
 import heapq
+import inspect
 import itertools
 import json
 import math
@@ -16,11 +18,21 @@ import sys
 from backend.training.bots import decide_bot
 from backend.training.neural_policy import decide_neural
 from backend.training.protocol import REQUEST_LIMIT, encode, error, validate_result
+from backend.training.vision import INTERNAL_DIRECTIONS, position_lookup
 
 FILENAME = "<алгоритм>"
 MODULES = {
     module.__name__: module
-    for module in (collections, functools, heapq, itertools, math, operator, random)
+    for module in (
+        collections,
+        collections.abc,
+        functools,
+        heapq,
+        itertools,
+        math,
+        operator,
+        random,
+    )
 }
 
 
@@ -102,9 +114,28 @@ def evaluate(job: dict) -> dict:
         exec(code, namespace)  # noqa: S102 — процесс уже ограничен seccomp.
         decide = namespace.get("decide")
         if not callable(decide):
-            return error("missing_decide", "Добавьте функцию decide(state, memory).")
-        allowed = tuple(job["state"]["self"]["allowed_directions"])
-        result = decide(job["state"], job["memory"])
+            return error("missing_decide", "Добавьте функцию decide(state, get_pos).")
+        observation = job["state"]
+        allowed = tuple(observation["self"]["allowed_directions"])
+        if job.get("blocks") is True:
+            result = decide(observation, job.get("memory"))
+        else:
+            state = observation["state"]
+            get_pos = position_lookup(observation)
+            try:
+                inspect.signature(decide, follow_wrapped=False).bind(state, get_pos)
+            except (TypeError, ValueError):
+                return error(
+                    "missing_decide", "Укажите два параметра: state и get_pos."
+                )
+            direction = decide(state, get_pos)
+            if type(direction) is not str:
+                return error("result", "Возвращайте строку с направлением змейки.")
+            if direction not in INTERNAL_DIRECTIONS:
+                return error(
+                    "direction", "Укажите направление: вверх, вниз, влево или вправо."
+                )
+            result = {"direction": INTERNAL_DIRECTIONS[direction], "memory": None}
         return validate_result(result, allowed)
     except MemoryError:
         return error("resource", "Алгоритм превысил лимит оперативной памяти.")
