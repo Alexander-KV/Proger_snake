@@ -84,7 +84,7 @@ export function AlgorithmEditor({
 
   return (
     <div className="algorithm-editor">
-      <p className="algorithm-editor-shortcuts match-muted" id={shortcutsId}>
+      <p className="sr-only" id={shortcutsId}>
         <kbd>Tab</kbd> добавляет 4 пробела, <kbd>Shift+Tab</kbd> уменьшает
         отступ. Чтобы выйти из редактора, нажмите <kbd>Esc</kbd>, затем{' '}
         <kbd>Tab</kbd>. <kbd>Ctrl+Пробел</kbd> открывает подсказки.
