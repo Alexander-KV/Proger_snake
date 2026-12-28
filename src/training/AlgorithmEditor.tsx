@@ -4,7 +4,8 @@ import {
   historyKeymap,
   indentWithTab,
 } from '@codemirror/commands'
-import { python } from '@codemirror/lang-python'
+import { autocompletion } from '@codemirror/autocomplete'
+import { python, pythonLanguage } from '@codemirror/lang-python'
 import {
   defaultHighlightStyle,
   indentOnInput,
@@ -19,6 +20,7 @@ import {
   lineNumbers,
 } from '@codemirror/view'
 import { useEffect, useId, useRef, type RefObject } from 'react'
+import { gameCompletions } from './pythonCompletions'
 
 export const template = `def decide(state, get_pos):
     return state["направление_змейки"]
@@ -44,6 +46,8 @@ export function AlgorithmEditor({
         doc: initial.current,
         extensions: [
           python(),
+          pythonLanguage.data.of({ autocomplete: gameCompletions }),
+          autocompletion(),
           history(),
           keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
           lineNumbers(),
@@ -83,7 +87,7 @@ export function AlgorithmEditor({
       <p className="algorithm-editor-shortcuts match-muted" id={shortcutsId}>
         <kbd>Tab</kbd> добавляет 4 пробела, <kbd>Shift+Tab</kbd> уменьшает
         отступ. Чтобы выйти из редактора, нажмите <kbd>Esc</kbd>, затем{' '}
-        <kbd>Tab</kbd>.
+        <kbd>Tab</kbd>. <kbd>Ctrl+Пробел</kbd> открывает подсказки.
       </p>
       <div ref={host} />
     </div>
