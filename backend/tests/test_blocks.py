@@ -1,10 +1,102 @@
+import asyncio
+
 import pytest
 
 from backend.training.blocks import BlockProgram, compile_blocks
 from backend.training.engine import advance
+from backend.training.executor import Executor
 from backend.training.protocol import SOURCE_LIMIT
 from backend.training.state import ArenaState, Snake, build_observation
 from backend.training.worker import evaluate
+
+
+@pytest.mark.parametrize(
+    ("body", "rules", "fallback", "expected"),
+    [
+        (((8, 8), (8, 9)), [], "food", "UP"),
+        (((8, 8), (8, 9), (8, 10)), [], "food", "RIGHT"),
+        (
+            ((8, 8), (8, 9)),
+            [
+                {
+                    "conditions": [
+                        {
+                            "turn": "straight",
+                            "metric": "space",
+                            "comparison": "gt",
+                            "target": 23,
+                        }
+                    ],
+                    "action": "left",
+                }
+            ],
+            "straight",
+            "UP",
+        ),
+    ],
+)
+def test_blocks_choose_using_visible_food_and_space(
+    monkeypatch, body, rules, fallback, expected
+):
+    arena = ArenaState(
+        width=16,
+        height=16,
+        snakes=(Snake(id=1, name="А", body=body, direction="UP"),),
+        food={(11, 8): "gold"},
+    )
+    program = BlockProgram.model_validate({"rules": rules, "fallback": fallback})
+
+    async def execute(job):
+        return evaluate(job)
+
+    executor = Executor(8765, "test-token")
+    monkeypatch.setattr(executor, "request", execute)
+    direction, _ = asyncio.run(
+        executor.decide(compile_blocks(program), build_observation(arena, 1), None)
+    )
+    assert direction == expected
+
+
+def test_blocks_see_map_edge_and_water_targets_at_the_edge_of_vision(monkeypatch):
+    arena = ArenaState(
+        width=16,
+        height=16,
+        snakes=(
+            Snake(id=1, name="А", body=((0, 3), (0, 4)), direction="UP"),
+            Snake(
+                id=2,
+                name="Б",
+                body=((3, 3), (4, 3)),
+                direction="LEFT",
+                target=(2, 3),
+            ),
+        ),
+        water={(2, 3), (3, 2)},
+        obstacles={(1, 2), (3, 4)},
+        poison={(2, 1), (3, 1)},
+        shields={(2, 5), (3, 5)},
+    )
+    executor = Executor(8765, "test-token")
+
+    async def inspect_job(job):
+        state = job["state"]
+        assert (state["width"], state["height"]) == (3, 5)
+        assert state["self"]["movement"]["origin"] == [0, 2]
+        assert state["opponents"] == [{"body": [], "movement": {"target": [2, 2]}}]
+        assert state["water"] == [[2, 2]]
+        assert state["obstacles"] == [[1, 1]]
+        assert state["poison"] == [[2, 0]]
+        assert [item["cell"] for item in state["powerups"]] == [[2, 4]]
+        return evaluate(job)
+
+    monkeypatch.setattr(executor, "request", inspect_job)
+    program = BlockProgram.model_validate({"rules": [], "fallback": "space"})
+    assert (
+        asyncio.run(
+            executor.decide(compile_blocks(program), build_observation(arena, 1), None)
+        )[0]
+        == "RIGHT"
+    )
 
 
 @pytest.mark.parametrize(

@@ -4,14 +4,71 @@ DIRECTIONS = {"UP": "вверх", "DOWN": "вниз", "LEFT": "влево", "RIG
 INTERNAL_DIRECTIONS = {label: direction for direction, label in DIRECTIONS.items()}
 
 
+def visible_bounds(state: dict, x: int, y: int, radius: int):
+    return (
+        max(0, x - radius),
+        max(0, y - radius),
+        min(state["width"] - 1, x + radius),
+        min(state["height"] - 1, y + radius),
+    )
+
+
+def blocks_observation(state: dict) -> dict:
+    own = state["self"]
+    x, y = own["body"][0]
+    left, top, right, bottom = visible_bounds(state, x, y, vision_radius(own["length"]))
+
+    def local_cell(cell):
+        if cell is None:
+            return None
+        x, y = cell
+        if left <= x <= right and top <= y <= bottom:
+            return [x - left, y - top]
+        return None
+
+    def visible_cells(cells):
+        return [local for cell in cells if (local := local_cell(cell)) is not None]
+
+    opponents = []
+    for snake in state["opponents"]:
+        body = visible_cells(snake["body"])
+        target = local_cell(snake["movement"]["target"])
+        if body or target is not None:
+            opponents.append({"body": body, "movement": {"target": target}})
+
+    return {
+        "width": right - left + 1,
+        "height": bottom - top + 1,
+        "self": {
+            "direction": own["direction"],
+            "allowed_directions": own["allowed_directions"],
+            "body": visible_cells(own["body"]),
+            "movement": {
+                "origin": [x - left, y - top],
+                "target": local_cell(own["movement"]["target"]),
+            },
+            "effects": own["effects"],
+        },
+        "opponents": opponents,
+        **{key: visible_cells(state[key]) for key in ("obstacles", "water", "poison")},
+        **{
+            key: [
+                {**item, "cell": local}
+                for item in state[key]
+                if (local := local_cell(item["cell"])) is not None
+            ]
+            for key in ("food", "powerups")
+        },
+    }
+
+
 def python_observation(state: dict) -> dict:
     own = state["self"]
     origin_x, origin_y = own["body"][0]
     radius = vision_radius(own["length"])
-    left = max(-radius, -origin_x)
-    top = max(-radius, -origin_y)
-    right = min(radius, state["width"] - 1 - origin_x)
-    bottom = min(radius, state["height"] - 1 - origin_y)
+    left, top, right, bottom = visible_bounds(state, origin_x, origin_y, radius)
+    left, right = left - origin_x, right - origin_x
+    top, bottom = top - origin_y, bottom - origin_y
     cells = {}
 
     def mark(cell, label):

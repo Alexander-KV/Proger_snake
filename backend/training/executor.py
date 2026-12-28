@@ -13,7 +13,7 @@ from backend.training.protocol import (
     encode,
     validate_result,
 )
-from backend.training.vision import python_observation
+from backend.training.vision import blocks_observation, python_observation
 
 LOCAL_SETTINGS = Path(__file__).resolve().parents[2] / ".env.local"
 RUNNER_KEYS = {"SNAKE_RUNNER_TOKEN", "SNAKE_RUNNER_PORT"}
@@ -122,7 +122,11 @@ class Executor:
             return await self.run(state, neural_weights=source.weights, **options)
         if isinstance(source, BlockSource):
             return await self.run(
-                state, source=source, blocks=True, memory=memory, **options
+                blocks_observation(state),
+                source=source,
+                blocks=True,
+                memory=memory,
+                **options,
             )
         return await self.run(
             python_observation(state), source=source, memory=None, **options
