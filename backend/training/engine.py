@@ -45,7 +45,7 @@ def collisions(state: ArenaState, intents: dict[int, Intent]) -> set[int]:
         for id, turn in intents.items()
         if targets[turn.target] > 1
         or not state.inside(turn.target)
-        or turn.target in state.obstacles
+        or (turn.target in state.obstacles and not turn.snake.shielded(state.tick))
     }
     for (left, a), (right, b) in combinations(intents.items(), 2):
         if a.target == b.snake.body[0] and b.target == a.snake.body[0]:
@@ -94,6 +94,7 @@ def advance(state: ArenaState, directions: Mapping[int, Direction]) -> ArenaStat
     dead = collisions(state, turns)
     tick = state.tick + 1
     food, poison, shields = state.food.copy(), set(state.poison), set(state.shields)
+    obstacles = set(state.obstacles)
     snakes = []
     for snake in sorted(state.snakes, key=lambda s: s.id):
         turn = turns.get(snake.id)
@@ -127,6 +128,9 @@ def advance(state: ArenaState, directions: Mapping[int, Direction]) -> ArenaStat
             )
             continue
         kind = food.pop(turn.target, None)
+        if turn.target in obstacles:
+            obstacles.remove(turn.target)
+            shield = 0
         if turn.target in poison:
             poison.remove(turn.target)
             shield = 0
@@ -152,6 +156,7 @@ def advance(state: ArenaState, directions: Mapping[int, Direction]) -> ArenaStat
                 "food": food,
                 "poison": frozenset(poison),
                 "shields": frozenset(shields),
+                "obstacles": frozenset(obstacles),
             }
         )
     )

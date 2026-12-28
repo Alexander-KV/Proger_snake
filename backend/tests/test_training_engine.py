@@ -93,6 +93,32 @@ def test_shield_protects_from_water_and_one_poison_and_expires():
     assert expired.snakes[0].target == (3, 2)
 
 
+@pytest.mark.parametrize("shield_until", [0, 1])
+def test_obstacle_breaks_only_on_successful_shielded_step(shield_until):
+    first = snake(1, [(2, 2), (1, 2)], shield_until=shield_until)
+    second = snake(2, [(2, 6), (1, 6)])
+    obstacles = {(3, 2), (4, 2)}
+    original = arena(first, second, obstacles=obstacles)
+    result = advance(original, {})
+    assert original.obstacles == obstacles
+    if shield_until:
+        assert result.snakes[0].body[0] == (3, 2)
+        assert result.snakes[0].shield_until == 0
+        assert result.obstacles == {(4, 2)}
+        assert not advance(result, {}).snakes[0].alive
+    else:
+        assert not result.snakes[0].alive
+        assert result.obstacles == obstacles
+
+
+def test_head_collision_prevents_obstacle_break():
+    first = snake(1, [(2, 2), (1, 2)], shield_until=10)
+    second = snake(2, [(4, 2), (5, 2)], "LEFT")
+    result = advance(arena(first, second, obstacles={(3, 2)}), {})
+    assert all(not s.alive for s in result.snakes)
+    assert result.obstacles == {(3, 2)}
+
+
 def test_scoring_finish_and_ranking():
     first = snake(1, [(2, 2), (1, 2)], score=20)
     second = snake(2, [(2, 6), (1, 6)])

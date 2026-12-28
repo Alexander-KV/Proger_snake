@@ -479,8 +479,22 @@
   border-radius: 35% 35% 0 35%;
 }
 .arena-obstacle {
-  background: #595158;
+  background: var(--arena-obstacle-color, #595158);
   border-radius: 10%;
+}
+.arena-obstacle-effects {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.arena-obstacle-fragment {
+  position: absolute;
+  width: 23%;
+  height: 27%;
+  background: var(--arena-obstacle-color, #595158);
+  clip-path: polygon(16% 0, 100% 12%, 82% 100%, 0 76%);
 }
 .arena-water {
   background: #a5dce8;

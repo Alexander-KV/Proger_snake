@@ -19,6 +19,15 @@ const legend = {
   shield: 'Щит',
 } as const
 
+const fragmentOffsets = [
+  [-36, -30, -85],
+  [5, -43, 52],
+  [40, -22, 104],
+  [-30, 34, 66],
+  [13, 43, -108],
+  [39, 29, 80],
+] as const
+
 export function ArenaBoard({
   arena,
   snakeColors,
@@ -54,8 +63,69 @@ export function ArenaBoard({
 }) {
   const field = useRef<HTMLElement>(null)
   const board = useMatchViewportRoom(fitViewport, field)
+  const debris = useRef<HTMLDivElement>(null)
+  const previousFrame = useRef<Arena | null>(null)
   const { width: arenaWidth, height: arenaHeight } = arena
   const hasControls = !!controls
+
+  useLayoutEffect(() => {
+    const previous = previousFrame.current
+    previousFrame.current = arena
+    const layer = debris.current
+    if (
+      !layer ||
+      !previous ||
+      previous.tick + 1 !== arena.tick ||
+      previous.width !== arena.width ||
+      previous.height !== arena.height ||
+      !motionDuration ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+
+    const remaining = new Set(arena.obstacles.map((cell) => cell.join(',')))
+    for (const [x, y] of previous.obstacles) {
+      if (remaining.has([x, y].join(','))) continue
+      const burst = document.createElement('span')
+      burst.className = 'arena-cell arena-obstacle-debris'
+      burst.style.left = `${(x / arena.width) * 100}%`
+      burst.style.top = `${(y / arena.height) * 100}%`
+      layer.append(burst)
+      const animations = fragmentOffsets.map(([dx, dy, angle], index) => {
+        const fragment = document.createElement('span')
+        fragment.className = 'arena-obstacle-fragment'
+        fragment.style.left = `${14 + (index % 3) * 25}%`
+        fragment.style.top = `${index < 3 ? 17 : 51}%`
+        burst.append(fragment)
+        return fragment.animate(
+          [
+            { transform: 'none', opacity: 1 },
+            {
+              transform: `translate(${dx * 4}%, ${dy * 4}%) rotate(${angle}deg)`,
+              opacity: 0,
+            },
+          ],
+          {
+            duration: Math.min(420, motionDuration),
+            easing: 'ease-out',
+            fill: 'forwards',
+          },
+        )
+      })
+      void Promise.allSettled(
+        animations.map((animation) => animation.finished),
+      ).then(() => burst.remove())
+    }
+
+    return () => {
+      for (const fragment of layer.querySelectorAll(
+        '.arena-obstacle-fragment',
+      )) {
+        fragment.getAnimations().forEach((animation) => animation.cancel())
+      }
+      layer.replaceChildren()
+    }
+  }, [arena, motionDuration])
 
   useLayoutEffect(() => {
     const section = field.current
@@ -187,6 +257,7 @@ export function ArenaBoard({
                 </div>
               ),
           )}
+          <div className="arena-obstacle-effects" ref={debris} />
           {effects}
         </div>
         {overlay}
