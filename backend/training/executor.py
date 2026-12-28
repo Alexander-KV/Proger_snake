@@ -6,6 +6,7 @@ from pathlib import Path
 
 from backend.training.bots import BotKind
 from backend.training.neural_policy import NeuralController
+from backend.training.cnn import encode_window
 from backend.training.protocol import (
     REQUEST_LIMIT,
     RESPONSE_LIMIT,
@@ -119,6 +120,18 @@ class Executor:
         self, source: str | NeuralController, state: dict, memory, **options
     ):
         if isinstance(source, NeuralController):
+            if source.cnn:
+                view = python_observation(state)
+                inputs = encode_window(view)
+                return await self.run(
+                    {
+                        "self": view["self"],
+                        "board": inputs["board"].ravel().tolist(),
+                        "info": inputs["info"].tolist(),
+                    },
+                    cnn_model=source.weights,
+                    **options,
+                )
             return await self.run(state, neural_weights=source.weights, **options)
         if isinstance(source, BlockSource):
             return await self.run(

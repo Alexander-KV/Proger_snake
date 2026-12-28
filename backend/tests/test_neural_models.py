@@ -7,11 +7,15 @@ from math import tanh
 from time import monotonic, sleep
 from uuid import uuid4
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
 from backend.neural.format import UPLOAD_LIMIT, controller_payload, parse_model
+from backend.neural.onnx_model import SHAPES, build_model, parse_onnx
+from backend.training.cnn import CHANNELS, encode_window
+from backend.training.vision import python_observation
 from backend.tests.test_matches import register, send, subscribe
 from backend.training.executor import Executor
 from backend.training.maps import ArenaConfig, generate_map
@@ -48,9 +52,11 @@ def file_data():
     }
 
 
-def upload(client, headers, payload=None):
+def upload(client, headers, model=None):
     return client.post(
-        LIBRARY, headers=headers, content=json.dumps(payload or file_data())
+        LIBRARY,
+        headers=headers,
+        content=(model if model is not None else cnn_fixture()).SerializeToString(),
     )
 
 
@@ -69,6 +75,59 @@ def reference_state():
         shields=frozenset({(3, 2)}),
         poison=frozenset({(3, 4)}),
         water=frozenset({(4, 3)}),
+    )
+
+
+def cnn_fixture():
+    arrays = {key: np.zeros(shape, np.float32) for key, shape in SHAPES.items()}
+    arrays["action.bias"][:] = [4, 3, 2, 1]
+    return build_model("Проверка формата", arrays)
+
+
+def test_training_notebook_download(tmp_path):
+    with TestClient(create_app(tmp_path / "arena.db")) as client:
+        response = client.get(f"{LIBRARY}/training.ipynb")
+        assert response.status_code == 200
+        assert "snake-arena.ipynb" in response.headers["content-disposition"]
+        cells = response.json()["cells"]
+        assert "files.download(str(model_path))" in "".join(cells[-1]["source"])
+        source = "\n".join("".join(cell["source"]) for cell in cells)
+        assert "death_penalty = 2.0" in source
+        assert 'evaluate_onnx("snake.onnx")' in source
+        for cell in cells:
+            source = "".join(cell["source"])
+            if cell["cell_type"] == "code" and not source.startswith("%pip"):
+                compile(source, "snake-arena.ipynb", "exec")
+
+
+def test_cnn_accepts_only_arena_graph():
+    model = cnn_fixture()
+    _, raw = parse_onnx(model.SerializeToString())
+    assert controller_payload(raw).cnn
+    model.graph.node[0].op_type = "Identity"
+    with pytest.raises(ValueError):
+        parse_onnx(model.SerializeToString())
+    model = cnn_fixture()
+    model.graph.initializer[0].external_data.add(key="location", value="weights.bin")
+    with pytest.raises(ValueError):
+        parse_onnx(model.SerializeToString())
+    model = cnn_fixture()
+    model.graph.initializer[-1].raw_data = np.full(4, np.nan, np.float32).tobytes()
+    with pytest.raises(ValueError):
+        parse_onnx(model.SerializeToString())
+
+
+def test_cnn_uses_python_visibility():
+    obs = build_observation(reference_state(), 1)
+    board = encode_window(python_observation(obs))["board"]
+    assert board[CHANNELS.index("щит"), 4, 5] == 1
+    assert board[CHANNELS.index("вне поля зрения"), 5, 8] == 1
+    obs["food"].append({"cell": [6, 3], "kind": "normal"})
+    assert np.array_equal(board, encode_window(python_observation(obs))["board"])
+    obs["self"]["length"] = 3
+    assert (
+        encode_window(python_observation(obs))["board"][CHANNELS.index("яблоко"), 5, 8]
+        == 1
     )
 
 
@@ -164,20 +223,26 @@ def test_neural_library_rejects_bad_files_and_is_private(tmp_path):
             ).status_code
             == 413
         )
-        for field, value in [
-            ("architecture", [12, 4]),
-            ("observation_version", 2),
-            ("version", 2),
-        ]:
-            assert (
-                upload(client, owner, file_data() | {field: value}).status_code == 422
+        legacy = json.dumps(file_data()).encode()
+        for declared in [None, "snakeai", "onnx"]:
+            headers = (
+                owner if declared is None else owner | {"X-Snake-Format": declared}
             )
-        for invalid in [float("nan"), float("inf"), True, 65]:
-            payload = file_data()
-            payload["layers"][0]["weights"][0][0] = invalid
-            assert upload(client, owner, payload).status_code == 422
+            assert (
+                client.post(LIBRARY, headers=headers, content=legacy).status_code == 422
+            )
+        wrong_graph = cnn_fixture()
+        wrong_graph.graph.node[0].op_type = "Identity"
+        assert upload(client, owner, wrong_graph).status_code == 422
+        for invalid in [float("nan"), float("inf"), 65]:
+            model = cnn_fixture()
+            model.graph.initializer[-1].raw_data = np.full(
+                4, invalid, np.float32
+            ).tobytes()
+            assert upload(client, owner, model).status_code == 422
         saved = upload(client, owner)
         assert saved.status_code == 201
+        assert saved.json()["observation_version"] == 2
         assert set(saved.json()) == {
             "id",
             "name",
@@ -292,13 +357,28 @@ def test_match_restricts_controller_and_updates_organizer_readiness(tmp_path, ki
 @pytest.mark.skipif(
     not os.environ.get("SNAKE_RUNNER_TOKEN"), reason="Нужен изолированный Docker Runner"
 )
-def test_neural_training_and_mixed_match_with_real_runner(tmp_path):
+@pytest.mark.parametrize("cnn", [False, True])
+def test_neural_training_and_mixed_match_with_real_runner(tmp_path, cnn):
     path = tmp_path / "arena.db"
     with TestClient(create_app(path)) as client:
         host = register(client, "Host", "organizer")
         owner = register(client, "Owner")
         other = register(client, "Other")
-        model_id = upload(client, owner).json()["id"]
+        if cnn:
+            uploaded = upload(client, owner)
+        else:
+            # Воспроизводим запись, загруженную до перехода на ONNX.
+            legacy = json.dumps(file_data()).encode()
+            name, parameters = parse_model(legacy)
+            (owner_id,) = account_ids(path, "Owner")
+            with sqlite3.connect(path) as db:
+                model_id = db.execute(
+                    "INSERT INTO neural_models (team_id, name, parameters, size_bytes) VALUES (?, ?, ?, ?)",
+                    (owner_id, name, parameters, len(legacy)),
+                ).lastrowid
+            uploaded = client.get(f"{LIBRARY}/{model_id}", headers=owner)
+        assert uploaded.json()["observation_version"] == (2 if cnn else 1)
+        model_id = uploaded.json()["id"]
         valid = client.post(f"{LIBRARY}/{model_id}/validate", headers=owner).json()
         assert valid["ok"] and valid["elapsed_ms"] >= 0
         training = {
@@ -428,9 +508,14 @@ def test_neural_training_and_mixed_match_with_real_runner(tmp_path):
 @pytest.mark.skipif(
     not os.environ.get("SNAKE_RUNNER_TOKEN"), reason="Нужен изолированный Docker Runner"
 )
-def test_four_policies_compute_moves_on_maximum_map():
+@pytest.mark.parametrize("cnn", [False, True])
+def test_four_policies_compute_moves_on_maximum_map(cnn):
     async def compute():
-        _, raw = parse_model(json.dumps(file_data()).encode())
+        _, raw = (
+            parse_onnx(cnn_fixture().SerializeToString())
+            if cnn
+            else parse_model(json.dumps(file_data()).encode())
+        )
         network = controller_payload(raw)
         state = generate_map(ArenaConfig(width=32, height=32, snake_count=4), 71)
         executor = Executor()
@@ -443,6 +528,10 @@ def test_four_policies_compute_moves_on_maximum_map():
         )
         for (direction, memory, elapsed), observation in zip(results, observations):
             assert direction in observation["self"]["allowed_directions"]
+            if cnn:
+                assert direction == next(
+                    a for a in ACTIONS if a in observation["self"]["allowed_directions"]
+                )
             assert memory is None and elapsed >= 0
 
     asyncio.run(compute())

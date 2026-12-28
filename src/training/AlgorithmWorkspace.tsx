@@ -33,6 +33,7 @@ import {
   type ControllerType,
 } from '../matches/controllerTypes'
 import NeuralWorkspace from '../neural/NeuralWorkspace'
+import { NeuralHelp } from '../neural/NeuralGuide'
 import { trainingRequest, type Validation } from './api'
 import TrainingScreen from './TrainingScreen'
 import {
@@ -296,6 +297,7 @@ export default function AlgorithmWorkspace({
     ? preferredController
     : allowedControllers[0]
   const [modelId, setModelId] = useState(matchVersion?.model_id)
+  const [visionModelId, setVisionModelId] = useState<number>()
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const notify = useToast()
@@ -487,6 +489,11 @@ export default function AlgorithmWorkspace({
       storageKey={data ? `${key}-test-match` : undefined}
       source={controllerMode === 'python' ? source : undefined}
       modelId={controllerMode === 'neural' ? modelId : undefined}
+      modelHasVision={
+        controllerMode === 'neural' &&
+        modelId !== undefined &&
+        modelId === visionModelId
+      }
       blocks={controllerMode === 'blocks' ? blocks : undefined}
       teamId={data?.my_team_id ?? `solo-${teamId}`}
       snakeColor={data?.snake_colors[data.my_team_id]}
@@ -578,6 +585,7 @@ export default function AlgorithmWorkspace({
               key={teamId}
               teamId={teamId}
               modelId={modelId}
+              onVisionModel={setVisionModelId}
               onChoose={(id) => {
                 setModelId(id)
                 setTraining(false)
@@ -860,6 +868,7 @@ export default function AlgorithmWorkspace({
               content: <AlgorithmHelp />,
             },
             { id: 'blocks', label: 'Блоки', content: <BlocksHelp /> },
+            { id: 'neural', label: 'Нейросеть', content: <NeuralHelp /> },
             { id: 'rules', label: 'Правила', content: <AlgorithmRules /> },
           ]}
         />

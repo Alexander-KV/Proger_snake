@@ -68,6 +68,7 @@
 .learning-article {
   line-height: 1.65;
   overflow-wrap: anywhere;
+  scroll-margin-top: 6rem;
 }
 
 .learning-article section {
@@ -94,6 +95,19 @@
 .learning-article ol {
   list-style: decimal;
   padding-inline-start: 1.5rem;
+}
+
+.learning-article .neural-input-table {
+  width: 100%;
+  margin-top: 1rem;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.learning-article .neural-input-table :is(th, td) {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid #e4dbe0;
+  vertical-align: top;
 }
 
 .learning-article li + li {
@@ -220,4 +234,72 @@
 .learning-guide-options input:focus-visible + span {
   outline: 2px solid #8d2a4c;
   outline-offset: 2px;
+}
+
+.learning-neural-navigation {
+  margin-bottom: 1.5rem;
+}
+
+.learning-path-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.learning-path-picker legend {
+  margin-bottom: 0.6rem;
+  font-weight: 600;
+}
+
+.learning-path-picker label {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.learning-path-picker input {
+  position: absolute;
+  opacity: 0;
+}
+
+.learning-path-choice {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border: 1px solid #e4dbe0;
+  border-inline-start: 3px solid #e4dbe0;
+}
+
+.learning-path-choice > span {
+  color: #5e545e;
+  font-size: 0.93rem;
+  line-height: 1.45;
+}
+
+.learning-path-picker input:checked + .learning-path-choice {
+  border-color: #8d2a4c;
+  color: #782746;
+  background: #fbf5f8;
+}
+
+.learning-path-picker label:hover .learning-path-choice {
+  border-color: #8d2a4c;
+}
+
+.learning-path-picker input:focus-visible + .learning-path-choice {
+  outline: 2px solid #8d2a4c;
+  outline-offset: 2px;
+}
+
+.learning-article h3 {
+  margin: 1.25rem 0 0;
+  font-size: 1.1rem;
+  font-weight: 700;
 }

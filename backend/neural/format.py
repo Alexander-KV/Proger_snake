@@ -1,6 +1,7 @@
 import json
 from base64 import b64encode
 from math import isfinite
+from backend.training.cnn import CNN_TAG
 
 from backend.training.neural_policy import (
     ACTIONS,
@@ -109,4 +110,7 @@ def parse_model(raw: bytes) -> tuple[str, bytes]:
 
 
 def controller_payload(parameters: bytes) -> NeuralController:
-    return NeuralController(b64encode(parameters).decode("ascii"))
+    cnn = len(parameters) != WEIGHTS.size and parameters.startswith(CNN_TAG)
+    if cnn:
+        parameters = parameters[len(CNN_TAG) :]
+    return NeuralController(b64encode(parameters).decode("ascii"), cnn)

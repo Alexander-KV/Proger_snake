@@ -173,6 +173,7 @@ import AlgorithmWarning from './AlgorithmWarning'
 export default function TrainingScreen({
   source,
   modelId,
+  modelHasVision,
   blocks,
   teamId,
   snakeColor,
@@ -185,6 +186,7 @@ export default function TrainingScreen({
 }: {
   source?: string
   modelId?: number
+  modelHasVision?: boolean
   blocks?: BlockProgram
   teamId: number | string
   snakeColor: string | undefined
@@ -975,7 +977,7 @@ export default function TrainingScreen({
       arena={arena}
       followSnakeId={trainingSnakeId}
       visionSnakeId={
-        source !== undefined || blocks !== undefined
+        source !== undefined || blocks !== undefined || modelHasVision
           ? trainingSnakeId
           : undefined
       }

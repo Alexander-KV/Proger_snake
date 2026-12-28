@@ -7,6 +7,7 @@ import sys
 from time import monotonic
 
 from backend.training.bots import NAMES
+from backend.training.cnn import MAX_ONNX_BYTES
 from backend.training.geometry import MAX_SNAKES
 from backend.training.neural_policy import WIRE_SIZE
 from backend.training.protocol import (
@@ -247,6 +248,23 @@ class Runner:
             neural_weights = data.get("neural_weights")
             if data.get("ping") is True:
                 reply = {"ready": True}
+            elif "cnn_model" in data:
+                model = data["cnn_model"]
+                if (
+                    type(model) is not str
+                    or len(model) > 4 * ((MAX_ONNX_BYTES + 2) // 3)
+                    or any(
+                        key in data
+                        for key in ("source", "bot", "neural_weights", "match_session")
+                    )
+                ):
+                    reply = error("model", "Некорректная модель CNN.")
+                elif data.get("online") is True:
+                    reply = await self.online_decision(data, reader, writer)
+                    if reply is None:
+                        return
+                else:
+                    reply = await self.decide(data, online=False)
             elif "neural_weights" in data and (
                 "source" in data
                 or "bot" in data

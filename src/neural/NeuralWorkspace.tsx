@@ -8,6 +8,7 @@ type Model = {
   id: number
   name: string
   architecture: number[]
+  observation_version: number
   size_bytes: number
 }
 
@@ -56,11 +57,13 @@ export default function NeuralWorkspace({
   teamId,
   modelId,
   onChoose,
+  onVisionModel,
   match,
 }: {
   teamId: number
   modelId: number | undefined
   onChoose: (id: number | undefined) => void
+  onVisionModel: (id: number | undefined) => void
   match?: MatchActions
 }) {
   const [models, setModels] = useState<Model[]>()
@@ -73,6 +76,10 @@ export default function NeuralWorkspace({
   const listRequest = useRef<AbortController>(null)
   const model = models?.find((item) => item.id === modelId)
   const check = checked?.id === modelId ? checked?.result : undefined
+
+  useEffect(() => {
+    onVisionModel(model?.observation_version === 2 ? model.id : undefined)
+  }, [model, onVisionModel])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -107,12 +114,14 @@ export default function NeuralWorkspace({
   function upload(file: File | undefined) {
     if (!file || busy) return
     void perform(async () => {
-      if (!file.name.toLowerCase().endsWith('.snakeai'))
-        throw new Error('Выберите файл с расширением .snakeai.')
+      if (!/\.onnx$/i.test(file.name)) throw new Error('Выберите файл .onnx.')
       if (file.size > fileLimit)
         throw new Error('Максимальный размер файла — 512 кб.')
       const saved = await request<Model>(teamId, '', {
         method: 'POST',
+        headers: {
+          'X-Snake-Format': 'onnx',
+        },
         body: file,
       })
       reloadModels()
@@ -142,12 +151,12 @@ export default function NeuralWorkspace({
         }}
       >
         <p id={fileInputId + '-hint'}>
-          Выберите или перетащите файл .snakeai размером до 512 кб.
+          Выберите или перетащите модель Snake Arena (.onnx) до 512 КиБ.
         </p>
         <input
           id={fileInputId}
           type="file"
-          accept=".snakeai"
+          accept=".onnx"
           className="sr-only neural-file-input"
           disabled={busy}
           aria-describedby={fileInputId + '-hint'}
@@ -199,7 +208,10 @@ export default function NeuralWorkspace({
       {model && (
         <div className="neural-model-details" key={model.id}>
           <p>
-            Архитектура {model.architecture.join(' → ')} ·{' '}
+            {model.observation_version === 2
+              ? 'CNN · ONNX · Обзор как у Python'
+              : 'MLP · Ранее сохранённая модель'}{' '}
+            · {model.architecture.join(' → ')} ·{' '}
             {(model.size_bytes / 1024).toFixed(1)} кб
           </p>
           <div className="match-actions">
@@ -286,11 +298,30 @@ export default function NeuralWorkspace({
         </p>
       )}
       <details>
-        <summary>Как подготовить модель</summary>
+        <summary>Как обучить CNN в Google Colab</summary>
         <p>
-          Обучите политику на признаках Snake Arena и экспортируйте веса трёх
-          слоёв в .snakeai. Используйте спецификацию и экспортёр проекта.
+          Скачайте блокнот и откройте его в Colab через «Файл → Загрузить
+          блокнот». Настройте тренировку и выберите «Среда выполнения →
+          Выполнить все». Блокнот покажет результаты контрольных партий и
+          скачает snake.onnx.
         </p>
+        <div className="match-actions">
+          <a
+            className="match-button is-primary"
+            href="/api/neural/models/training.ipynb"
+            download
+          >
+            Скачать блокнот
+          </a>
+          <a
+            className="match-button"
+            href="https://colab.research.google.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Открыть Colab ↗
+          </a>
+        </div>
         <a
           className="match-link"
           href={modelGuide}

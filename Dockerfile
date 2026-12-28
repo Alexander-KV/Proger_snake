@@ -16,6 +16,7 @@ WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock backend/
 RUN uv sync --project backend --locked --no-dev && install -d -o 65532 -g 65532 /app/data
 COPY backend backend
+COPY ml/environment.py ml/curriculum.py ml/cnn.py ml/
 COPY docs docs
 USER 65532:65532
 CMD ["backend/.venv/bin/uvicorn", "backend.production:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
