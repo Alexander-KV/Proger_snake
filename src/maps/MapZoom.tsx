@@ -1,10 +1,13 @@
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from 'react'
+import type { Cell } from '../matches/socket'
 import './mapZoom.css'
 
 const maxZoom = 16
@@ -13,11 +16,19 @@ export default function MapZoom({
   width,
   height,
   editable = false,
+  focus,
+  zoomControls,
   children,
 }: {
   width: number
   height: number
   editable?: boolean
+  focus?: {
+    id: number
+    cell: Cell
+    element: RefObject<HTMLElement | null>
+  }
+  zoomControls?: ReactNode
   children: ReactNode
 }) {
   const id = useId()
@@ -25,7 +36,55 @@ export default function MapZoom({
   const drag = useRef<{ x: number; y: number; left: number; top: number }>(null)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState(false)
-  const canPan = zoom > 1 && (!editable || pan)
+  const following = zoom > 1 && focus !== undefined
+  const canPan = zoom > 1 && !following && (!editable || pan)
+  const focusElement = focus?.element
+  const focusId = focus?.id
+  const [focusX, focusY] = focus?.cell ?? []
+
+  useLayoutEffect(() => {
+    const view = viewport.current
+    const head = focusElement?.current
+    if (!view || !head || !following) return
+
+    const center = () => {
+      const area = view.getBoundingClientRect()
+      const bounds = head.getBoundingClientRect()
+      view.scrollTo(
+        view.scrollLeft +
+          bounds.left +
+          bounds.width / 2 -
+          area.left -
+          view.clientWidth / 2,
+        view.scrollTop +
+          bounds.top +
+          bounds.height / 2 -
+          area.top -
+          view.clientHeight / 2,
+      )
+    }
+
+    // Читаем положение головы вместе с её анимацией, включая полушаг по воде.
+    const animations = head.getAnimations()
+    let frame = 0
+    const followFrame = () => {
+      center()
+      if (
+        animations.some(
+          (animation) => animation.pending || animation.playState === 'running',
+        )
+      )
+        frame = requestAnimationFrame(followFrame)
+    }
+
+    followFrame()
+    const observer = new ResizeObserver(center)
+    observer.observe(view)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [following, focusElement, focusId, focusX, focusY, zoom, width, height])
 
   function zoomTo(next: number) {
     const view = viewport.current
@@ -34,6 +93,7 @@ export default function MapZoom({
     const { clientWidth, clientHeight, scrollLeft, scrollTop } = view
     setZoom(next)
     if (next === 1) setPan(false)
+    if (focus && next > 1) return
     requestAnimationFrame(() => {
       view.scrollTo(
         (scrollLeft + clientWidth / 2) * scale - clientWidth / 2,
@@ -94,15 +154,17 @@ export default function MapZoom({
             Перемещать
           </button>
         )}
+        {zoom > 1 && zoomControls}
       </div>
       <div
         id={id}
         ref={viewport}
         role="region"
         aria-label="Область карты"
-        tabIndex={zoom > 1 ? 0 : undefined}
+        tabIndex={zoom > 1 && !following ? 0 : undefined}
         className="map-zoom-viewport"
         data-pan={canPan || undefined}
+        data-following={following || undefined}
         style={{ aspectRatio: width / height }}
         onPointerDown={(event) => {
           if (!canPan || event.pointerType !== 'mouse' || event.button !== 0)

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import type { Cell } from '../matches/socket'
 
 export function SnakeSegment({
@@ -7,14 +7,17 @@ export function SnakeSegment({
   duration,
   className,
   color,
+  segmentRef,
 }: {
   cell: Cell
   tick: number
   duration: number
   className: string
   color?: string
+  segmentRef?: RefObject<HTMLSpanElement | null>
 }) {
-  const element = useRef<HTMLSpanElement>(null)
+  const localRef = useRef<HTMLSpanElement>(null)
+  const element = segmentRef ?? localRef
   const previous = useRef({ x, y, tick })
   const animation = useRef<Animation>(null)
 
@@ -49,7 +52,7 @@ export function SnakeSegment({
         ],
         { duration, easing: 'linear' },
       ) ?? null
-  }, [x, y, tick, duration])
+  }, [element, x, y, tick, duration])
 
   useLayoutEffect(() => () => animation.current?.cancel(), [])
 

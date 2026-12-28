@@ -794,6 +794,7 @@ function MatchLobbyContent({
           <div className="match-setup-column">{matchSettings}</div>
         ) : data.preparation_ends_at !== null ? null : playback.arena ? (
           <MatchRoundArena
+            key={`${data.id}:${data.round_number}`}
             data={data}
             arena={playback.arena}
             status={latency}
