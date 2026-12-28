@@ -972,7 +972,11 @@ export default function TrainingScreen({
     <ArenaBoard
       key={run?.id ?? 'preview'}
       arena={arena}
-      visionSnakeId={source !== undefined || modelHasVision ? 1 : undefined}
+      visionSnakeId={
+        source !== undefined || blocks !== undefined || modelHasVision
+          ? 1
+          : undefined
+      }
       motionDuration={run ? stepDuration : 0}
       snakeColors={trainingColors}
       snakeSkins={trainingSkins}
