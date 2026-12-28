@@ -33,6 +33,8 @@ import {
   type Run,
 } from './api'
 
+const trainingSnakeId = 1
+
 const testControlPaths = {
   save: 'M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-7h8v7',
   load: 'M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4',
@@ -677,7 +679,8 @@ export default function TrainingScreen({
         ].map((color, index) => [index + 1, color]),
       )
     : undefined
-  const trainingSkins = snakeSkin === undefined ? undefined : { 1: snakeSkin }
+  const trainingSkins =
+    snakeSkin === undefined ? undefined : { [trainingSnakeId]: snakeSkin }
   const status =
     !map && !error
       ? 'Готовим карту…'
@@ -972,9 +975,10 @@ export default function TrainingScreen({
     <ArenaBoard
       key={run?.id ?? 'preview'}
       arena={arena}
+      followSnakeId={trainingSnakeId}
       visionSnakeId={
         source !== undefined || blocks !== undefined || modelHasVision
-          ? 1
+          ? trainingSnakeId
           : undefined
       }
       motionDuration={run ? stepDuration : 0}

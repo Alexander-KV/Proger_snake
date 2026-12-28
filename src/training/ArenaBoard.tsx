@@ -1,6 +1,7 @@
 import {
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type ReactNode,
 } from 'react'
@@ -48,6 +49,7 @@ export function ArenaBoard({
   showDimensions = true,
   fitTrainingPanel = false,
   zoomable = true,
+  followSnakeId,
 }: {
   arena: Arena
   snakeColors?: Record<number, string>
@@ -66,6 +68,7 @@ export function ArenaBoard({
   showDimensions?: boolean
   fitTrainingPanel?: boolean
   zoomable?: boolean
+  followSnakeId?: number
 }) {
   const field = useRef<HTMLElement>(null)
   const board = useMatchViewportRoom(fitViewport, field)
@@ -73,6 +76,8 @@ export function ArenaBoard({
   const previousFrame = useRef<Arena | null>(null)
   const { width: arenaWidth, height: arenaHeight } = arena
   const hasControls = !!controls
+  const [spectatedId, setSpectatedId] = useState<number>()
+  const cameraHead = useRef<HTMLSpanElement>(null)
 
   useLayoutEffect(() => {
     const previous = previousFrame.current
@@ -192,8 +197,41 @@ export function ArenaBoard({
     }
   }
 
+  const ownSnake = arena.snakes.find((snake) => snake.id === followSnakeId)
+  const canSpectate = ownSnake?.alive === false
+  const living = canSpectate
+    ? arena.snakes.filter((snake) => snake.alive && snake.head)
+    : []
+  const target = canSpectate
+    ? (living.find((snake) => snake.id === spectatedId) ?? living[0])
+    : ownSnake
+
+  const camera = ownSnake && (
+    <div className="arena-camera">
+      {canSpectate && target ? (
+        <label>
+          Следить за
+          <select
+            value={target.id}
+            onChange={(event) => setSpectatedId(Number(event.target.value))}
+          >
+            {living.map((snake) => (
+              <option key={snake.id} value={snake.id}>
+                {snake.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <span role="status">
+          {canSpectate ? 'Нет живых змеек' : 'Камера следует за вашей змейкой'}
+        </span>
+      )}
+    </div>
+  )
+
   const visionSnake = arena.snakes.find((snake) => snake.id === visionSnakeId)
-  const origin = visionSnake?.body[0]
+  const origin = visionSnake?.alive ? visionSnake.body[0] : undefined
   const radius = visionSnake?.vision_radius
 
   const objects = [
@@ -239,6 +277,7 @@ export function ArenaBoard({
               )}
               <SnakeSegment
                 className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
+                segmentRef={snake.id === target?.id ? cameraHead : undefined}
                 cell={snake.head}
                 tick={arena.tick}
                 duration={motionDuration}
@@ -283,7 +322,16 @@ export function ArenaBoard({
       {status}
       <div className="match-arena" ref={board}>
         {zoomable ? (
-          <MapZoom width={arenaWidth} height={arenaHeight}>
+          <MapZoom
+            width={arenaWidth}
+            height={arenaHeight}
+            focus={
+              target?.head
+                ? { id: target.id, cell: target.head, element: cameraHead }
+                : undefined
+            }
+            zoomControls={camera}
+          >
             {boardContent}
           </MapZoom>
         ) : (

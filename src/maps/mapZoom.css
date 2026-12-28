@@ -19,6 +19,10 @@
   min-width: 0;
 }
 
+.map-zoom-viewport[data-following] {
+  overflow: hidden;
+}
+
 .map-zoom-content {
   width: var(--map-zoom-width);
 }

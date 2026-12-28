@@ -69,6 +69,11 @@ export default function MatchRoundArena({
       showDimensions={false}
       motionDuration={playback.duration}
       status={status}
+      followSnakeId={
+        !archived && data.status === 'running' && mySnake
+          ? mySnake.id
+          : undefined
+      }
       controls={
         playback.available && data.arena && data.first_replay_tick !== null ? (
           <RoundReplayControls

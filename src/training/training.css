@@ -142,6 +142,25 @@
   color: var(--color-ink);
 }
 
+.arena-camera,
+.arena-camera label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.arena-camera select {
+  max-inline-size: 100%;
+  min-block-size: 2rem;
+  padding-inline: 0.4rem;
+  border: 1px solid #a4a0a2;
+  background: #fff;
+  color: inherit;
+}
+
 .is-match-editor .algorithm-editor {
   border: 0;
 }
