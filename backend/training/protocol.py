@@ -3,7 +3,7 @@ from math import isfinite
 
 SOURCE_LIMIT = 8_000
 MEMORY_LIMIT = 16 * 1024
-REQUEST_LIMIT = 256 * 1024
+REQUEST_LIMIT = 1024 * 1024
 RESPONSE_LIMIT = 24 * 1024
 
 
@@ -53,5 +53,5 @@ def validate_result(result, allowed):
         if len(encode(result["memory"])) > MEMORY_LIMIT:
             raise ValueError
     except (ValueError, RecursionError, MemoryError):
-        return error("memory", "Память должна быть JSON-значением размером до 16 кБ.")
+        return error("memory", "Память должна быть JSON-значением размером до 16 кб.")
     return result

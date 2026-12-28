@@ -4,6 +4,7 @@ export type MatchRoute =
   | 'new-from-list'
   | 'maps'
   | 'training'
+  | 'rules'
   | `${number}?screen`
   | number
   | `${number}?invite`
@@ -11,6 +12,7 @@ export type MatchRoute =
 export function getMatchRoute(): MatchRoute | null {
   const hash = window.location.hash
   if (hash === '#/training') return 'training'
+  if (hash === '#/rules') return 'rules'
   if (hash === '#/maps') return 'maps'
   if (hash === '#/matches') return 'list'
   if (hash === '#/matches/new?from=list') return 'new-from-list'
@@ -44,8 +46,8 @@ export function openMatchRoute(route: MatchRoute | null) {
     )
     return
   }
-  if (route === 'training') {
-    window.location.hash = '#/training'
+  if (route === 'training' || route === 'rules') {
+    window.location.hash = '#/' + route
     return
   }
   if (route === 'new-from-list') {

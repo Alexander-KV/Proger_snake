@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import type { Arena } from '../training/api'
 import type { Cell, MatchLobbyData } from './socket'
-import { arenaColors } from '../training/arenaColors'
+import { arenaColor } from '../training/arenaColors'
 import './show.css'
 
 type LayerProps = {
@@ -65,7 +65,7 @@ export function EventLayer({ arena, colors, particles, points }: LayerProps) {
     arena.snakes.forEach((s, index) => {
       const prev = before.snakes.find((a) => a.id === s.id)
       if (!prev?.alive || !prev.head) return
-      const tint = colors[s.id] ?? arenaColors[index] ?? '#fff'
+      const tint = colors[s.id] ?? arenaColor(index)
       if (!s.alive) {
         if (particles) {
           const stride = Math.max(1, Math.ceil(prev.body.length / 10))
@@ -124,8 +124,7 @@ export function Lineup({ data }: { data: MatchLobbyData }) {
           key={team.id}
           style={
             {
-              '--team':
-                data.snake_colors[team.id] ?? arenaColors[i] ?? 'var(--light)',
+              '--team': data.snake_colors[team.id] ?? arenaColor(i),
               '--order': i,
             } as CSSProperties
           }

@@ -16,3 +16,10 @@ export const arenaColors = [
   '#256355',
   '#635241',
 ]
+
+export function arenaColor(index: number) {
+  return (
+    arenaColors[index] ??
+    `hsl(${((index - arenaColors.length) * 137.507764) % 360} 70% ${[32, 43, 52][index % 3]}%)`
+  )
+}

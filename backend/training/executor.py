@@ -129,7 +129,9 @@ class Executor:
         )
 
     async def bot(self, bot: BotKind, state: dict, seed: int):
-        direction, _ = await self.run(state, bot=bot, seed=seed)
+        direction, _ = await self.run(
+            state, bot=bot, seed=seed, online=True, training=True
+        )
         return direction
 
     async def run(self, state: dict, *, request=None, **options):

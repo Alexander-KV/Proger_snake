@@ -69,7 +69,7 @@
   overflow-wrap: anywhere;
 }
 
-.map-preview-dialog .map-grid {
+.map-preview-dialog .map-zoom {
   width: min(
     100%,
     calc(max(8rem, 100dvh - 12rem) * var(--map-width) / var(--map-height))
@@ -117,7 +117,6 @@
   grid-template-columns: repeat(var(--map-width), minmax(0, 1fr));
   grid-template-rows: repeat(var(--map-height), minmax(0, 1fr));
   aspect-ratio: var(--map-width) / var(--map-height);
-  gap: 1px;
   background-color: #fbf9fa;
   background-image:
     linear-gradient(to right, #ddd6d9 1px, transparent 1px),
@@ -141,10 +140,6 @@
   outline: 2px solid var(--color-accent);
   outline-offset: -1px;
   z-index: 1;
-}
-
-.map-grid-editable {
-  width: min(100%, 36rem, calc(34rem * var(--map-width) / var(--map-height)));
 }
 
 .map-marker {
@@ -227,7 +222,7 @@
   gap: 0.85rem;
 }
 
-.map-editor-board .map-grid {
+.map-editor-board .map-zoom {
   width: min(100%, calc(34rem * var(--map-width) / var(--map-height)));
 }
 
@@ -237,14 +232,14 @@
   }
 }
 
-.map-grid-editable button[data-hovered]:not(:disabled) {
+.map-grid-editable button:hover:not(:disabled) {
   position: relative;
   z-index: 2;
   outline: 2px solid var(--color-accent);
   outline-offset: -1px;
 }
 
-.map-grid-editable button[data-hovered][aria-disabled='true'] {
+.map-grid-editable button:hover[aria-disabled='true'] {
   outline-style: dashed;
 }
 
@@ -456,7 +451,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .match-round-map-workspace .map-editor-board .map-grid {
+  .match-round-map-workspace .map-editor-board .map-zoom {
     max-width: 22rem;
   }
 }

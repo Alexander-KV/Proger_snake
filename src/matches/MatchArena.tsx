@@ -1,4 +1,5 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
+import MapZoom from '../maps/MapZoom'
 import { SnakeSegment } from '../training/SnakeSegment'
 import MatchCountdown from './MatchCountdown'
 import type { Cell, MatchLobbyData } from './socket'
@@ -40,25 +41,30 @@ export default function MatchArena({
           } as CSSProperties
         }
       >
-        <div aria-hidden="true" className="match-board">
-          {game?.food && (
-            <span className="match-food" style={position(game.food)} />
-          )}
-          {game?.snakes.flatMap((snake, index) =>
-            snake.body.map((cell, segment) => (
-              <SnakeSegment
-                className={
-                  segment === 0 ? 'match-snake-head' : 'match-snake-body'
-                }
-                key={`${snake.team_id}-${segment}`}
-                cell={cell}
-                tick={game.tick}
-                duration={data.tick_duration_ms}
-                color={teamColors[index]}
-              />
-            )),
-          )}
-        </div>
+        <MapZoom
+          width={data.board_size}
+          height={data.board_height ?? data.board_size}
+        >
+          <div aria-hidden="true" className="match-board">
+            {game?.food && (
+              <span className="match-food" style={position(game.food)} />
+            )}
+            {game?.snakes.flatMap((snake, index) =>
+              snake.body.map((cell, segment) => (
+                <SnakeSegment
+                  className={
+                    segment === 0 ? 'match-snake-head' : 'match-snake-body'
+                  }
+                  key={`${snake.team_id}-${segment}`}
+                  cell={cell}
+                  tick={game.tick}
+                  duration={data.tick_duration_ms}
+                  color={teamColors[index % teamColors.length]}
+                />
+              )),
+            )}
+          </div>
+        </MapZoom>
         {data.starts_at !== null && (
           <MatchCountdown
             key={data.starts_at}

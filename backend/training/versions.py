@@ -1,3 +1,5 @@
+from colorsys import hls_to_rgb
+
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -12,7 +14,13 @@ from backend.neural.controller import DEFAULT_CONTROLLER_TYPES, ControllerType
 from backend.neural.format import controller_payload
 from backend.neural.storage import NeuralModel, NeuralVersion
 from backend.training.blocks import BlockProgram
-from backend.training.maps import ArenaConfig, MapDraft, generate_map, materialize_map
+from backend.training.maps import (
+    MAX_SNAKES,
+    ArenaConfig,
+    MapDraft,
+    generate_map,
+    materialize_map,
+)
 from backend.training.protocol import BlockSource
 from backend.training.state import ArenaState, encode_state
 
@@ -34,6 +42,18 @@ TEAM_COLORS = (
     "#ac386e",
     "#256355",
     "#635241",
+)
+
+TEAM_COLORS += tuple(
+    "#{:02x}{:02x}{:02x}".format(
+        *(
+            round(component * 255)
+            for component in hls_to_rgb(
+                index * 0.61803398875 % 1, (0.32, 0.43, 0.52)[index % 3], 0.7
+            )
+        )
+    )
+    for index in range(MAX_SNAKES - len(TEAM_COLORS))
 )
 
 

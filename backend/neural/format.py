@@ -45,7 +45,7 @@ def read_numbers(values, size):
 
 def parse_model(raw: bytes) -> tuple[str, bytes]:
     if len(raw) > UPLOAD_LIMIT:
-        raise ValueError("Максимальный размер файла — 512 кБ.")
+        raise ValueError("Максимальный размер файла — 512 кб.")
     try:
         model = json.loads(
             raw.decode("utf-8"),

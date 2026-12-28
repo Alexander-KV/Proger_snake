@@ -114,7 +114,7 @@ export default function MatchCreationSummary({
           <div className="match-review-map">
             <div className="match-review-preview">
               {map ? (
-                <MapPreview arena={map.arena} />
+                <MapPreview arena={map.arena} zoomable />
               ) : (
                 <div
                   className="map-grid"

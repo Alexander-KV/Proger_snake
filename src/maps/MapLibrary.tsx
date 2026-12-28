@@ -44,7 +44,7 @@ export function MapCard({
         heading={name}
         onClose={() => setPreviewOpen(false)}
       >
-        {previewOpen && <MapPreview arena={map.arena} />}
+        {previewOpen && <MapPreview arena={map.arena} zoomable />}
       </ModalDialog>
       <div className="map-card-content">
         <h3>{name}</h3>

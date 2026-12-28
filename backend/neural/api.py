@@ -88,7 +88,7 @@ def make_neural_router(engine, executor):
         raw = bytearray()
         async for chunk in request.stream():
             if len(raw) + len(chunk) > UPLOAD_LIMIT:
-                raise HTTPException(413, "Максимальный размер файла — 512 кБ.")
+                raise HTTPException(413, "Максимальный размер файла — 512 кб.")
             raw.extend(chunk)
         return await run_in_threadpool(store_model, team_id, bytes(raw))
 

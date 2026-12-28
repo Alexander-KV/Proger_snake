@@ -2,7 +2,13 @@ import pytest
 
 from backend.training.bots import decide_bot
 from backend.training.geometry import move
-from backend.training.maps import ArenaConfig, MapDraft, generate_map, materialize_map
+from backend.training.maps import (
+    ArenaConfig,
+    MapDraft,
+    generate_map,
+    materialize_map,
+    reserved_start_cells,
+)
 from backend.training.state import ArenaState, Snake, build_observation
 
 
@@ -54,6 +60,26 @@ def test_bots_handle_detour_and_mandatory_water_direction():
     )
     for bot in ("random", "hunter", "pathfinding", "survival"):
         assert decide_bot(bot, build_observation(water, 1), 1) == "RIGHT"
+
+
+def test_large_map_supports_one_hundred_starts_and_dense_manual_layout():
+    config = ArenaConfig(width=100, height=100, snake_count=100)
+    state = generate_map(config, 12, empty=True)
+    starts = reserved_start_cells(state)
+    assert len(state.snakes) == 100
+    assert len(starts) == 300
+    objects = [
+        {"cell": (x, y), "kind": "water"}
+        for y in range(state.height)
+        for x in range(state.width)
+        if (x, y) not in starts
+    ]
+    draft = MapDraft.model_validate(
+        {"config": config, "seed": 12, "objects": objects, "random_starts": True}
+    )
+    saved = materialize_map(draft)
+    assert saved.snakes == state.snakes
+    assert len(saved.water) == 9700
 
 
 def test_spawn_limit_and_legacy_positions():

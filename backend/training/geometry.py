@@ -1,5 +1,7 @@
 from typing import Literal
 
+MAX_SNAKES = 100
+
 Cell = tuple[int, int]
 Direction = Literal["UP", "DOWN", "LEFT", "RIGHT"]
 VECTORS: dict[Direction, Cell] = {

@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 from backend import game
 from backend.main import create_app
 from backend.models import Match, MatchRound
+from backend.training.maps import ArenaConfig, generate_map, reserved_start_cells
 
 ORIGIN = {"origin": "http://testserver"}
 
@@ -239,7 +240,7 @@ def test_invalid_command_preserves_subscription(server):
     host = register(server, "Host", "organizer")
     with server.websocket_connect("/api/ws", headers=host) as socket:
         assert subscribe(socket, "list")["matches"] == []
-        assert create(socket, capacity=17)["code"] == "invalid_request"
+        assert create(socket, capacity=101)["code"] == "invalid_request"
         match_id = create(socket)["payload"]["id"]
         updated = socket.receive_json()["payload"]
         assert updated["current_match_id"] is None
@@ -260,8 +261,9 @@ def test_large_match_capacity_respects_map_size_and_starts_preparation(server):
             )["code"]
             == "invalid_map"
         )
-        match_id = create(organizer, capacity=16)["payload"]["id"]
-        for index in range(16):
+        created = send(organizer, "create_match", {"capacity": 100, "board_size": 100})
+        match_id = created["payload"]["id"]
+        for index in range(19):
             participant = register(server, f"Team{index}")
             with server.websocket_connect("/api/ws", headers=participant) as player:
                 assert (
@@ -273,8 +275,40 @@ def test_large_match_capacity_respects_map_size_and_starts_preparation(server):
             == "result"
         )
         lobby = subscribe(organizer, "lobby", match_id=match_id)
-        assert lobby["participant_count"] == 16
-        assert len(set(lobby["snake_colors"].values())) == 16
+        assert lobby["capacity"] == 100
+        assert lobby["board_size"] == 100
+        assert lobby["participant_count"] == 19
+        assert len(set(lobby["snake_colors"].values())) == 19
+
+
+def test_create_match_accepts_large_manual_map(server):
+    host = register(server, "Host", "organizer")
+    config = ArenaConfig(width=100, height=100, snake_count=100)
+    state = generate_map(config, 12, empty=True)
+    reserved = reserved_start_cells(state)
+    objects = [
+        {"cell": [x, y], "kind": "water"}
+        for y in range(state.height)
+        for x in range(state.width)
+        if (x, y) not in reserved
+    ]
+    with server.websocket_connect("/api/ws", headers=host) as organizer:
+        created = send(
+            organizer,
+            "create_match",
+            {
+                "capacity": 100,
+                "map_draft": {
+                    "config": config.model_dump(),
+                    "seed": 12,
+                    "random_starts": True,
+                    "objects": objects,
+                },
+            },
+        )
+        lobby = subscribe(organizer, "lobby", match_id=created["payload"]["id"])
+        assert lobby["capacity"] == 100
+        assert lobby["board_size"] == 100
 
 
 def test_organizer_starts_with_two_players_and_can_pause_and_resume_preparation(server):

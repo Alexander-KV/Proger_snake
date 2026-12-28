@@ -1,7 +1,8 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import MapZoom from './MapZoom'
 import type { Cell } from '../matches/socket'
 import type { Arena, MapObject, Placement } from '../training/api'
-import { arenaColors } from '../training/arenaColors'
+import { arenaColor } from '../training/arenaColors'
 import '../training/training.css'
 import { cellsBetween, objectNames, placements } from './mapObjects'
 
@@ -28,14 +29,15 @@ export default function MapPreview({
   objects = placements(arena),
   reserved = [],
   onPaint,
+  zoomable = false,
 }: {
   arena: Arena
   objects?: Placement[]
   reserved?: Cell[]
+  zoomable?: boolean
   onPaint?: (cells: Cell[], continuation?: boolean, erase?: boolean) => void
 }) {
   const [cursor, setCursor] = useState(0)
-  const [hovered, setHovered] = useState<number>()
   const stroke = useRef<{ pointerId: number; cell: Cell; erase: boolean }>(
     undefined,
   )
@@ -49,7 +51,7 @@ export default function MapPreview({
     snake.body.forEach((cell, segment) => {
       tiles.set(String(cell), {
         kind: segment === 0 ? 'head' : 'body',
-        color: arenaColors[index],
+        color: arenaColor(index),
       })
     })
   })
@@ -61,29 +63,30 @@ export default function MapPreview({
 
   function cellAt(event: PointerEvent<HTMLDivElement>): Cell | undefined {
     const bounds = event.currentTarget.getBoundingClientRect()
-    const x = Math.floor(((event.clientX - bounds.left) * width) / bounds.width)
+    const grid = event.currentTarget
+    const x = Math.floor(
+      ((event.clientX - bounds.left - grid.clientLeft) * width) /
+        grid.clientWidth,
+    )
     const y = Math.floor(
-      ((event.clientY - bounds.top) * height) / bounds.height,
+      ((event.clientY - bounds.top - grid.clientTop) * height) /
+        grid.clientHeight,
     )
     if (x >= 0 && x < width && y >= 0 && y < height) return [x, y]
   }
 
-  if (!onPaint) {
-    return (
-      <div className="map-grid" style={style} aria-hidden="true">
-        {Array.from(tiles, ([key, tile]) => {
-          const [x, y] = key.split(',').map(Number)
-          return (
-            <span key={key} style={{ gridColumn: x + 1, gridRow: y + 1 }}>
-              <MapMarker {...tile} />
-            </span>
-          )
-        })}
-      </div>
-    )
-  }
-
-  return (
+  const grid = !onPaint ? (
+    <div className="map-grid" style={style} aria-hidden="true">
+      {Array.from(tiles, ([key, tile]) => {
+        const [x, y] = key.split(',').map(Number)
+        return (
+          <span key={key} style={{ gridColumn: x + 1, gridRow: y + 1 }}>
+            <MapMarker {...tile} />
+          </span>
+        )
+      })}
+    </div>
+  ) : (
     <div
       className="map-grid map-grid-editable"
       style={style}
@@ -106,7 +109,6 @@ export default function MapPreview({
       }}
       onPointerMove={(event) => {
         const cell = cellAt(event)
-        setHovered(cell && cell[1] * width + cell[0])
         const previous = stroke.current
         if (!previous || previous.pointerId !== event.pointerId) return
         if (!(event.buttons & (previous.erase ? 2 : 1))) {
@@ -117,7 +119,6 @@ export default function MapPreview({
         stroke.current = { ...previous, cell }
         onPaint(cellsBetween(previous.cell, cell), true, previous.erase)
       }}
-      onPointerLeave={() => setHovered(undefined)}
       onContextMenu={(event) => event.preventDefault()}
       onLostPointerCapture={() => {
         stroke.current = undefined
@@ -143,7 +144,6 @@ export default function MapPreview({
             aria-label={`${x + 1}, ${y + 1}. ${label}`}
             aria-disabled={locked}
             onFocus={() => setCursor(index)}
-            data-hovered={index === hovered || undefined}
             onClick={(event) => {
               if (!locked && event.detail === 0) onPaint([[x, y]])
             }}
@@ -165,6 +165,13 @@ export default function MapPreview({
         )
       })}
     </div>
+  )
+  return zoomable || onPaint ? (
+    <MapZoom width={width} height={height} editable={!!onPaint}>
+      {grid}
+    </MapZoom>
+  ) : (
+    grid
   )
 }
 

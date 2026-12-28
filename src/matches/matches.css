@@ -3,6 +3,10 @@
   margin: 2rem auto 5rem;
 }
 
+.rules-page {
+  max-width: 48rem;
+}
+
 .match-header {
   display: flex;
   align-items: flex-end;

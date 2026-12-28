@@ -250,34 +250,6 @@ h1 > span:first-child {
   line-height: 1.5;
   transition: color var(--control-transition-duration) var(--motion-easing);
 }
-.placeholder {
-  min-height: 550px;
-  padding: 25px 19px;
-}
-.placeholder h2 {
-  font-size: 38px;
-  line-height: 1.2;
-  letter-spacing: -1.3px;
-  margin: 30px 0;
-}
-.placeholder h2:focus {
-  outline: none;
-}
-.fading-line {
-  height: 2px;
-  background: linear-gradient(to right, var(--color-accent), transparent);
-}
-.placeholder-label {
-  margin-top: 20px;
-  font-size: 15px;
-  color: #555159;
-}
-.back-button {
-  margin-top: 45px;
-  padding: 17px 23px;
-  border: 1px solid #ddd;
-  font-size: 15px;
-}
 @keyframes travel {
   to {
     stroke-dashoffset: -100;
@@ -324,9 +296,6 @@ h1 > span:first-child {
   }
   .control-panel {
     padding-top: 0;
-  }
-  .placeholder {
-    min-height: 440px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

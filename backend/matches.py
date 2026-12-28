@@ -73,7 +73,7 @@ class CreateMatch(BaseModel):
     name: MatchName | None = None
     rules: MatchRules | None = None
     capacity: Annotated[StrictInt, Field(ge=2, le=MAX_SNAKES)]
-    board_size: Literal[16, 24, 32] | None = None
+    board_size: Literal[16, 24, 32, 48, 64, 80, 100] | None = None
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
     tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
@@ -123,7 +123,7 @@ class MatchTarget(BaseModel):
 class UpdateRoundSettings(MatchTarget):
     map_draft: MapDraft | None
     map_name: MatchName | None = None
-    board_size: Literal[16, 24, 32] | None = None
+    board_size: Literal[16, 24, 32, 48, 64, 80, 100] | None = None
     tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
     preparation_minutes: Minutes | None = None
 

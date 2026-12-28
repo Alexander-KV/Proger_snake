@@ -35,6 +35,8 @@
 .learning-contents {
   position: sticky;
   top: 5.5rem;
+  max-height: calc(100dvh - 7rem);
+  overflow: auto;
   padding: 1rem 1.25rem;
   border: 1px solid #e4dbe0;
   border-radius: 0.75rem;
@@ -43,6 +45,7 @@
 
 .learning-contents h2 {
   font-size: 1rem;
+  font-weight: 700;
   margin: 0 0 0.5rem;
 }
 
@@ -80,6 +83,7 @@
 .learning-article h2 {
   margin: 0;
   font-size: clamp(1.45rem, 3vw, 2rem);
+  font-weight: 700;
   line-height: 1.2;
 }
 
@@ -105,7 +109,11 @@
 }
 
 .learning-article :not(pre) > code {
+  padding: 0.08em 0.3em;
+  border-radius: 0.25rem;
   color: #782746;
+  background: #f3e5ec;
+  box-decoration-break: clone;
 }
 
 .learning-figure {
@@ -163,6 +171,7 @@
 
   .learning-contents {
     position: static;
+    max-height: none;
   }
 }
 

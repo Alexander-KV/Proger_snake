@@ -19,6 +19,7 @@ import ProfileDialog from './ProfileDialog'
 import { migrateTrainingDraft } from './training/drafts'
 import ScreenStage from './ScreenStage'
 import { RulesTabs } from './matches/MatchGuide'
+import MatchPageHeader, { MatchBackButton } from './matches/MatchPageHeader'
 import MatchScreen from './matches/MatchScreen'
 import {
   getMatchRoute,
@@ -29,6 +30,7 @@ import useSiteAudio from './useSiteAudio'
 import './App.css'
 
 const LearningPage = lazy(() => import('./learning/LearningPage'))
+const rulesSection = 3
 const learningSection = 5
 const SoloTraining = lazy(() => import('./training/SoloTraining'))
 const sections = [
@@ -165,7 +167,7 @@ function App() {
     )
 
   function openSection(index: number) {
-    if (sessionLoading) return
+    if (sessionLoading && !sections[index].public) return
     if (!team && !sections[index].public) {
       setPendingSection(index)
       setAuthMode('required')
@@ -176,6 +178,11 @@ function App() {
 
   function showSection(index: number) {
     if (index === learningSection && team?.role !== 'participant') return
+    if (index === rulesSection) {
+      setActiveSection(null)
+      openMatchRoute('rules')
+      return
+    }
     if (index === 4) {
       setActiveSection(null)
       openMatchRoute('training')
@@ -223,15 +230,17 @@ function App() {
 
   function navigateToMenu(scrollToTop: boolean) {
     const previous =
-      matchRoute === 'training'
-        ? 4
-        : matchRoute === 'new'
-          ? 0
-          : matchRoute === 'maps'
-            ? 2
-            : matchRoute !== null
-              ? 1
-              : activeSection
+      matchRoute === 'rules'
+        ? rulesSection
+        : matchRoute === 'training'
+          ? 4
+          : matchRoute === 'new'
+            ? 0
+            : matchRoute === 'maps'
+              ? 2
+              : matchRoute !== null
+                ? 1
+                : activeSection
     const showMenu = () => {
       openMatchRoute(null)
       setActiveSection(null)
@@ -394,8 +403,13 @@ function App() {
       <ScreenStage
         page={page}
         render={({ matchRoute, activeSection }) => {
-          const selected = activeSection === 3 ? sections[activeSection] : null
-          return matchRoute === 'maps' ? (
+          return matchRoute === 'rules' ? (
+            <main id="main" className="match-screen rules-page">
+              <MatchBackButton onBack={returnToMenu} />
+              <MatchPageHeader title="Правила" headingRef={headingRef} />
+              <RulesTabs />
+            </main>
+          ) : matchRoute === 'maps' ? (
             team?.role === 'organizer' ? (
               <MyMaps key={team.id} onMenu={returnToMenu} />
             ) : (
@@ -498,45 +512,27 @@ function App() {
               </section>
 
               <section className="control-panel" aria-label="Управление ареной">
-                {selected ? (
-                  <div className="placeholder">
-                    <h2 ref={headingRef} tabIndex={-1}>
-                      {selected.title}
-                    </h2>
-                    <div className="fading-line" />
-                    <RulesTabs />
+                <h2 className="panel-heading">Главное меню</h2>
+                <nav aria-label="Главное меню">
+                  {visibleSections.map(({ section, index }, position) => (
                     <button
-                      className="fill-button back-button"
-                      onClick={returnToMenu}
+                      key={section.title}
+                      ref={(element) => {
+                        buttonRefs.current[index] = element
+                      }}
+                      className={`menu-button fill-button ${index === primarySection ? 'is-featured' : ''}`}
+                      onClick={() => openSection(index)}
                     >
-                      <span>← Главное меню</span>
+                      <span className="menu-number">0{position + 1}</span>
+                      <span className="menu-copy">
+                        <span className="menu-title">{section.title}</span>
+                        <span className="menu-description">
+                          {section.description}
+                        </span>
+                      </span>
                     </button>
-                  </div>
-                ) : (
-                  <>
-                    <h2 className="panel-heading">Главное меню</h2>
-                    <nav aria-label="Главное меню">
-                      {visibleSections.map(({ section, index }, position) => (
-                        <button
-                          key={section.title}
-                          ref={(element) => {
-                            buttonRefs.current[index] = element
-                          }}
-                          className={`menu-button fill-button ${index === primarySection ? 'is-featured' : ''}`}
-                          onClick={() => openSection(index)}
-                        >
-                          <span className="menu-number">0{position + 1}</span>
-                          <span className="menu-copy">
-                            <span className="menu-title">{section.title}</span>
-                            <span className="menu-description">
-                              {section.description}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                    </nav>
-                  </>
-                )}
+                  ))}
+                </nav>
               </section>
             </main>
           )

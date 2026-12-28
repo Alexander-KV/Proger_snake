@@ -1,0 +1,38 @@
+.map-zoom {
+  min-width: 0;
+}
+
+.map-zoom-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.45rem;
+}
+
+.map-zoom-controls button {
+  min-height: 2rem;
+  padding: 0.2rem 0.55rem;
+}
+
+.map-zoom-viewport {
+  overflow: auto;
+  min-width: 0;
+}
+
+.map-zoom-content {
+  width: var(--map-zoom-width);
+}
+
+.map-zoom-content > :is(.algorithm-board, .match-board, .map-grid) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.map-zoom-viewport[data-pan] {
+  cursor: grab;
+}
+
+.map-zoom-viewport[data-pan]:active {
+  cursor: grabbing;
+}

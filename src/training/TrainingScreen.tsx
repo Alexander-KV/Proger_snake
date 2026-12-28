@@ -17,11 +17,13 @@ import {
 import { RoundTeamTable } from '../matches/ArchivedRoundResults'
 import { RoundPlaybackControls } from '../matches/RoundReplayControls'
 import { ArenaBoard } from './ArenaBoard'
-import { arenaColors } from './arenaColors'
+import { arenaColor } from './arenaColors'
 import {
   botNames,
   defaultConfig,
   maxSnakes,
+  maxBoardSize,
+  maxMapObjects,
   snakeLimit,
   trainingRequest,
   type Bot,
@@ -84,17 +86,17 @@ const settings: {
   max: number
   marker?: string
 }[] = [
-  { key: 'width', label: 'Ширина', min: 8, max: 32 },
-  { key: 'height', label: 'Высота', min: 8, max: 32 },
+  { key: 'width', label: 'Ширина', min: 8, max: maxBoardSize },
+  { key: 'height', label: 'Высота', min: 8, max: maxBoardSize },
   { key: 'tick_limit', label: 'Лимит тактов', min: 1, max: 1000 },
   {
     key: 'obstacles',
     label: 'Препятствия',
     min: 0,
-    max: 1024,
+    max: maxMapObjects,
     marker: 'obstacle',
   },
-  { key: 'water', label: 'Вода', min: 0, max: 1024, marker: 'water' },
+  { key: 'water', label: 'Вода', min: 0, max: maxMapObjects, marker: 'water' },
   {
     key: 'snake_count',
     label: 'Змейки',
@@ -102,10 +104,28 @@ const settings: {
     max: maxSnakes,
     marker: 'head',
   },
-  { key: 'normal', label: 'Обычная еда', min: 0, max: 1024, marker: 'normal' },
-  { key: 'gold', label: 'Золотая еда', min: 0, max: 1024, marker: 'gold' },
-  { key: 'poison', label: 'Яд', min: 0, max: 1024, marker: 'poison' },
-  { key: 'shields', label: 'Щиты', min: 0, max: 1024, marker: 'shield' },
+  {
+    key: 'normal',
+    label: 'Обычная еда',
+    min: 0,
+    max: maxMapObjects,
+    marker: 'normal',
+  },
+  {
+    key: 'gold',
+    label: 'Золотая еда',
+    min: 0,
+    max: maxMapObjects,
+    marker: 'gold',
+  },
+  { key: 'poison', label: 'Яд', min: 0, max: maxMapObjects, marker: 'poison' },
+  {
+    key: 'shields',
+    label: 'Щиты',
+    min: 0,
+    max: maxMapObjects,
+    marker: 'shield',
+  },
 ]
 
 const botCycle: Bot[] = ['hunter', 'pathfinding', 'survival']
@@ -649,7 +669,9 @@ export default function TrainingScreen({
     ? Object.fromEntries(
         [
           snakeColor,
-          ...arenaColors.filter((color) => color !== snakeColor),
+          ...Array.from({ length: maxSnakes }, (_, index) =>
+            arenaColor(index),
+          ).filter((color) => color !== snakeColor),
         ].map((color, index) => [index + 1, color]),
       )
     : undefined
@@ -685,7 +707,7 @@ export default function TrainingScreen({
             <MapMarker
               kind={marker}
               color={
-                marker === 'head' ? (snakeColor ?? arenaColors[0]) : undefined
+                marker === 'head' ? (snakeColor ?? arenaColor(0)) : undefined
               }
             />
           )
@@ -719,7 +741,7 @@ export default function TrainingScreen({
       <span className="training-player-label">
         <MapMarker
           kind="head"
-          color={trainingColors?.[index + 2] ?? arenaColors[index + 1]}
+          color={trainingColors?.[index + 2] ?? arenaColor(index + 1)}
         />
         <span aria-hidden="true">{String(index + 2).padStart(2, '0')}</span>
       </span>
@@ -796,7 +818,7 @@ export default function TrainingScreen({
           <div className="training-settings training-opponents">
             <div className="training-player">
               <span className="training-player-label">
-                <MapMarker kind="head" color={snakeColor ?? arenaColors[0]} />
+                <MapMarker kind="head" color={snakeColor ?? arenaColor(0)} />
                 01
               </span>
               <span className="training-player-current">
@@ -1038,7 +1060,7 @@ export default function TrainingScreen({
             new Map(
               arena.snakes.map(({ id }, index) => [
                 id,
-                trainingColors?.[id] ?? arenaColors[index],
+                trainingColors?.[id] ?? arenaColor(index),
               ]),
             )
           }

@@ -110,7 +110,7 @@ export default function NeuralWorkspace({
       if (!file.name.toLowerCase().endsWith('.snakeai'))
         throw new Error('Выберите файл с расширением .snakeai.')
       if (file.size > fileLimit)
-        throw new Error('Максимальный размер файла — 512 кБ.')
+        throw new Error('Максимальный размер файла — 512 кб.')
       const saved = await request<Model>(teamId, '', {
         method: 'POST',
         body: file,
@@ -142,7 +142,7 @@ export default function NeuralWorkspace({
         }}
       >
         <p id={fileInputId + '-hint'}>
-          Выберите или перетащите файл .snakeai размером до 512 кБ.
+          Выберите или перетащите файл .snakeai размером до 512 кб.
         </p>
         <input
           id={fileInputId}
@@ -200,7 +200,7 @@ export default function NeuralWorkspace({
         <div className="neural-model-details" key={model.id}>
           <p>
             Архитектура {model.architecture.join(' → ')} ·{' '}
-            {(model.size_bytes / 1024).toFixed(1)} кБ
+            {(model.size_bytes / 1024).toFixed(1)} кб
           </p>
           <div className="match-actions">
             <button

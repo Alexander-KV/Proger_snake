@@ -8,13 +8,15 @@ export const botNames: Record<Bot, string> = {
   survival: 'Survival Bot',
 }
 
-export const maxSnakes = 16
+export const maxBoardSize = 100
+export const maxMapObjects = maxBoardSize ** 2
+export const maxSnakes = 100
 
 export function snakeLimit(width: number, height: number) {
   return Math.min(maxSnakes, Math.floor((width * height) / 32))
 }
 
-export const standardBoardSizes = [16, 24, 32]
+export const standardBoardSizes = [16, 24, 32, 48, 64, 80, 100]
 
 export type Config = {
   width: number

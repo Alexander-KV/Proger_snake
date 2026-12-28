@@ -2,7 +2,7 @@ import { matchTitle } from './title'
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { EventLayer, Lineup, Victory } from './ShowEffects'
 import { useStudio } from './Studio'
-import { arenaColors } from '../training/arenaColors'
+import { arenaColor } from '../training/arenaColors'
 import { useRef, useState } from 'react'
 import MatchCountdown, { CountdownPausedNotice } from './MatchCountdown'
 import RoundReplayControls from './RoundReplayControls'
@@ -311,6 +311,7 @@ function BroadcastRound({
             />
           </div>
           <ArenaBoard
+            zoomable={false}
             key={data.id + '-' + data.round_number}
             effects={
               settings.fx &&
@@ -399,7 +400,7 @@ function BroadcastRound({
                   key={snake.id}
                   style={
                     {
-                      '--team': data.snake_colors[snake.id] ?? arenaColors[i],
+                      '--team': data.snake_colors[snake.id] ?? arenaColor(i),
                     } as CSSProperties
                   }
                 >

@@ -1212,6 +1212,8 @@
 
 .training-detail-panel .training-opponents {
   grid-template-columns: minmax(0, 1fr);
+  max-block-size: min(22rem, 55dvh);
+  overflow-y: auto;
   margin: 0;
   gap: 0;
   border: 1px solid #e3dadd;

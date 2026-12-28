@@ -7,6 +7,9 @@ import type { Cell } from '../matches/socket'
 import {
   defaultConfig,
   snakeLimit,
+  maxBoardSize,
+  maxMapObjects,
+  standardBoardSizes,
   trainingRequest,
   type Config,
   type MapObject,
@@ -113,12 +116,20 @@ export default function MapEditor({
   const [objects, setObjects] = useState(() =>
     initial ? placements(initial.arena) : [],
   )
-  const [startingConfig] = useState<Config>(() => ({
-    ...defaultConfig,
-    width: 24,
-    height: 24,
-    snake_count: capacity ?? 2,
-  }))
+  const [startingConfig] = useState<Config>(() => {
+    const snakeCount = capacity ?? 2
+    const size =
+      standardBoardSizes.find(
+        (candidate) =>
+          candidate >= 24 && snakeLimit(candidate, candidate) >= snakeCount,
+      ) ?? maxBoardSize
+    return {
+      ...defaultConfig,
+      width: size,
+      height: size,
+      snake_count: snakeCount,
+    }
+  })
   const [config, setConfig] = useState(initial?.draft.config ?? startingConfig)
   const [startsInput, setStartsInput] = useState<number | ''>()
   const [name, setName] = useState(initial?.name ?? '')
@@ -162,10 +173,10 @@ export default function MapEditor({
       (key) =>
         Number.isInteger(config[key]) &&
         config[key] >= 0 &&
-        config[key] <= 1024,
+        config[key] <= maxMapObjects,
     )
   const dimensionsValid = [config.width, config.height].every(
-    (value) => Number.isInteger(value) && value >= 8 && value <= 32,
+    (value) => Number.isInteger(value) && value >= 8 && value <= maxBoardSize,
   )
   const maxStarts = dimensionsValid
     ? snakeLimit(config.width, config.height)
@@ -213,7 +224,7 @@ export default function MapEditor({
     const { width, height } = next
     if (
       ![width, height].every(
-        (size) => Number.isInteger(size) && size >= 8 && size <= 32,
+        (size) => Number.isInteger(size) && size >= 8 && size <= maxBoardSize,
       )
     ) {
       setConfig(next)
@@ -486,6 +497,7 @@ export default function MapEditor({
             className="map-paint"
           >
             <MapPreview
+              zoomable
               arena={map.arena}
               objects={objects}
               reserved={map.reserved}
@@ -556,8 +568,8 @@ export default function MapEditor({
               >
                 {(
                   [
-                    ['width', 'Ширина', 8, 32],
-                    ['height', 'Высота', 8, 32],
+                    ['width', 'Ширина', 8, maxBoardSize],
+                    ['height', 'Высота', 8, maxBoardSize],
                   ] as const
                 ).map(([key, label, min, max]) => (
                   <NumberField
@@ -637,7 +649,7 @@ export default function MapEditor({
                           label={label}
                           icon={marker}
                           min={0}
-                          max={1024}
+                          max={maxMapObjects}
                           value={
                             Number.isFinite(config[key]) ? config[key] : ''
                           }

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictInt
 
-from backend.training.geometry import OPPOSITE, Cell, Direction, move
+from backend.training.geometry import MAX_SNAKES, OPPOSITE, Cell, Direction, move
 from backend.training.state import ArenaState, Snake
 
 ObjectKind = Literal["obstacle", "water", "normal", "gold", "poison", "shield"]
@@ -19,19 +19,20 @@ OBJECT_KINDS: tuple[ObjectKind, ...] = (
 )
 
 
-MAX_SNAKES = 16
+MAX_BOARD_SIZE = 100
+MAX_MAP_OBJECTS = MAX_BOARD_SIZE**2
 
 
 def snake_limit(width: int, height: int) -> int:
     return min(MAX_SNAKES, width * height // 32)
 
 
-Count = Annotated[int, Field(ge=0, le=1024)]
+Count = Annotated[int, Field(ge=0, le=MAX_MAP_OBJECTS)]
 
 
 class ArenaConfig(BaseModel):
-    width: int = Field(default=16, ge=8, le=32)
-    height: int = Field(default=12, ge=8, le=32)
+    width: int = Field(default=16, ge=8, le=MAX_BOARD_SIZE)
+    height: int = Field(default=12, ge=8, le=MAX_BOARD_SIZE)
     snake_count: int = Field(default=2, ge=2, le=MAX_SNAKES)
     tick_limit: int = Field(default=300, ge=1, le=1000)
     obstacles: Count = 6
@@ -52,7 +53,7 @@ class MapDraft(BaseModel):
     seed: int = Field(default_factory=lambda: randbits(53), ge=0, lt=2**53)
     random_starts: bool = False
     cleared: bool = False
-    objects: list[PlacedObject] | None = Field(default=None, max_length=1024)
+    objects: list[PlacedObject] | None = Field(default=None, max_length=MAX_MAP_OBJECTS)
 
 
 def reserved_start_cells(state: ArenaState) -> set[Cell]:

@@ -254,7 +254,8 @@ class MatchSocket:
             raw = event.get("text")
             data = None
             try:
-                if raw is None or len(raw) > 65_536:
+                # Команда сохранения может содержать до 10 000 объектов карты.
+                if raw is None or len(raw) > 512 * 1024:
                     raise ValueError
                 data = json.loads(raw)
                 message = Message.model_validate(data)

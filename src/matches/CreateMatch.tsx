@@ -193,7 +193,12 @@ export default function CreateMatch({
                 onChange={(event) => {
                   const count = Number(event.target.value)
                   setCapacity(count)
-                  if (snakeLimit(boardSize, boardSize) < count) setBoardSize(24)
+                  if (snakeLimit(boardSize, boardSize) < count) {
+                    const size = standardBoardSizes.find(
+                      (candidate) => snakeLimit(candidate, candidate) >= count,
+                    )
+                    if (size !== undefined) setBoardSize(size)
+                  }
                 }}
               >
                 {Array.from(

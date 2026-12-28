@@ -7,6 +7,7 @@ import sys
 from time import monotonic
 
 from backend.training.bots import NAMES
+from backend.training.geometry import MAX_SNAKES
 from backend.training.neural_policy import WIRE_SIZE
 from backend.training.protocol import (
     REQUEST_LIMIT,
@@ -104,7 +105,9 @@ class WorkerProcess:
                     return UNAVAILABLE
             started_at = monotonic()
             try:
-                timeout = None if job.get("online") is True else TIMEOUT
+                timeout = (
+                    None if job.get("online") is True and "bot" not in job else TIMEOUT
+                )
                 async with asyncio.timeout(timeout):
                     response = await process.stdout.readline()
                     elapsed_ms = round((monotonic() - started_at) * 1000, 3)
@@ -158,7 +161,10 @@ class Runner:
 
     async def decide(self, job: dict, online: bool, worker=None):
         priority = online and job.get("training") is not True
-        if self.pending >= 32 or (not priority and self.pending_training >= 8):
+        training_limit = MAX_SNAKES if online else 8
+        if self.pending >= 2 * MAX_SNAKES + 8 or (
+            not priority and self.pending_training >= training_limit
+        ):
             return ONLINE_BUSY if online else UNAVAILABLE
         self.pending += 1
         self.pending_training += not priority

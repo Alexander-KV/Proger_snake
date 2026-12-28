@@ -14,7 +14,7 @@ export default function MatchScreen({
   onExpired,
   onMenu,
 }: {
-  route: Exclude<MatchRoute, 'maps' | 'training'>
+  route: Exclude<MatchRoute, 'maps' | 'training' | 'rules'>
   role: AccountRole
   onExpired: () => void
   onMenu: () => void

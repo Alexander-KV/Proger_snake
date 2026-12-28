@@ -4,11 +4,12 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import MapZoom from '../maps/MapZoom'
 import type { Cell } from '../matches/socket'
 import useMatchViewportRoom from '../matches/useMatchViewportRoom'
 import type { Arena } from './api'
 
-import { arenaColors } from './arenaColors'
+import { arenaColor } from './arenaColors'
 import ArenaVisionMask from './ArenaVisionMask'
 import { SnakeSegment } from './SnakeSegment'
 const legend = {
@@ -46,6 +47,7 @@ export function ArenaBoard({
   heading,
   showDimensions = true,
   fitTrainingPanel = false,
+  zoomable = true,
 }: {
   arena: Arena
   snakeColors?: Record<number, string>
@@ -63,6 +65,7 @@ export function ArenaBoard({
   heading?: string
   showDimensions?: boolean
   fitTrainingPanel?: boolean
+  zoomable?: boolean
 }) {
   const field = useRef<HTMLElement>(null)
   const board = useMatchViewportRoom(fitViewport, field)
@@ -155,8 +158,9 @@ export function ArenaBoard({
           : 0)
 
       // Панель карты сохраняет собственную высоту, даже когда колонку приходится прокручивать.
+      const viewport = arena.querySelector('.map-zoom-viewport') ?? arena
       const nonBoardHeight =
-        sectionBounds.height - arena.getBoundingClientRect().height
+        sectionBounds.height - viewport.getBoundingClientRect().height
       const width = `${Math.floor((Math.max(0, remaining - nonBoardHeight) * arenaWidth) / arenaHeight)}px`
       if (section.style.getPropertyValue('--training-board-width') !== width)
         section.style.setProperty('--training-board-width', width)
@@ -200,6 +204,63 @@ export function ArenaBoard({
     ...arena.powerups,
   ]
 
+  const boardContent = (
+    <div aria-hidden="true" className="algorithm-board">
+      {objects.map(({ cell, kind }) => (
+        <span
+          key={cell.join(',')}
+          className={`arena-cell arena-${kind}`}
+          style={position(cell)}
+        />
+      ))}
+      {arena.snakes.map(
+        (snake, index) =>
+          snake.head && (
+            <div
+              key={snake.id}
+              data-highlighted={snake.id === highlightedSnakeId || undefined}
+              data-skin={snakeSkins?.[snake.id]}
+              style={
+                {
+                  '--snake': snakeColors?.[snake.id] ?? arenaColor(index),
+                } as CSSProperties
+              }
+            >
+              {snake.body.map((cell, segment) =>
+                segment > 0 || snake.movement?.progress ? (
+                  <SnakeSegment
+                    key={segment}
+                    className="arena-cell arena-body"
+                    cell={cell}
+                    tick={arena.tick}
+                    duration={motionDuration}
+                  />
+                ) : null,
+              )}
+              <SnakeSegment
+                className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
+                cell={snake.head}
+                tick={arena.tick}
+                duration={motionDuration}
+              />
+            </div>
+          ),
+      )}
+      <div className="arena-obstacle-effects" ref={debris} />
+      {effects}
+      {origin && radius !== undefined && (
+        <ArenaVisionMask
+          origin={origin}
+          radius={radius}
+          width={arenaWidth}
+          height={arenaHeight}
+          tick={arena.tick}
+          duration={motionDuration}
+        />
+      )}
+    </div>
+  )
+
   return (
     <section
       className="algorithm-field"
@@ -221,62 +282,13 @@ export function ArenaBoard({
       </div>
       {status}
       <div className="match-arena" ref={board}>
-        <div aria-hidden="true" className="algorithm-board">
-          {objects.map(({ cell, kind }) => (
-            <span
-              key={cell.join(',')}
-              className={`arena-cell arena-${kind}`}
-              style={position(cell)}
-            />
-          ))}
-          {arena.snakes.map(
-            (snake, index) =>
-              snake.head && (
-                <div
-                  key={snake.id}
-                  data-highlighted={
-                    snake.id === highlightedSnakeId || undefined
-                  }
-                  data-skin={snakeSkins?.[snake.id]}
-                  style={
-                    {
-                      '--snake': snakeColors?.[snake.id] ?? arenaColors[index],
-                    } as CSSProperties
-                  }
-                >
-                  {snake.body.map((cell, segment) =>
-                    segment > 0 || snake.movement?.progress ? (
-                      <SnakeSegment
-                        key={segment}
-                        className="arena-cell arena-body"
-                        cell={cell}
-                        tick={arena.tick}
-                        duration={motionDuration}
-                      />
-                    ) : null,
-                  )}
-                  <SnakeSegment
-                    className={`arena-cell arena-head${snake.effects?.shield_ticks ? ' is-shielded' : ''}`}
-                    cell={snake.head}
-                    tick={arena.tick}
-                    duration={motionDuration}
-                  />
-                </div>
-              ),
-          )}
-          <div className="arena-obstacle-effects" ref={debris} />
-          {effects}
-          {origin && radius !== undefined && (
-            <ArenaVisionMask
-              origin={origin}
-              radius={radius}
-              width={arenaWidth}
-              height={arenaHeight}
-              tick={arena.tick}
-              duration={motionDuration}
-            />
-          )}
-        </div>
+        {zoomable ? (
+          <MapZoom width={arenaWidth} height={arenaHeight}>
+            {boardContent}
+          </MapZoom>
+        ) : (
+          boardContent
+        )}
         {overlay}
       </div>
       {controls && <div className="algorithm-board-controls">{controls}</div>}
@@ -312,8 +324,7 @@ export function ArenaResults({
               <span
                 className="match-team-color"
                 style={{
-                  backgroundColor:
-                    snakeColors?.[snake.id] ?? arenaColors[index],
+                  backgroundColor: snakeColors?.[snake.id] ?? arenaColor(index),
                 }}
               />
               {snake.name}
@@ -336,7 +347,7 @@ export function ArenaResults({
   const colors = new Map(
     arena.snakes.map((snake, index) => [
       snake.id,
-      snakeColors?.[snake.id] ?? arenaColors[index],
+      snakeColors?.[snake.id] ?? arenaColor(index),
     ]),
   )
   const winnerId = arena.winners.length === 1 ? arena.winners[0] : undefined
