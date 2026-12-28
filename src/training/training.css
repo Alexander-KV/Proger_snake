@@ -247,6 +247,17 @@
   background: #fdfbfc;
 }
 
+.algorithm-editor-shortcuts {
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-bottom: 1px solid #e8dee1;
+  font-size: 0.82rem;
+}
+
+.algorithm-editor-shortcuts kbd {
+  white-space: nowrap;
+}
+
 .algorithm-editor .cm-editor {
   min-height: 16rem;
   max-height: 30rem;
