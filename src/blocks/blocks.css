@@ -135,6 +135,24 @@
   .block-choice option:is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--rule-border) 18%, white);
   }
+
+  .block-choice-described::picker(select) {
+    max-inline-size: min(24rem, calc(100vw - 1rem));
+  }
+
+  .block-choice-described option {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .block-choice-described:open option:is(:hover, :focus-visible)::after {
+    content: attr(title);
+    flex-basis: 100%;
+    margin-block-start: 0.25rem;
+    color: #514945;
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
 }
 
 .block-flow:has(.block-clause-condition + .block-clause-condition)
