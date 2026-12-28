@@ -22,21 +22,25 @@ function Choice<T extends string>({
   value,
   options,
   onChange,
+  descriptions,
 }: {
   label: string
   value: T
   options: Record<T, string>
+  descriptions?: Record<T, string>
   onChange: (value: T) => void
 }) {
   return (
     <select
-      className="block-choice"
+      className={
+        descriptions ? 'block-choice block-choice-described' : 'block-choice'
+      }
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value as T)}
     >
       {(Object.keys(options) as T[]).map((option) => (
-        <option key={option} value={option}>
+        <option key={option} value={option} title={descriptions?.[option]}>
           {options[option]}
         </option>
       ))}
@@ -45,6 +49,17 @@ function Choice<T extends string>({
 }
 
 const moveOptions = { ...actions, score: 'выбрать ход по баллам' }
+
+const moveDescriptions = {
+  straight: 'Змейка ползёт прямо, даже если впереди стена.',
+  left: 'Змейка поворачивает влево от того, куда сейчас смотрит.',
+  right: 'Змейка поворачивает вправо от того, куда сейчас смотрит.',
+  space:
+    'Змейка ищет, куда шагнуть, чтобы после хода у неё было больше места для движения.',
+  food: 'Змейка делает свободный шаг к ближайшей еде, которую видит. Обход стены она не ищет.',
+  score:
+    'Змейка начисляет баллы каждому свободному ходу по твоим настройкам и выбирает ход с самым большим баллом.',
+}
 
 function ActionBlock({
   prefix,
@@ -67,6 +82,7 @@ function ActionBlock({
           label="Действие"
           value={typeof value === 'string' ? value : 'score'}
           options={moveOptions}
+          descriptions={moveDescriptions}
           onChange={(move) => onChange(move === 'score' ? starterScore : move)}
         />
       </div>
