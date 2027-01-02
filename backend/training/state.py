@@ -43,7 +43,8 @@ TickInterval = Literal[1000, 750, 500, 300, 250]
 
 class MatchRules(BaseModel):
     championship: bool = False
-    scoring: Literal["points"] = "points"
+    scoring: Literal["points", "score", "wins", "combined"] = "points"
+    win_weight: int = Field(default=70, strict=True, ge=0, le=100)
     mode: Literal["survival", "score_attack"] = "survival"
     interval_ms: TickInterval = 250
     accelerating: bool = False
@@ -72,6 +73,7 @@ class ArenaState(BaseModel):
     poison: frozenset[Cell] = frozenset()
     shields: frozenset[Cell] = frozenset()
     seed: int = 0
+    food_seed: int | None = None
     food_targets: dict[FoodKind, int] = Field(default_factory=dict)
 
     def inside(self, cell: Cell) -> bool:

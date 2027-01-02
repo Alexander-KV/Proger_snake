@@ -1,4 +1,5 @@
 from colorsys import hls_to_rgb
+from secrets import randbits
 
 from sqlalchemy import func
 from sqlmodel import Session, select
@@ -17,9 +18,11 @@ from backend.training.blocks import BlockProgram
 from backend.training.maps import (
     MAX_SNAKES,
     ArenaConfig,
+    FoodSettings,
     MapDraft,
     generate_map,
     materialize_map,
+    round_food,
 )
 from backend.training.protocol import BlockSource
 from backend.training.state import ArenaState, encode_state
@@ -212,6 +215,8 @@ def freeze(
     tick_limit: int,
     allowed: tuple[ControllerType, ...] = DEFAULT_CONTROLLER_TYPES,
     rules: dict | None = None,
+    food: dict | None = None,
+    capacity: int | None = None,
 ) -> bool:
     preparation = db.get_one(MatchPreparation, round_data.match_id)
     chosen = round_versions(db, round_data.match_id, allowed)
@@ -227,8 +232,20 @@ def freeze(
             versions[str(team_id)], names[str(team_id)] = version
 
     enough = len(players) >= 2
-    if map_draft is not None:
-        state = materialize_map(MapDraft.model_validate(map_draft))
+    if map_draft is not None or (enough and food is not None):
+        if map_draft is not None:
+            state = materialize_map(MapDraft.model_validate(map_draft))
+        else:
+            state = generate_map(
+                ArenaConfig(
+                    width=board_size,
+                    height=board_size,
+                    snake_count=capacity or len(players),
+                ),
+                round_data.match_id,
+            )
+        if food is not None:
+            state = round_food(state, FoodSettings.model_validate(food), randbits(53))
         state = state.model_copy(
             update={
                 "snakes": tuple(

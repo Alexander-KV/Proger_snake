@@ -27,7 +27,16 @@ from backend.neural.controller import (
 )
 from backend.neural.storage import NeuralVersion, owned_model
 from backend.training import versions
-from backend.training.maps import MAX_SNAKES, MapDraft, materialize_map, snake_limit
+from backend.training.maps import (
+    MAX_SNAKES,
+    ArenaConfig,
+    FoodSettings,
+    MapDraft,
+    generate_map,
+    materialize_map,
+    round_food,
+    snake_limit,
+)
 from backend.training.state import (
     ArenaState,
     MatchRules,
@@ -44,7 +53,14 @@ Minutes = Annotated[StrictInt, Field(ge=1, le=120)]
 TickLimit = Annotated[StrictInt, Field(ge=1, le=1000)]
 
 
+BoardSize = Literal[16, 24, 32, 48, 64, 80, 100]
+
+
 class RoundScheduleEntry(BaseModel):
+    map_draft: MapDraft | None = None
+    map_name: Annotated[str, Field(max_length=80)] | None = None
+    board_size: BoardSize | None = None
+    food: FoodSettings | None = None
     preparation_minutes: Minutes
     break_before_minutes: Annotated[StrictInt, Field(ge=0, le=120)] | None = None
     tick_limit: TickLimit | None = None
@@ -64,6 +80,51 @@ def round_rules(match: Match) -> dict | None:
     return {**(match.rules or {}), "interval_ms": entry["interval_ms"]}
 
 
+def round_map(match: Match) -> tuple[int, dict | None]:
+    index = match.round_number if match.status == "break" else match.round_number - 1
+    entry = round_schedule(match)[index]
+    if draft := entry.get("map_draft"):
+        return draft["config"]["width"], {**draft, "name": entry.get("map_name")}
+    if entry.get("board_size"):
+        return entry["board_size"], None
+    if match.map_draft and entry.get("map_name"):
+        return match.board_size, {**match.map_draft, "name": entry["map_name"]}
+    return match.board_size, match.map_draft
+
+
+def validate_round_map(
+    capacity: int,
+    size: int | None,
+    draft: MapDraft | None,
+    food: FoodSettings | None,
+    number: int,
+) -> int:
+    try:
+        if draft:
+            config = draft.config
+            if capacity > min(
+                config.snake_count, snake_limit(config.width, config.height)
+            ):
+                raise ValueError("На карте не хватает стартовых позиций.")
+            arena = materialize_map(draft)
+        elif size:
+            if capacity > snake_limit(size, size):
+                raise ValueError("На карте не хватает стартовых позиций.")
+            if food is None:
+                return size
+            arena = generate_map(
+                ArenaConfig(width=size, height=size, snake_count=capacity), 0
+            )
+        else:
+            raise ValueError("Выберите карту для матча.")
+        if food:
+            round_food(arena, food, 0)
+        return arena.width
+    except ValueError as exc:
+        prefix = f"Раунд {number}. " if number else ""
+        raise MatchError("invalid_map", prefix + str(exc)) from exc
+
+
 def match_tick_limit(match: Match) -> int:
     index = match.round_number if match.status == "break" else match.round_number - 1
     limit = round_schedule(match)[index].get("tick_limit")
@@ -71,8 +132,9 @@ def match_tick_limit(match: Match) -> int:
         return limit
     if match.tick_limit is not None:
         return match.tick_limit
-    if match.map_draft is not None:
-        return match.map_draft["config"].get("tick_limit", game.MAX_TICKS)
+    _, draft = round_map(match)
+    if draft is not None:
+        return draft["config"].get("tick_limit", game.MAX_TICKS)
     return game.MAX_TICKS
 
 
@@ -88,7 +150,7 @@ class CreateMatch(BaseModel):
     name: MatchName | None = None
     rules: MatchRules | None = None
     capacity: Annotated[StrictInt, Field(ge=2, le=MAX_SNAKES)]
-    board_size: Literal[16, 24, 32, 48, 64, 80, 100] | None = None
+    board_size: BoardSize | None = None
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
     tick_limit: TickLimit | None = None
@@ -138,7 +200,7 @@ class MatchTarget(BaseModel):
 class UpdateRoundSettings(MatchTarget):
     map_draft: MapDraft | None
     map_name: MatchName | None = None
-    board_size: Literal[16, 24, 32, 48, 64, 80, 100] | None = None
+    board_size: BoardSize | None = None
     tick_limit: TickLimit | None = None
     preparation_minutes: Minutes | None = None
 
@@ -234,16 +296,13 @@ def round_progress(match: Match, played_rounds: int) -> dict:
 
 
 def summarize(match: Match, count: int, played_rounds: int) -> dict:
+    size, draft = round_map(match)
     return {
         "id": match.id,
         "name": match.name,
         "capacity": match.capacity,
-        "board_size": match.board_size,
-        **(
-            {"board_height": match.map_draft["config"]["height"]}
-            if match.map_draft
-            else {}
-        ),
+        "board_size": size,
+        **({"board_height": draft["config"]["height"]} if draft else {}),
         "participant_count": count,
         "status": match.status,
         **round_progress(match, played_rounds),
@@ -255,7 +314,7 @@ def require_role(db: Session, team_id: int, role: Literal["organizer", "particip
         raise MatchError("forbidden", "Действие недоступно для вашей роли.")
 
 
-def standings(players, rounds):
+def standings(players, rounds, rules: MatchRules):
     rows = {
         p["id"]: {
             "id": p["id"],
@@ -263,6 +322,7 @@ def standings(players, rounds):
             "points": 0,
             "score": 0,
             "played": 0,
+            "wins": 0,
         }
         for p in players
     }
@@ -271,13 +331,37 @@ def standings(players, rounds):
             row = rows[snake["id"]]
             row["played"] += 1
             row["score"] += snake["score"]
-            row["points"] += 3 if snake["id"] in arena["winners"] else 1
+            won = snake["id"] in arena["winners"]
+            row["wins"] += int(won)
+            row["points"] += 3 if won else 1
+
+    played = sum(bool(arena["snakes"]) for arena in rounds)
+    best_score = max((row["score"] for row in rows.values()), default=0)
+
+    def ranking(row):
+        wins, score = row["wins"], row["score"]
+        if rules.scoring == "combined":
+            # Общий знаменатель позволяет сравнивать команды до округления.
+            value = rules.win_weight * wins * max(best_score, 1) + (
+                100 - rules.win_weight
+            ) * score * max(played, 1)
+            return value, wins, score
+        if rules.scoring == "wins":
+            return wins, score
+        if rules.scoring == "score":
+            return score, wins
+        return row["points"], score
+
     table = sorted(
-        rows.values(), key=lambda row: (-row["points"], -row["score"], row["id"])
+        rows.values(),
+        key=lambda row: (bool(row["played"]), *ranking(row), -row["id"]),
+        reverse=True,
     )
     previous = None
     for index, row in enumerate(table, 1):
-        key = row["points"], row["score"]
+        key = (*ranking(row), bool(row["played"]))
+        if rules.scoring == "combined":
+            row["rating"] = round(key[0] / (max(played, 1) * max(best_score, 1)), 2)
         if key != previous:
             place = index
             previous = key
@@ -431,6 +515,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         for result in results
     ]
     arena = arena_view(decode_state(game_data["state"])) if modern else None
+    _, draft = round_map(match)
     active_rules = round_rules(match)
     rules = MatchRules.model_validate(active_rules or {})
     completed = [entry["arena"] for entry in archived]
@@ -446,7 +531,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
     return {
         **summarize(match, len(players), played),
         "rules": rules.model_dump(),
-        "standings": standings(players, completed) if rules.championship else [],
+        "standings": standings(players, completed, rules) if rules.championship else [],
         "algorithm_sample": game_data.get("samples", {}).get(str(team_id))
         if role == "participant"
         else None,
@@ -471,23 +556,19 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "preparation_minutes": schedule[
             match.round_number - (0 if match.status == "break" else 1)
         ]["preparation_minutes"],
-        "round_schedule": schedule,
+        "round_schedule": [
+            {k: v for k, v in entry.items() if k != "map_draft"} for entry in schedule
+        ],
         "round_results": archived,
         "break_ends_at": round_data.next_at
         if match.status == "break" and round_data
         else None,
         "editable_map": {
-            "draft": {
-                key: value for key, value in match.map_draft.items() if key != "name"
-            },
-            "name": match.map_draft.get("name"),
-            "arena": arena_view(
-                materialize_map(MapDraft.model_validate(match.map_draft))
-            ),
+            "draft": {key: value for key, value in draft.items() if key != "name"},
+            "name": draft.get("name"),
+            "arena": arena_view(materialize_map(MapDraft.model_validate(draft))),
         }
-        if role == "organizer"
-        and match.status in MAP_EDITABLE_STATUSES
-        and match.map_draft
+        if role == "organizer" and match.status in MAP_EDITABLE_STATUSES and draft
         else None,
         "tick_limit": match_tick_limit(match),
         "preparation_remaining_seconds": game_data.get("preparation_remaining_seconds"),
@@ -559,20 +640,21 @@ def create_match(
             raise MatchError(
                 "invalid_speed", "Для ускорения уменьшите конечный интервал."
             )
-    if data.map_draft is not None:
-        if data.capacity > min(
-            data.map_draft.config.snake_count,
-            snake_limit(data.map_draft.config.width, data.map_draft.config.height),
-        ):
-            raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
-        try:
-            options["board_size"] = materialize_map(data.map_draft).width
-        except ValueError as exc:
-            raise MatchError("invalid_map", str(exc)) from exc
-    elif data.board_size is None:
-        raise MatchError("invalid_map", "Выберите карту для матча.")
-    elif data.capacity > snake_limit(data.board_size, data.board_size):
-        raise MatchError("invalid_map", "На карте не хватает стартовых позиций.")
+    options["board_size"] = validate_round_map(
+        data.capacity, data.board_size, data.map_draft, None, 0
+    )
+    for number, entry in enumerate(data.round_schedule or [], 1):
+        if entry.map_draft and entry.board_size:
+            raise MatchError("invalid_map", f"Раунд {number}. Выберите одну карту.")
+        if entry.map_draft or entry.board_size or entry.food:
+            draft = None if entry.board_size else entry.map_draft or data.map_draft
+            validate_round_map(
+                data.capacity,
+                entry.board_size or data.board_size,
+                draft,
+                entry.food,
+                number,
+            )
     previous = db.exec(
         select(Match).where(
             Match.organizer_team_id == team_id, Match.request_id == request_id
@@ -584,7 +666,7 @@ def create_match(
             stored["rules"] = MatchRules.model_validate(previous.rules).model_dump()
         if previous.round_schedule is not None:
             stored["round_schedule"] = [
-                RoundScheduleEntry.model_validate(entry).model_dump()
+                RoundScheduleEntry.model_validate(entry).model_dump(mode="json")
                 for entry in previous.round_schedule
             ]
         if previous.map_draft is not None:
@@ -840,11 +922,14 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
         db.commit()
         return round_data.next_at, True, True
     if match.status == "preparing":
+        size, draft = round_map(match)
         running = versions.freeze(
             db,
             round_data,
-            match.board_size,
-            match.map_draft,
+            size,
+            draft,
+            capacity=match.capacity,
+            food=round_schedule(match)[match.round_number - 1].get("food"),
             tick_limit=match_tick_limit(match),
             allowed=controller_types(match),
             rules=round_rules(match),
@@ -1147,41 +1232,33 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
                     "no_break",
                     "Лимит тактов и время подготовки можно менять во время перерыва.",
                 )
-            if data.map_draft is not None:
-                if match.capacity > min(
-                    data.map_draft.config.snake_count,
-                    snake_limit(
-                        data.map_draft.config.width, data.map_draft.config.height
-                    ),
-                ):
-                    raise MatchError(
-                        "invalid_map", "На карте не хватает стартовых позиций."
-                    )
-                try:
-                    match.board_size = materialize_map(data.map_draft).width
-                except ValueError as exc:
-                    raise MatchError("invalid_map", str(exc)) from exc
-            elif data.board_size is not None:
-                if match.capacity > snake_limit(data.board_size, data.board_size):
-                    raise MatchError(
-                        "invalid_map", "На карте не хватает стартовых позиций."
-                    )
-                match.board_size = data.board_size
-            else:
-                raise MatchError("invalid_map", "Выберите карту для матча.")
-            match.map_draft = (
-                data.map_draft.model_dump(mode="json") | {"name": data.map_name}
-                if data.map_draft
-                else None
+            schedule = [dict(entry) for entry in round_schedule(match)]
+            index = (
+                match.round_number
+                if match.status == "break"
+                else match.round_number - 1
             )
-            if data.tick_limit is not None or data.preparation_minutes is not None:
-                schedule = [dict(entry) for entry in round_schedule(match)]
-                upcoming = schedule[match.round_number]
-                if data.tick_limit is not None:
-                    upcoming["tick_limit"] = data.tick_limit
-                if data.preparation_minutes is not None:
-                    upcoming["preparation_minutes"] = data.preparation_minutes
-                match.round_schedule = schedule
+            upcoming = schedule[index]
+            food = upcoming.get("food")
+            validate_round_map(
+                match.capacity,
+                data.board_size,
+                data.map_draft,
+                FoodSettings.model_validate(food) if food else None,
+                index + 1,
+            )
+            upcoming.update(
+                map_draft=data.map_draft.model_dump(mode="json")
+                if data.map_draft
+                else None,
+                map_name=data.map_name,
+                board_size=None if data.map_draft else data.board_size,
+            )
+            if data.tick_limit is not None:
+                upcoming["tick_limit"] = data.tick_limit
+            if data.preparation_minutes is not None:
+                upcoming["preparation_minutes"] = data.preparation_minutes
+            match.round_schedule = schedule
             changed = True
         elif isinstance(data, SelectSkin):
             changed = select_skin(db, team_id, data)

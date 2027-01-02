@@ -56,6 +56,54 @@ class MapDraft(BaseModel):
     objects: list[PlacedObject] | None = Field(default=None, max_length=MAX_MAP_OBJECTS)
 
 
+class FoodSettings(BaseModel):
+    normal: Annotated[int, Field(strict=True, ge=0, le=MAX_MAP_OBJECTS)] | None = None
+    gold: Annotated[int, Field(strict=True, ge=0, le=MAX_MAP_OBJECTS)] | None = None
+    randomize: bool = True
+    replenish: bool = True
+
+
+def round_food(state: ArenaState, settings: FoodSettings, seed: int) -> ArenaState:
+    targets = {
+        kind: count if count is not None else state.food_targets.get(kind, 0)
+        for kind, count in (("normal", settings.normal), ("gold", settings.gold))
+    }
+    blocked = (
+        reserved_start_cells(state)
+        | state.obstacles
+        | state.water
+        | state.poison
+        | state.shields
+    )
+    free = [
+        (x, y)
+        for y in range(state.height)
+        for x in range(state.width)
+        if (x, y) not in blocked
+    ]
+    if sum(targets.values()) > len(free):
+        raise ValueError(f"Для яблок доступно {len(free)} клеток.")
+    food = {}
+    remaining = targets.copy()
+    if not settings.randomize:
+        for cell, kind in sorted(state.food.items()):
+            if remaining[kind]:
+                food[cell] = kind
+                remaining[kind] -= 1
+        free = [cell for cell in free if cell not in food]
+    Random(seed if settings.randomize else state.seed).shuffle(free)
+    for kind, count in remaining.items():
+        for _ in range(count):
+            food[free.pop()] = kind
+    return state.model_copy(
+        update={
+            "food": food,
+            "food_seed": seed,
+            "food_targets": targets if settings.replenish else {},
+        }
+    )
+
+
 def reserved_start_cells(state: ArenaState) -> set[Cell]:
     reserved: set[Cell] = set()
     for snake in state.snakes:

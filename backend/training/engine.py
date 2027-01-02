@@ -75,7 +75,8 @@ def replenish(state: ArenaState) -> ArenaState:
         for x in range(state.width)
         if (x, y) not in blocked
     ]
-    Random(f"{state.seed}:{state.tick}").shuffle(free)
+    seed = state.seed if state.food_seed is None else state.food_seed
+    Random(f"{seed}:{state.tick}").shuffle(free)
     counts = Counter(food.values())
     for kind, amount in sorted(state.food_targets.items()):
         for _ in range(min(amount - counts[kind], len(free))):

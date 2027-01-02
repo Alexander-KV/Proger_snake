@@ -1,15 +1,24 @@
 import pytest
 
 from backend.training.bots import decide_bot
+from backend.training.engine import replenish
 from backend.training.geometry import move
 from backend.training.maps import (
     ArenaConfig,
+    FoodSettings,
+    round_food,
     MapDraft,
     generate_map,
     materialize_map,
     reserved_start_cells,
 )
-from backend.training.state import ArenaState, Snake, build_observation
+from backend.training.state import (
+    ArenaState,
+    Snake,
+    build_observation,
+    decode_state,
+    encode_state,
+)
 
 
 def test_generation_replays_and_leaves_clear_starts():
@@ -103,3 +112,32 @@ def test_spawn_limit_and_legacy_positions():
     )
     legacy = materialize_map(MapDraft(seed=18))
     assert [snake.body[0] for snake in legacy.snakes] == [(2, 2), (13, 9)]
+
+
+def test_round_food_randomizes_only_food_and_restores_refills():
+    base = generate_map(ArenaConfig(), 123)
+    settings = FoodSettings(normal=20, gold=3)
+    first, second = [round_food(base, settings, seed) for seed in (15, 16)]
+    assert first.food != second.food
+    blocked = (
+        reserved_start_cells(base)
+        | base.water
+        | base.obstacles
+        | base.poison
+        | base.shields
+    )
+    for arena in (first, second):
+        assert len(arena.food) == 23
+        assert blocked.isdisjoint(arena.food)
+        assert arena.snakes == base.snakes
+        assert arena.water == base.water and arena.obstacles == base.obstacles
+        assert arena.poison == base.poison and arena.shields == base.shields
+    emptied = first.model_copy(update={"food": {}})
+    assert replenish(emptied) == replenish(decode_state(encode_state(emptied)))
+    assert (
+        replenish(emptied).food
+        != replenish(second.model_copy(update={"food": {}})).food
+    )
+    fixed = round_food(base, FoodSettings(randomize=False, replenish=False), 21)
+    assert fixed.food == base.food
+    assert not replenish(fixed.model_copy(update={"food": {}})).food

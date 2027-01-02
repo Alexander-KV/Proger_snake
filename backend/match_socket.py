@@ -254,11 +254,13 @@ class MatchSocket:
             raw = event.get("text")
             data = None
             try:
-                # Команда сохранения может содержать до 10 000 объектов карты.
-                if raw is None or len(raw) > 512 * 1024:
+                # В расписании до 20 карт по 10 000 объектов и общая карта.
+                if raw is None or len(raw) > 21 * 512 * 1024:
                     raise ValueError
                 data = json.loads(raw)
                 message = Message.model_validate(data)
+                if message.type != "create_match" and len(raw) > 512 * 1024:
+                    raise ValueError
             except (ValueError, RecursionError):
                 peer.send(
                     {

@@ -11,6 +11,7 @@ from backend.matches import (
     mutate,
     save_online_turn,
     snapshot,
+    standings,
 )
 from backend.models import Match, MatchRound, Team
 from backend.training.state import (
@@ -98,6 +99,18 @@ def test_championship_auto_advance_and_standings(tmp_path, monkeypatch):
             round_schedule=[{"preparation_minutes": 1, "interval_ms": 250}],
         )
     schedule[1] = {**schedule[1], "interval_ms": 500, "tick_limit": 2}
+    schedule[1].update(
+        map_draft={"config": {"width": 20, "height": 14, "snake_count": 3}, "seed": 77},
+        map_name="Озёра",
+        food={"normal": 20, "gold": 3, "replenish": False},
+    )
+    with pytest.raises(MatchError, match="Раунд 2"):
+        act(
+            1,
+            "create_match",
+            round_schedule=[schedule[0], {**schedule[1], "food": {"normal": 999}}],
+            **options,
+        )
     key = uuid4().hex
     payload = {**options, "round_schedule": schedule}
     with Session(engine) as db:
@@ -126,6 +139,11 @@ def test_championship_auto_advance_and_standings(tmp_path, monkeypatch):
             advance_round(db, match)
             state = decode_state(db.get_one(MatchRound, match).game["state"])
             assert state.score_attack
+            assert state.width == (20 if number == 2 else 16)
+            if number == 2:
+                assert list(state.food.values()).count("normal") == 20
+                assert list(state.food.values()).count("gold") == 3
+                assert not state.food_targets
             assert state.tick_limit == (2 if number == 2 else 1)
             assert state.rules.interval_ms == (500 if number == 2 else 250)
             current = snapshot(db, 2, view)
@@ -152,3 +170,37 @@ def test_championship_auto_advance_and_standings(tmp_path, monkeypatch):
             ]
             assert snapshot(db, 3, view)["standings"] == result["standings"]
             assert result["standings"][0]["score"] == 10 * number
+
+
+@pytest.mark.parametrize(
+    ("scoring", "weight", "leader"),
+    [
+        ("points", 70, 1),
+        ("wins", 70, 1),
+        ("score", 70, 2),
+        ("combined", 70, 1),
+        ("combined", 20, 2),
+    ],
+)
+def test_standings_respect_scoring(scoring, weight, leader):
+    players = [{"id": i, "name": str(i)} for i in (1, 2, 3)]
+    rounds = [
+        {
+            "snakes": [{"id": 1, "score": 40}, {"id": 2, "score": 100}],
+            "winners": [1 if i < 8 else 2],
+        }
+        for i in range(10)
+    ]
+    rounds.append({"snakes": [], "winners": []})
+    rules = MatchRules(championship=True, scoring=scoring, win_weight=weight)
+    table = standings(players, rounds, rules)
+    assert table[0]["id"] == leader
+    assert table[-1]["played"] == 0
+    if scoring == "combined" and weight == 70:
+        assert [row["rating"] for row in table] == [68, 44, 0]
+    tied = standings(
+        players,
+        [{"snakes": [{"id": i, "score": 0} for i in (1, 2)], "winners": []}],
+        rules,
+    )
+    assert [row["place"] for row in tied] == [1, 1, 3]
