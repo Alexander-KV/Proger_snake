@@ -289,7 +289,9 @@ def test_online_decision_time_is_part_of_tick(monkeypatch):
     assert published == [0.25, 0.5]
 
 
-@pytest.mark.parametrize("transition", ["automatic", "early", "finish", "no_break"])
+@pytest.mark.parametrize(
+    "transition", ["automatic", "early", "finish", "no_break", "planned"]
+)
 def test_multiple_rounds_keep_versions_and_separate_replays(
     tmp_path, monkeypatch, transition
 ):
@@ -413,7 +415,27 @@ def test_multiple_rounds_keep_versions_and_separate_replays(
             assert snapshot(db, 2, view)["arena"]["width"] == 20
         return
 
-    assert play_round(2, 1) == now + 240
+    if transition == "planned":
+        act(1, "plan_pause", round_number=1, enabled=True, **target)
+        assert play_round(2, 1) is None
+        now += 3600
+        with Session(engine) as db:
+            assert active_rounds(db) == []
+            assert snapshot(db, 2, view)["break_remaining_seconds"] == 240
+        assert (
+            act(
+                1,
+                "change_timer",
+                round_number=1,
+                phase="break",
+                operation="resume",
+                expected_seconds=240,
+                **target,
+            )[2]
+            == now + 240
+        )
+    else:
+        assert play_round(2, 1) == now + 240
     with Session(engine) as db:
         data = snapshot(db, 2, view)
         assert data["status"] == "break"
@@ -462,3 +484,141 @@ def test_multiple_rounds_keep_versions_and_separate_replays(
         assert db.get(MatchMembership, 2) is None
         assert [frame["tick"] for frame in replay_frames(db, match, 0, 48)] == [0, 1]
         assert [frame["tick"] for frame in replay_frames(db, match, 0, 48, 2)] == [0, 2]
+
+
+@pytest.mark.parametrize("break_minutes", [0, 4])
+def test_organizer_manages_schedule_and_paused_timers(
+    tmp_path, monkeypatch, break_minutes
+):
+    from backend.matches import RoundTarget, active_rounds, read_round_settings
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'timers.db'}")
+    SQLModel.metadata.create_all(engine)
+    now = 1000
+    monkeypatch.setattr("backend.matches.time", lambda: now)
+    with Session(engine) as db:
+        for i in range(1, 4):
+            db.add(
+                Team(
+                    id=i,
+                    username=str(i),
+                    name=str(i),
+                    password_hash="test",
+                    role="organizer" if i == 1 else "participant",
+                )
+            )
+        db.commit()
+        match, _, _ = mutate(
+            db,
+            1,
+            "create_match",
+            {
+                "capacity": 2,
+                "board_size": 16,
+                "round_schedule": [
+                    {"preparation_minutes": 1},
+                    {"preparation_minutes": 2, "break_before_minutes": break_minutes},
+                    {"preparation_minutes": 3, "break_before_minutes": 2},
+                ],
+            },
+            uuid4().hex,
+        )
+
+    def act(action, team=1, **payload):
+        with Session(engine) as db:
+            return mutate(db, team, action, {"match_id": match, **payload}, uuid4().hex)
+
+    for team in (2, 3):
+        act("join_match", team)
+    act("start_preparation")
+    setting = {
+        "round_number": 3,
+        "revision": 0,
+        "board_size": 32,
+        "map_draft": None,
+        "food": {"normal": 20, "gold": 3},
+        "interval_ms": 750,
+        "preparation_minutes": 7,
+        "break_before_minutes": 5,
+    }
+    with pytest.raises(MatchError, match="организатору"):
+        act("update_round_settings", 2, **setting)
+    act("update_round_settings", **setting)
+    with pytest.raises(MatchError, match="уже изменились"):
+        act("update_round_settings", **setting)
+    with Session(engine) as db:
+        target = RoundTarget(match_id=match, round_number=3)
+        with pytest.raises(MatchError):
+            read_round_settings(db, 2, target)
+        saved = read_round_settings(db, 1, target)["settings"]
+        assert (
+            saved["map"],
+            saved["interval"],
+            saved["food"]["gold"],
+            saved["pause"],
+        ) == (32, 750, 3, 5)
+        assert (
+            read_round_settings(db, 1, RoundTarget(match_id=match, round_number=2))[
+                "settings"
+            ]["map"]
+            == 16
+        )
+    timer = {
+        "phase": "preparing",
+        "round_number": 1,
+        "operation": "add",
+        "minutes": 5,
+        "expected_seconds": 1060,
+    }
+    with pytest.raises(MatchError):
+        act("change_timer", 2, **timer)
+    assert act("change_timer", **timer)[2] == 1360
+    with pytest.raises(MatchError):
+        act("change_timer", **timer)
+    act("pause_preparation")
+    act(
+        "change_timer",
+        **{**timer, "phase": "preparation_paused", "expected_seconds": 360},
+    )
+    now += 100
+    assert act("resume_preparation")[2] == now + 660
+    act("plan_pause", round_number=1, enabled=True)
+    now += 660
+    with Session(engine) as db:
+        assert advance_round(db, match) == (None, True, True)
+    now += 3600
+    with Session(engine) as db:
+        assert active_rounds(db) == []
+        assert advance_round(db, match) == (None, False, False)
+        data = snapshot(db, 2, Subscription(view="lobby", match_id=match))
+        assert data["break_remaining_seconds"] == break_minutes * 60
+        assert data["break_ends_at"] is None
+
+    def control(operation, expected, minutes=None):
+        return act(
+            "change_timer",
+            phase="break",
+            operation=operation,
+            round_number=1,
+            expected_seconds=expected,
+            minutes=minutes,
+        )[2]
+
+    with pytest.raises(MatchError):
+        act("update_round_settings", round_number=1, map_draft=None, board_size=32)
+    if break_minutes:
+        assert control("resume", 240) == now + 240
+        assert control("add", now + 240, 10) == now + 840
+        now += 40
+        assert control("pause", now + 800) is None
+        now += 3600
+        assert control("set", 800, 2) is None
+        assert control("resume", 120) == now + 120
+        now += 120
+        with Session(engine) as db:
+            assert advance_round(db, match)[0] == now + 120
+    else:
+        assert control("resume", 0) == now + 120
+    with Session(engine) as db:
+        assert active_rounds(db) == [(match, now + 120)]
+        assert db.get_one(Match, match).round_number == 2

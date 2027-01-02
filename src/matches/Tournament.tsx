@@ -302,6 +302,10 @@ function BroadcastRound({
             (arena?.snakes ?? []).map((s) => [s.id, settings.skin - 1]),
           )
   const max = Math.max(1, ...(arena?.snakes.map((s) => s.score) ?? []))
+  const phaseLabel =
+    data.break_remaining_seconds != null
+      ? 'Перерыв на паузе'
+      : phases[data.status]
   const deadline = replay
     ? null
     : (data.preparation_ends_at ?? data.break_ends_at)
@@ -382,7 +386,7 @@ function BroadcastRound({
               ? 'Загружаем повтор…'
               : data.finish_reason
                 ? 'Недостаточно алгоритмов'
-                : phases[data.status]}
+                : phaseLabel}
           </h2>
           {!playback.starting && <Lineup data={data} />}
         </section>
@@ -393,7 +397,7 @@ function BroadcastRound({
             Раунд {data.round_number} / {data.round_schedule.length}
           </small>
           <p className="phase" key={data.status}>
-            {replay ? 'Повтор' : online ? phases[data.status] : 'Нет связи'}
+            {replay ? 'Повтор' : online ? phaseLabel : 'Нет связи'}
           </p>
           {roundPicker}
           {deadline !== null && (

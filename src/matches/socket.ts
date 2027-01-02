@@ -1,3 +1,4 @@
+import type { Round } from './roundPlan'
 import type { BlockProgram } from '../blocks/program'
 import type { AlgorithmIssue, Arena, PreparedMap } from '../training/api'
 import type { ControllerType } from './controllerTypes'
@@ -105,6 +106,8 @@ export type MatchLobbyData = MatchSummary & {
   algorithm_sample:
     import('../training/AlgorithmStatistics').AlgorithmSample | null
   round_schedule: {
+    revision?: number
+    pause_after?: boolean
     preparation_minutes: number
     break_before_minutes: number | null
     map_name?: string | null
@@ -120,6 +123,7 @@ export type MatchLobbyData = MatchSummary & {
   }[]
   round_results: RoundResult[]
   break_ends_at: number | null
+  break_remaining_seconds: number | null
   editable_map: PreparedMap | null
   tick_limit: number
   preparation_remaining_seconds: number | null
@@ -165,8 +169,17 @@ export class MatchError extends Error {
 
 export type MatchSnapshot = MatchListData | MatchLobbyData
 
+export type RoundSettings = Pick<
+  Round,
+  'ticks' | 'map' | 'interval' | 'pause' | 'preparation'
+> & {
+  revision: number
+  food: MatchLobbyData['round_schedule'][number]['food']
+}
+type CommandResult = { id: number; settings?: RoundSettings }
+
 type ServerMessage =
-  | { type: 'result'; request_id: string; payload: { id: number } }
+  | { type: 'result'; request_id: string; payload: CommandResult }
   | {
       type: 'error'
       request_id: string
@@ -183,7 +196,7 @@ type ServerMessage =
     }
 
 type Pending = {
-  resolve: (value: { id: number }) => void
+  resolve: (value: CommandResult) => void
   reject: (error: MatchError) => void
   timer: number
 }
@@ -321,7 +334,7 @@ export class MatchSocket {
     type: string,
     payload: object,
     key = requestId(),
-  ): Promise<{ id: number }> {
+  ): Promise<CommandResult> {
     const socket = this.socket
     if (!socket || socket.readyState !== WebSocket.OPEN)
       return Promise.reject(connectionError())

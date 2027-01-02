@@ -1790,94 +1790,52 @@
   gap: 1.15rem;
 }
 
-.match-round-map-title {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-
-.match-round-parameters {
-  min-width: 0;
-  gap: 0.75rem 1rem;
-  padding: clamp(0.65rem, 2vw, 1rem);
-  border: 1px solid #d7d2d4;
-}
-
-.match-round-map-section {
-  display: grid;
-  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
-  align-items: start;
-  min-width: 0;
-  gap: 1rem;
-  padding: clamp(0.65rem, 2vw, 1rem);
-  border: 1px solid #d7d2d4;
-}
-
-.match-round-map-choices {
-  display: grid;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.match-round-map-choices .match-button {
-  text-align: start;
-}
-
-.match-round-map-choices [aria-pressed='true'] {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.match-round-map-workspace {
-  container-type: inline-size;
-  min-width: 0;
-}
-
 .match-round-map-card {
-  max-width: 18rem;
+  width: min(100%, 18rem);
 }
 
-.match-round-map-card > .match-button {
-  display: block;
-  width: 100%;
-  margin-block-start: -1px;
-  border-color: var(--map-card-border);
-}
-
-.match-round-map-card-note {
-  margin: 0 0 0.35rem;
-}
-
-.match-round-standard-map {
-  display: grid;
-  grid-template-columns: minmax(0, 6rem) minmax(0, 12rem);
-  align-items: start;
-  gap: 0.75rem;
-}
-
-.match-round-map-summary dt {
-  font-weight: 700;
-}
-
-.match-round-map-summary dd {
-  margin-block-start: 0.35rem;
-}
-
-.match-round-map-size {
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.match-round-map-save {
+.round-editor-map,
+.tournament-tools {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
-@media (max-width: 600px) {
-  .match-round-parameters,
-  .match-round-map-section {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.tournament-tools {
+  border: 1px solid #d7d2d4;
+  padding: 0.65rem 1rem;
+  margin: 0;
+}
+
+.tournament-tools legend {
+  font-weight: 700;
+  padding-inline: 0.25rem;
+}
+
+.tournament-tools summary {
+  cursor: pointer;
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.tournament-tools details .match-actions {
+  align-items: end;
+  margin-top: 0.5rem;
+}
+
+.tournament-tools .number-field {
+  max-width: 7rem;
+}
+
+.tournament-tools .plan-check {
+  margin-inline-start: auto;
+}
+
+.match-round-map-layout > .plan-fields {
+  min-width: 0;
+  padding: 0;
 }
 
 .match-review {
@@ -2074,4 +2032,22 @@
   .plan-scoring {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.tournament-tools > .match-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.tournament-tools > .match-controls h3 {
+  display: none;
+}
+
+.match-lobby:has(.tournament-tools) > .match-setup-column {
+  grid-column: 1 / -1;
 }

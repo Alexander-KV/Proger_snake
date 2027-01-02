@@ -53,10 +53,12 @@ export default function PreparationClock({
 }
 
 export function PausedPreparationClock({
+  isBreak = false,
   remaining,
   roundLabel,
   navigation,
 }: {
+  isBreak?: boolean
   remaining: number
   roundLabel: string
   navigation?: ReactNode
@@ -65,9 +67,10 @@ export function PausedPreparationClock({
     <ClockFace
       roundLabel={roundLabel}
       navigation={navigation}
-      label="Подготовка на паузе"
+      isBreak={isBreak}
+      label={isBreak ? 'Перерыв на паузе' : 'Подготовка на паузе'}
       seconds={Math.max(0, Math.ceil(remaining))}
-      timeLabel="До конца подготовки осталось"
+      timeLabel={isBreak ? 'Остаток перерыва' : 'До конца подготовки осталось'}
       showTimeLabel
     />
   )

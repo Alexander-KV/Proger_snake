@@ -16,11 +16,13 @@ from backend import game
 from backend.auth import find_session, session_key
 from backend.matches import (
     MatchError,
+    RoundTarget,
     Subscription,
     active_rounds,
     advance_round,
     load_online_turn,
     mutate,
+    read_round_settings,
     save_online_turn,
     snapshot,
 )
@@ -37,6 +39,9 @@ class Message(BaseModel):
         "next_round",
         "finish_match",
         "update_round_settings",
+        "get_round_settings",
+        "change_timer",
+        "plan_pause",
         "join_match",
         "leave_match",
         "close_match",
@@ -301,6 +306,14 @@ class MatchSocket:
                 return self.view(db, peer.team_id, view), view, None
             if message.type == "unsubscribe":
                 return {}, None, None
+            if message.type == "get_round_settings":
+                return (
+                    read_round_settings(
+                        db, peer.team_id, RoundTarget.model_validate(message.payload)
+                    ),
+                    None,
+                    None,
+                )
             return mutate(
                 db, peer.team_id, message.type, message.payload, message.request_id
             )
@@ -338,6 +351,11 @@ class MatchSocket:
             return
 
         value, detail, next_at = outcome
+        if message.type == "get_round_settings":
+            peer.send(
+                {"type": "result", "request_id": message.request_id, "payload": value}
+            )
+            return
         if message.type in ("subscribe", "unsubscribe"):
             peer.view = detail
             peer.subscription_id = message.request_id if detail else None
@@ -368,6 +386,7 @@ class MatchSocket:
         if detail and message.type != "update_round_settings":
             if message.type in (
                 "start_preparation",
+                "change_timer",
                 "next_round",
                 "start_match_early",
                 "pause_preparation",

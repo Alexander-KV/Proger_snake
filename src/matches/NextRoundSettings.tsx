@@ -1,258 +1,252 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { useToast } from '../components/useToast'
 import NumberField from '../components/NumberField'
-import { MapCard, MapLibrary } from '../maps/MapLibrary'
-import MapEditor from '../maps/MapEditor'
-import {
-  snakeLimit,
-  standardBoardSizes,
-  type PreparedMap,
-} from '../training/api'
-import type { MatchLobbyData } from './socket'
+import { MapCard } from '../maps/MapLibrary'
+import { AppleFields, RoundMap } from './RoundPlanner'
+import { appleCount, mapTitle, roundProblem, type Round } from './roundPlan'
+import { intervals } from './rules'
+import type { MatchLobbyData, MatchSocket, RoundSettings } from './socket'
 
-function roundSettings(
-  map: PreparedMap | null,
-  size: number,
-  ticks?: number | '',
-  minutes?: number | '',
-) {
-  return {
-    map_draft: map?.draft ?? null,
-    map_name: map?.name || undefined,
-    board_size: map ? undefined : size,
-    tick_limit: ticks,
-    preparation_minutes: minutes,
-  }
+type Props = {
+  data: MatchLobbyData
+  socket: MatchSocket
+  disabled: boolean
+  first: number
+  onSave: (settings: object) => Promise<boolean>
 }
 
-export default function NextRoundSettings({
+export default function NextRoundSettings(props: Props) {
+  const { first, data } = props
+  const [selected, setSelected] = useState(first)
+  const number = Math.max(first, selected)
+  const revision = data.round_schedule[number - 1].revision ?? 0
+  return (
+    <section className="match-round-map-layout">
+      <div className="plan-fields">
+        <label>
+          Настройки раунда
+          <select
+            aria-label="Номер раунда"
+            value={number}
+            onChange={(event) => setSelected(Number(event.target.value))}
+          >
+            {data.round_schedule.map(
+              (entry, i) =>
+                i + 1 >= first && (
+                  <option value={i + 1} key={i}>
+                    Раунд {i + 1} · {entry.map_name || 'Стандартная карта'}
+                  </option>
+                ),
+            )}
+          </select>
+        </label>
+      </div>
+      <RoundEditor
+        key={[number, revision].join('-')}
+        {...props}
+        number={number}
+      />
+    </section>
+  )
+}
+
+function RoundEditor({
   data,
+  number,
+  socket,
   disabled,
   onSave,
-}: {
-  data: MatchLobbyData
-  disabled: boolean
-  onSave: (settings: object) => Promise<boolean>
-}) {
-  const [panel, setPanel] = useState<
-    'standard' | 'selected' | 'preview' | 'library' | 'create' | 'edit'
-  >(data.editable_map ? 'selected' : 'standard')
-  const [map, setMap] = useState<PreparedMap | null>(data.editable_map)
-  const [editSource, setEditSource] = useState<PreparedMap>()
-  const boardSizes = standardBoardSizes.filter(
-    (value) => snakeLimit(value, value) >= data.capacity,
-  )
-  const [size, setSize] = useState(
-    boardSizes.includes(data.board_size)
-      ? data.board_size
-      : boardSizes.includes(24)
-        ? 24
-        : boardSizes[0],
-  )
-  const [ticks, setTicks] = useState<number | ''>(data.tick_limit)
-  const [minutes, setMinutes] = useState<number | ''>(data.preparation_minutes)
-  const [savedSettings, setSavedSettings] = useState<string>()
+}: Props & { number: number }) {
   const notify = useToast()
-
-  const mapOnly = data.status !== 'break'
-  const canSave = panel === 'standard' || panel === 'preview'
-  const displayedMap = panel === 'selected' ? data.editable_map : map
-  const settings = roundSettings(
-    map,
-    size,
-    mapOnly ? undefined : ticks,
-    mapOnly ? undefined : minutes,
-  )
-  const settingsKey = JSON.stringify(settings)
-  const initialSettingsKey = JSON.stringify(
-    roundSettings(
-      data.editable_map,
-      data.board_size,
-      mapOnly ? undefined : data.tick_limit,
-      mapOnly ? undefined : data.preparation_minutes,
-    ),
-  )
-  const dirty = settingsKey !== (savedSettings ?? initialSettingsKey)
-
-  function selectMap(value: PreparedMap | undefined) {
-    setMap(value ?? null)
-    setPanel(value ? 'preview' : 'standard')
+  const [initial, setInitial] = useState<RoundSettings>()
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [changes, setChanges] = useState<Partial<Round>>({})
+  const [choosing, setChoosing] = useState(false)
+  const id = data.id
+  useEffect(() => {
+    let current = true
+    socket
+      .send('get_round_settings', { match_id: id, round_number: number })
+      .then(({ settings }) => {
+        if (!settings) throw new Error('Нет настроек раунда.')
+        if (current) setInitial(settings)
+      })
+      .catch((failure: Error) => {
+        if (current) setError(failure.message)
+      })
+    return () => {
+      current = false
+    }
+  }, [socket, id, number, attempt])
+  if (error)
+    return (
+      <div role="alert">
+        {error}{' '}
+        <button
+          type="button"
+          className="match-link"
+          onClick={() => {
+            setError('')
+            setAttempt(attempt + 1)
+          }}
+        >
+          Повторить
+        </button>
+      </div>
+    )
+  if (!initial) return <p role="status">Загружаем настройки…</p>
+  const preparing = number === data.round_number && data.status !== 'waiting'
+  const editPause =
+    number > 1 &&
+    !preparing &&
+    !(data.status === 'break' && number === data.round_number + 1)
+  const round: Round = {
+    ...initial,
+    normal: initial.food?.normal ?? appleCount(initial.map, 'normal'),
+    gold: initial.food?.gold ?? appleCount(initial.map, 'gold'),
+    randomize: initial.food?.randomize ?? false,
+    replenish: initial.food?.replenish ?? true,
+    ...changes,
   }
-
+  function change(values: Partial<Round>) {
+    setChanges((previous) => ({ ...previous, ...values }))
+  }
+  if (choosing)
+    return (
+      <div className="round-planner">
+        <RoundMap
+          round={round}
+          capacity={data.capacity}
+          close={() => setChoosing(false)}
+          choose={(map) => {
+            change({
+              map,
+              normal: appleCount(map, 'normal'),
+              gold: appleCount(map, 'gold'),
+            })
+            setChoosing(false)
+          }}
+        />
+      </div>
+    )
+  const problem = roundProblem(round, data.capacity, number - 1)
+  const dirty = Object.keys(changes).length > 0
+  const custom = typeof round.map !== 'number' ? round.map : null
   return (
     <form
       className="match-round-map-layout"
       onSubmit={async (event) => {
         event.preventDefault()
-        if (
-          !canSave ||
-          !dirty ||
-          disabled ||
-          (!mapOnly && (ticks === '' || minutes === ''))
-        )
-          return
-        if (await onSave(settings)) {
-          setSavedSettings(settingsKey)
-          setPanel('selected')
-          notify(
-            mapOnly ? 'Карта сохранена.' : 'Настройки раунда сохранены.',
-            'success',
-          )
-        }
+        if (disabled || problem || !dirty) return
+        const saved = await onSave({
+          round_number: number,
+          revision: initial.revision,
+          map_draft: custom?.draft ?? null,
+          map_name: custom?.name || undefined,
+          board_size: custom ? undefined : round.map,
+          tick_limit: preparing ? undefined : round.ticks,
+          preparation_minutes: preparing ? undefined : round.preparation,
+          break_before_minutes: editPause ? round.pause : undefined,
+          interval_ms: preparing ? undefined : round.interval,
+          food: {
+            normal: round.normal,
+            gold: round.gold,
+            randomize: round.randomize,
+            replenish: round.replenish,
+          },
+        })
+        if (saved)
+          notify('Настройки раунда ' + number + ' сохранены.', 'success')
       }}
     >
-      <h2 className="match-round-map-title">
-        {mapOnly ? 'Карта' : 'Настройки'} раунда{' '}
-        {data.round_number + (mapOnly ? 0 : 1)}
-      </h2>
-      {!mapOnly && (
-        <fieldset
-          className="match-settings match-round-parameters"
-          disabled={disabled || panel === 'selected'}
+      <div className="round-editor-map">
+        {custom ? (
+          <div className="match-round-map-card">
+            <MapCard map={custom} />
+          </div>
+        ) : (
+          <strong>{mapTitle(round.map)}</strong>
+        )}
+        <button
+          type="button"
+          className="match-button"
+          disabled={disabled}
+          onClick={() => setChoosing(true)}
         >
+          Заменить карту
+        </button>
+      </div>
+      {!preparing && (
+        <fieldset className="plan-fields" disabled={disabled}>
+          <NumberField
+            label="Подготовка, мин."
+            min={1}
+            max={120}
+            required
+            value={round.preparation}
+            onValueChange={(preparation) => change({ preparation })}
+          />
+          {editPause && (
+            <NumberField
+              label="Перерыв до раунда, мин."
+              min={0}
+              max={120}
+              required
+              value={round.pause}
+              onValueChange={(pause) => change({ pause })}
+            />
+          )}
           <NumberField
             label="Лимит тактов"
             min={1}
             max={1000}
             required
-            value={ticks}
-            onValueChange={setTicks}
+            value={round.ticks}
+            onValueChange={(ticks) => change({ ticks })}
           />
-          <NumberField
-            label="Доработка алгоритмов, мин."
-            min={1}
-            max={120}
-            required
-            value={minutes}
-            onValueChange={setMinutes}
-          />
+          <label>
+            Такт, мс
+            <select
+              value={round.interval}
+              onChange={(event) =>
+                change({ interval: Number(event.target.value) })
+              }
+            >
+              {intervals.map((ms) => (
+                <option key={ms}>{ms}</option>
+              ))}
+            </select>
+          </label>
         </fieldset>
       )}
-      <section className="match-round-map-section" aria-label="Настройка карты">
-        <fieldset
-          className="match-round-map-choices"
-          disabled={disabled}
-          aria-label="Выбор карты"
-        >
-          <button
-            type="button"
-            className="match-button"
-            aria-pressed={panel === 'standard'}
-            onClick={() => selectMap(undefined)}
-          >
-            Стандартная карта
-          </button>
-          <button
-            type="button"
-            className="match-button"
-            aria-pressed={panel === 'library'}
-            onClick={() => setPanel('library')}
-          >
-            Мои карты
-          </button>
-          <button
-            type="button"
-            className="match-button"
-            aria-pressed={panel === 'create'}
-            onClick={() => setPanel('create')}
-          >
-            Создать карту
-          </button>
-          <button
-            type="button"
-            className="match-button"
-            aria-pressed={panel === 'selected'}
-            onClick={() => setPanel('selected')}
-          >
-            Выбранная карта
-          </button>
-        </fieldset>
-        <div className="match-round-map-workspace">
-          {panel === 'create' || panel === 'edit' ? (
-            <MapEditor
-              key={panel}
-              mode="match"
-              initial={panel === 'edit' ? editSource : undefined}
-              capacity={data.capacity}
-              onApply={selectMap}
-            />
-          ) : panel === 'library' ? (
-            <MapLibrary capacity={data.capacity} onSelect={selectMap} />
-          ) : displayedMap ? (
-            <div className="match-round-map-card">
-              {panel === 'preview' && dirty && (
-                <p className="match-muted match-round-map-card-note">
-                  Карта ещё не сохранена
-                </p>
-              )}
-              <MapCard map={displayedMap} />
-              <button
-                type="button"
-                className="match-button"
-                disabled={disabled}
-                onClick={() => {
-                  setEditSource(displayedMap)
-                  setPanel('edit')
-                }}
-              >
-                Редактировать карту
-              </button>
-            </div>
-          ) : (
-            <div className="match-round-standard-map">
-              <div
-                className="map-grid"
-                aria-hidden="true"
-                style={
-                  {
-                    '--map-width':
-                      panel === 'selected' ? data.board_size : size,
-                    '--map-height':
-                      panel === 'selected'
-                        ? (data.board_height ?? data.board_size)
-                        : size,
-                  } as CSSProperties
-                }
-              />
-              {panel === 'selected' ? (
-                <dl className="match-round-map-summary">
-                  <dt>Стандартная карта</dt>
-                  <dd>
-                    {data.board_size} × {data.board_height ?? data.board_size}
-                  </dd>
-                </dl>
-              ) : (
-                <fieldset
-                  className="match-settings match-round-map-size"
-                  disabled={disabled}
-                >
-                  <label>
-                    <span>Размер карты</span>
-                    <select
-                      value={size}
-                      onChange={(event) => setSize(Number(event.target.value))}
-                    >
-                      {boardSizes.map((value) => (
-                        <option key={value} value={value}>
-                          {value} × {value}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </fieldset>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-      <div className="match-round-map-save">
+      <fieldset className="plan-food" disabled={disabled}>
+        <legend>Яблоки</legend>
+        <AppleFields round={round} change={change} />
+      </fieldset>
+      {problem && (
+        <p role="alert" className="match-error">
+          {problem}
+        </p>
+      )}
+      <div className="match-actions">
         <button
           type="submit"
           className="match-button is-primary"
-          disabled={disabled || !dirty || !canSave}
+          disabled={disabled || !!problem || !dirty}
         >
-          {mapOnly ? 'Сохранить карту' : 'Сохранить настройки'}
+          Сохранить настройки
         </button>
+        {dirty && (
+          <button
+            type="button"
+            className="match-button"
+            disabled={disabled}
+            onClick={() => setChanges({})}
+          >
+            Отменить изменения
+          </button>
+        )}
       </div>
     </form>
   )

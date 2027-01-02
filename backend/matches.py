@@ -80,8 +80,13 @@ def round_rules(match: Match) -> dict | None:
     return {**(match.rules or {}), "interval_ms": entry["interval_ms"]}
 
 
-def round_map(match: Match) -> tuple[int, dict | None]:
-    index = match.round_number if match.status == "break" else match.round_number - 1
+def editable_index(match: Match) -> int:
+    return match.round_number if match.status == "break" else match.round_number - 1
+
+
+def round_map(match: Match, index: int | None = None) -> tuple[int, dict | None]:
+    if index is None:
+        index = editable_index(match)
     entry = round_schedule(match)[index]
     if draft := entry.get("map_draft"):
         return draft["config"]["width"], {**draft, "name": entry.get("map_name")}
@@ -125,14 +130,15 @@ def validate_round_map(
         raise MatchError("invalid_map", prefix + str(exc)) from exc
 
 
-def match_tick_limit(match: Match) -> int:
-    index = match.round_number if match.status == "break" else match.round_number - 1
+def match_tick_limit(match: Match, index: int | None = None) -> int:
+    if index is None:
+        index = editable_index(match)
     limit = round_schedule(match)[index].get("tick_limit")
     if limit is not None:
         return limit
     if match.tick_limit is not None:
         return match.tick_limit
-    _, draft = round_map(match)
+    _, draft = round_map(match, index)
     if draft is not None:
         return draft["config"].get("tick_limit", game.MAX_TICKS)
     return game.MAX_TICKS
@@ -197,7 +203,30 @@ class MatchTarget(BaseModel):
     invited: bool = False
 
 
+RoundNumber = Annotated[StrictInt, Field(ge=1, le=20)]
+
+
+class RoundTarget(MatchTarget):
+    round_number: RoundNumber
+
+
+class PlanPause(RoundTarget):
+    enabled: bool
+
+
+class ChangeTimer(RoundTarget):
+    phase: Literal["preparing", "preparation_paused", "break"]
+    operation: Literal["add", "set", "pause", "resume"]
+    minutes: Minutes | None = None
+    expected_seconds: float
+
+
 class UpdateRoundSettings(MatchTarget):
+    round_number: RoundNumber | None = None
+    revision: Annotated[StrictInt, Field(ge=0)] | None = None
+    food: FoodSettings | None = None
+    interval_ms: TickInterval | None = None
+    break_before_minutes: Annotated[StrictInt, Field(ge=0, le=120)] | None = None
     map_draft: MapDraft | None
     map_name: MatchName | None = None
     board_size: BoardSize | None = None
@@ -560,8 +589,13 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
             {k: v for k, v in entry.items() if k != "map_draft"} for entry in schedule
         ],
         "round_results": archived,
+        "break_remaining_seconds": game_data.get("break_remaining_seconds")
+        if match.status == "break"
+        else None,
         "break_ends_at": round_data.next_at
-        if match.status == "break" and round_data
+        if match.status == "break"
+        and round_data
+        and game_data.get("break_remaining_seconds") is None
         else None,
         "editable_map": {
             "draft": {key: value for key, value in draft.items() if key != "name"},
@@ -763,6 +797,13 @@ def complete_round(db: Session, match: Match, pending: MatchRound, now: float):
             )
         )
         break_minutes = schedule[match.round_number]["break_before_minutes"]
+        if schedule[match.round_number - 1].get("pause_after"):
+            match.status = "break"
+            pending.game = {
+                **pending.game,
+                "break_remaining_seconds": 60 * break_minutes,
+            }
+            return None
         if break_minutes == 0:
             begin_next_round(match, pending, now)
         else:
@@ -890,6 +931,9 @@ def active_rounds(db: Session) -> list[tuple[int, float]]:
             .join(Match, Match.id == MatchRound.match_id)
             .where(
                 Match.status.in_(("countdown", "preparing", "running", "break")),
+                func.json_extract(MatchRound.game, "$.break_remaining_seconds").is_(
+                    None
+                ),
                 func.json_extract(MatchRound.game, "$.countdown_remaining_seconds").is_(
                     None
                 ),
@@ -909,7 +953,7 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
         "break",
     ):
         return None, False, False
-    if (
+    if round_data.game.get("break_remaining_seconds") is not None or (
         match.status == "countdown"
         and round_data.game.get("countdown_remaining_seconds") is not None
     ):
@@ -1191,6 +1235,163 @@ def select_skin(db: Session, team_id: int, data: SelectSkin) -> bool:
     return True
 
 
+def managed_match(db: Session, team_id: int, match_id: int) -> Match:
+    match = require_match(db, match_id)
+    if (
+        team_id != match.organizer_team_id
+        or db.get_one(Team, team_id).role != "organizer"
+    ):
+        raise MatchError("forbidden", "Настройки доступны только организатору.")
+    return match
+
+
+def change_timer(db: Session, match: Match, data: ChangeTimer) -> float | None:
+    if match.status != data.phase or match.round_number != data.round_number:
+        raise MatchError("phase_changed", "Этап уже сменился.")
+    pending = db.get_one(MatchRound, data.match_id)
+    now = time()
+    on_break = match.status == "break"
+    key = "break_remaining_seconds" if on_break else "preparation_remaining_seconds"
+    remaining = pending.game.get(key)
+    paused = remaining is not None
+    expected = remaining if paused else pending.next_at
+    if expected != data.expected_seconds or (not paused and pending.next_at <= now):
+        raise MatchError("timer_changed", "Время уже изменилось. Проверьте таймер.")
+    if data.operation == "pause" and on_break and not paused:
+        pending.game = {**pending.game, key: pending.next_at - now}
+        return None
+    if data.operation == "resume" and on_break and paused:
+        if remaining == 0:
+            begin_next_round(match, pending, now)
+        else:
+            pending.game = {k: v for k, v in pending.game.items() if k != key}
+            pending.next_at = now + remaining
+        return pending.next_at
+    if data.minutes is None or not (
+        data.operation == "add" or (on_break and data.operation == "set")
+    ):
+        raise MatchError("invalid_timer", "Проверьте действие и время.")
+    seconds = data.minutes * 60
+    if data.operation == "add":
+        seconds += remaining if paused else pending.next_at - now
+    if paused:
+        pending.game = {**pending.game, key: seconds}
+        return None
+    pending.next_at = now + seconds
+    return pending.next_at
+
+
+def check_round_access(db: Session, match: Match, index: int):
+    current = match.round_number - 1
+    if match.status in ("finished", "closed") or not current <= index < len(
+        round_schedule(match)
+    ):
+        raise MatchError(
+            "round_settings_closed", "Этот раунд недоступен для изменения."
+        )
+    if index == current and match.status not in (
+        "waiting",
+        "preparing",
+        "preparation_paused",
+    ):
+        raise MatchError("round_settings_closed", "Раунд уже начался.")
+    if index == editable_index(match) and match.status in ("preparing", "break"):
+        pending = db.get_one(MatchRound, match.id)
+        if (
+            pending.game.get("break_remaining_seconds") is None
+            and pending.next_at <= time()
+        ):
+            raise MatchError("round_settings_closed", "Время настройки раунда истекло.")
+
+
+def read_round_settings(db: Session, team_id: int, target: RoundTarget) -> dict:
+    match = managed_match(db, team_id, target.match_id)
+    index = target.round_number - 1
+    check_round_access(db, match, index)
+    entry = round_schedule(match)[index]
+    size, draft = round_map(match, index)
+    rules = MatchRules.model_validate(match.rules or {})
+    return {
+        "id": target.match_id,
+        "settings": {
+            "revision": entry.get("revision", 0),
+            "preparation": entry["preparation_minutes"],
+            "pause": entry.get("break_before_minutes") or 0,
+            "interval": entry.get("interval_ms") or rules.interval_ms,
+            "ticks": match_tick_limit(match, index),
+            "map": {
+                "draft": {key: value for key, value in draft.items() if key != "name"},
+                "name": draft.get("name"),
+                "arena": arena_view(materialize_map(MapDraft.model_validate(draft))),
+            }
+            if draft
+            else size,
+            "food": entry.get("food"),
+        },
+    }
+
+
+def update_round_settings(db: Session, match: Match, data: UpdateRoundSettings):
+    if data.round_number is None and match.status not in MAP_EDITABLE_STATUSES:
+        raise MatchError("round_settings_closed", "Выберите предстоящий раунд.")
+    index = data.round_number - 1 if data.round_number else editable_index(match)
+    check_round_access(db, match, index)
+    schedule = [dict(entry) for entry in round_schedule(match)]
+    entry = schedule[index]
+    if data.revision is not None and data.revision != entry.get("revision", 0):
+        raise MatchError(
+            "settings_changed", "Настройки уже изменились. Откройте раунд заново."
+        )
+    if (
+        index == match.round_number - 1
+        and match.status != "waiting"
+        and any(
+            value is not None
+            for value in (data.tick_limit, data.preparation_minutes, data.interval_ms)
+        )
+    ):
+        raise MatchError(
+            "no_break",
+            "Измените время будущего раунда во время перерыва или до подготовки.",
+        )
+    if data.break_before_minutes is not None and (
+        index == 0
+        or index < match.round_number
+        or (match.status == "break" and index == match.round_number)
+    ):
+        raise MatchError("break_started", "Этот перерыв уже начался или отсутствует.")
+    rules = MatchRules.model_validate(match.rules or {})
+    if data.interval_ms and rules.accelerating and data.interval_ms <= rules.minimum_ms:
+        raise MatchError(
+            "invalid_speed", "Начальный интервал должен быть больше конечного."
+        )
+    if data.food is not None:
+        entry["food"] = data.food.model_dump()
+    validate_round_map(
+        match.capacity,
+        data.board_size,
+        data.map_draft,
+        FoodSettings.model_validate(entry["food"]) if entry.get("food") else None,
+        index + 1,
+    )
+    entry.update(
+        map_draft=data.map_draft.model_dump(mode="json") if data.map_draft else None,
+        map_name=data.map_name,
+        board_size=None if data.map_draft else data.board_size,
+        revision=entry.get("revision", 0) + 1,
+    )
+    for field in (
+        "tick_limit",
+        "preparation_minutes",
+        "interval_ms",
+        "break_before_minutes",
+    ):
+        value = getattr(data, field)
+        if value is not None:
+            entry[field] = value
+    match.round_schedule = schedule
+
+
 def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
     model = {
         "create_match": CreateMatch,
@@ -1199,6 +1400,8 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         "select_skin": SelectSkin,
         "rename_version": RenameVersion,
         "update_round_settings": UpdateRoundSettings,
+        "change_timer": ChangeTimer,
+        "plan_pause": PlanPause,
     }.get(action, MatchTarget)
     data = model.model_validate(payload)
     db.execute(text("BEGIN IMMEDIATE"))
@@ -1210,55 +1413,27 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
         match_id = data.match_id
         if isinstance(data, (SubmitVersion, SelectVersion)):
             changed = change_version(db, team_id, data, key)
-        elif isinstance(data, UpdateRoundSettings):
-            match = require_match(db, match_id)
-            if (
-                team_id != match.organizer_team_id
-                or db.get_one(Team, team_id).role != "organizer"
-            ):
-                raise MatchError("forbidden", "Настройки доступны только организатору.")
-            if match.status not in MAP_EDITABLE_STATUSES or (
-                match.status != "preparation_paused"
-                and db.get_one(MatchRound, match_id).next_at <= time()
-            ):
-                raise MatchError(
-                    "round_settings_closed",
-                    "Карту можно менять во время перерыва или подготовки.",
-                )
-            if match.status != "break" and (
-                data.tick_limit is not None or data.preparation_minutes is not None
-            ):
-                raise MatchError(
-                    "no_break",
-                    "Лимит тактов и время подготовки можно менять во время перерыва.",
-                )
-            schedule = [dict(entry) for entry in round_schedule(match)]
-            index = (
-                match.round_number
-                if match.status == "break"
-                else match.round_number - 1
-            )
-            upcoming = schedule[index]
-            food = upcoming.get("food")
-            validate_round_map(
-                match.capacity,
-                data.board_size,
-                data.map_draft,
-                FoodSettings.model_validate(food) if food else None,
-                index + 1,
-            )
-            upcoming.update(
-                map_draft=data.map_draft.model_dump(mode="json")
-                if data.map_draft
-                else None,
-                map_name=data.map_name,
-                board_size=None if data.map_draft else data.board_size,
-            )
-            if data.tick_limit is not None:
-                upcoming["tick_limit"] = data.tick_limit
-            if data.preparation_minutes is not None:
-                upcoming["preparation_minutes"] = data.preparation_minutes
-            match.round_schedule = schedule
+        elif isinstance(data, (ChangeTimer, PlanPause, UpdateRoundSettings)):
+            match = managed_match(db, team_id, match_id)
+            if isinstance(data, ChangeTimer):
+                next_at = change_timer(db, match, data)
+                db.commit()
+                return match_id, True, next_at
+            if isinstance(data, PlanPause):
+                schedule = [dict(entry) for entry in round_schedule(match)]
+                if (
+                    match.status
+                    not in ("preparing", "preparation_paused", "countdown", "running")
+                    or match.round_number != data.round_number
+                    or data.round_number >= len(schedule)
+                ):
+                    raise MatchError(
+                        "pause_closed", "Пауза после этого раунда недоступна."
+                    )
+                schedule[data.round_number - 1]["pause_after"] = data.enabled
+                match.round_schedule = schedule
+            else:
+                update_round_settings(db, match, data)
             changed = True
         elif isinstance(data, SelectSkin):
             changed = select_skin(db, team_id, data)

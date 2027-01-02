@@ -58,7 +58,7 @@ export function AppleFields({
   )
 }
 
-function RoundMap({
+export function RoundMap({
   round,
   capacity,
   choose,

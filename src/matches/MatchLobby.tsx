@@ -8,6 +8,7 @@ import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import MatchArena from './MatchArena'
 import MatchRoundArena from './MatchRoundArena'
 import MatchControls from './MatchControls'
+import TournamentControls from './TournamentControls'
 import NextRoundSettings from './NextRoundSettings'
 import MatchGuide from './MatchGuide'
 import MatchInvitation from './MatchInvitation'
@@ -97,6 +98,8 @@ function MatchLobbyContent({
       | 'select_skin'
       | 'next_round'
       | 'finish_match'
+      | 'plan_pause'
+      | 'change_timer'
       | 'update_round_settings',
     payload: object = {},
   ) {
@@ -203,7 +206,9 @@ function MatchLobbyContent({
   const separateHistory =
     (archived !== undefined || (data.rules.championship && !waiting)) &&
     !participantPreparing
-  const canEditMap = isOrganizer && (onBreak || organizerPreparing || paused)
+  const firstEditable = data.round_number + (waiting || preparing ? 0 : 1)
+  const canEditMap =
+    isOrganizer && !finished && firstEditable <= data.round_schedule.length
   const lobbyTabs = (
     [
       ['lobby', waiting ? 'Общее' : 'Матч', true],
@@ -211,7 +216,7 @@ function MatchLobbyContent({
       ['share', 'Поделиться', waiting],
       ['help', 'Справка', waiting],
       ['history', 'История раундов', separateHistory],
-      ['map', 'Настроить карту', canEditMap],
+      ['map', 'Настройки раундов', canEditMap],
       ['share', 'Поделиться', canShareBroadcast],
       [
         'statistics',
@@ -248,7 +253,9 @@ function MatchLobbyContent({
         </button>
       </div>
       <p className="match-muted">
-        По окончании перерыва начнётся доработка алгоритмов.
+        {data.break_remaining_seconds != null
+          ? 'Следующий раунд завершит паузу и сразу запустит подготовку.'
+          : 'По окончании перерыва начнётся доработка алгоритмов.'}
       </p>
     </section>
   )
@@ -268,7 +275,6 @@ function MatchLobbyContent({
       {archived ? (
         <ArchivedRound
           key={archived.number}
-          afterResults={breakManagement}
           data={{
             ...data,
             ...archived,
@@ -280,29 +286,30 @@ function MatchLobbyContent({
       )}
     </>
   )
+  const organizerControls = isOrganizer && !finished && !onBreak && (
+    <MatchControls
+      data={data}
+      disabled={busy || !online}
+      onStart={() => {
+        preparationDialog.current?.showModal()
+      }}
+      onStartEarly={() => {
+        earlyStartDialog.current?.showModal()
+      }}
+      onPausePreparation={() => {
+        pausePreparationDialog.current?.showModal()
+      }}
+      onResumePreparation={() => void act('resume_preparation')}
+      onCancelCountdown={() => void act('cancel_countdown')}
+      onResumeCountdown={() => void act('resume_countdown')}
+      onCancelMatch={() => {
+        dialog.current?.showModal()
+      }}
+    />
+  )
   const matchManagement = (
     <>
-      {isOrganizer && !finished && !onBreak && (
-        <MatchControls
-          data={data}
-          disabled={busy || !online}
-          onStart={() => {
-            preparationDialog.current?.showModal()
-          }}
-          onStartEarly={() => {
-            earlyStartDialog.current?.showModal()
-          }}
-          onPausePreparation={() => {
-            pausePreparationDialog.current?.showModal()
-          }}
-          onResumePreparation={() => void act('resume_preparation')}
-          onCancelCountdown={() => void act('cancel_countdown')}
-          onResumeCountdown={() => void act('resume_countdown')}
-          onCancelMatch={() => {
-            dialog.current?.showModal()
-          }}
-        />
-      )}
+      {waiting && organizerControls}
       {canJoinByInvite && !isParticipant && waiting && (
         <button
           className="match-button is-primary"
@@ -396,8 +403,8 @@ function MatchLobbyContent({
         </div>
         <div>
           <dt>
-            {participantPreparing
-              ? 'Подготовка'
+            {preparing
+              ? 'Подготовка по расписанию'
               : 'Время на написание алгоритмов'}
           </dt>
           <dd>{data.preparation_minutes} мин.</dd>
@@ -529,9 +536,7 @@ function MatchLobbyContent({
             >
               К матчам
             </button>
-          ) : (
-            breakManagement
-          )
+          ) : null
         }
       />
       {roundNotices}
@@ -550,10 +555,15 @@ function MatchLobbyContent({
     >
       <div className="match-overview-band match-round-section">
         <div className="match-overview-context">
-          {paused && (
+          {(paused || data.break_remaining_seconds != null) && (
             <PausedPreparationClock
+              isBreak={onBreak}
               navigation={matchNavigation}
-              remaining={data.preparation_remaining_seconds ?? 0}
+              remaining={
+                data.break_remaining_seconds ??
+                data.preparation_remaining_seconds ??
+                0
+              }
               roundLabel={roundLabel}
             />
           )}
@@ -573,7 +583,9 @@ function MatchLobbyContent({
               className="match-setup-panel match-round-section"
               aria-labelledby="match-overview-title"
             >
-              {deadline === null && matchNavigation}
+              {deadline === null &&
+                data.break_remaining_seconds == null &&
+                matchNavigation}
               <h2
                 id="match-overview-title"
                 tabIndex={-1}
@@ -630,6 +642,11 @@ function MatchLobbyContent({
               : data.tick_duration_ms
           }
         />
+      )}
+      {isOrganizer && !waiting && !finished && (
+        <TournamentControls data={data} disabled={busy || !online} act={act}>
+          {onBreak ? breakManagement : organizerControls}
+        </TournamentControls>
       )}
       {showLobbyNavigation && (
         <div className="match-view-tabs match-round-section match-lobby-navigation">
@@ -732,7 +749,8 @@ function MatchLobbyContent({
           {activeTab === 'map' && (
             <>
               <NextRoundSettings
-                key={onBreak ? 'break' : 'preparation'}
+                socket={socket}
+                first={firstEditable}
                 data={data}
                 disabled={busy || !online}
                 onSave={(settings) => act('update_round_settings', settings)}
@@ -816,7 +834,8 @@ function MatchLobbyContent({
           <MatchArena data={data} status={latency} />
         )}
 
-        {roundEnded ? null : separateTeams ? (
+        {roundEnded ||
+        (isOrganizer && !waiting && separateTeams) ? null : separateTeams ? (
           <div className="lobby-management">{matchManagement}</div>
         ) : participantPreparing ? (
           <Suspense fallback={<p role="status">Загружаем редактор…</p>}>

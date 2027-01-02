@@ -49,7 +49,10 @@
 | `pause_preparation`, `resume_preparation` | `{match_id}`, пауза и продолжение подготовки организатором |
 | `start_match_early` | `{match_id}`, организатор завершает активную подготовку досрочно |
 | `cancel_countdown`, `resume_countdown` | `{match_id}`, приостановка и продолжение стартового отсчёта организатором |
-| `update_round_settings` | `{match_id, map_draft, map_name?, board_size?, tick_limit?, preparation_minutes?}`, организатор меняет карту в перерыве, подготовке или на её паузе. Лимит тактов и время следующей подготовки меняются только в перерыве |
+| `get_round_settings` | `{match_id, round_number}`, вернуть организатору `id` и `settings` с полями `revision, preparation, pause, interval, ticks, map, food` |
+| `update_round_settings` | `{match_id, round_number?, revision?, map_draft, map_name?, board_size?, food?, tick_limit?, interval_ms?, preparation_minutes?, break_before_minutes?}`, сохранить настройки выбранного раунда |
+| `plan_pause` | `{match_id, round_number, enabled}`, назначить или отменить паузу после текущего непоследнего раунда во время подготовки, отсчёта или игры |
+| `change_timer` | `{match_id, round_number, phase, expected_seconds, operation, minutes?}`, изменить таймер текущей подготовки или перерыва |
 | `next_round`, `finish_match` | `{match_id}`, начало следующей подготовки или завершение матча организатором в перерыве |
 | `submit_version` | `{match_id, source}` или `{match_id, blocks}` или `{match_id, model_id}`, участник отправляет ровно один разрешённый контроллер до дедлайна подготовки |
 | `rename_version` | `{match_id, version_id, name}`, участник переименовывает свою версию до дедлайна |
@@ -91,9 +94,22 @@
 (`accelerating: true`, `period` от 1 до 1000). При ускорении `minimum_ms`
 должен быть меньше общего и каждого индивидуального начального интервала.
 В лобби `rules` отражает текущий раунд. Во время перерыва `tick_limit`
-и `preparation_minutes` относятся к следующему раунду. Команда
-`update_round_settings` меняет эти два значения только для него. Изменение
-карты действует только на выбранный текущим этапом раунд.
+и `preparation_minutes` относятся к следующему раунду. Организатор
+передаёт номер с единицы и полученную версию `revision`. При её несовпадении
+сервер возвращает `settings_changed`. Без номера действует прежний выбор
+текущего раунда при подготовке и следующего при перерыве. Менять настройки
+можно для любого будущего раунда. Начавшийся перерыв меняют через таймер.
+Во время подготовки текущего раунда для него доступны только карта и еда.
+
+В `change_timer` поле `phase` совпадает со статусом `preparing`,
+`preparation_paused` или `break`. В `expected_seconds` передают исходное время
+окончания из снимка либо остаток в секундах на паузе. Устаревшие команды
+отклоняются. Операция `add` добавляет 1–120 целых минут. Только в перерыве
+можно задать остаток через `set` (1–120 минут), остановить отсчёт через
+`pause` и продолжить через `resume`. На паузе статус остаётся `break`,
+`break_ends_at` равен null, `break_remaining_seconds` хранит остаток.
+Флаг `pause_after` в расписании останавливает даже нулевой перерыв.
+В этом случае продолжение сразу открывает подготовку.
 
 В `update_round_settings` для стандартной карты передаётся `map_draft: null`
 и `board_size`. Для пользовательской карты передаётся её `map_draft`.
