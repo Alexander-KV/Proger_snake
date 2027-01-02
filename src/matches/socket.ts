@@ -76,6 +76,7 @@ export type RoundResult = Pick<
 
 export type MatchRules = {
   championship: boolean
+  scoring?: 'points'
   mode: 'survival' | 'score_attack'
   interval_ms: number
   accelerating: boolean
@@ -103,6 +104,8 @@ export type MatchLobbyData = MatchSummary & {
   round_schedule: {
     preparation_minutes: number
     break_before_minutes: number | null
+    tick_limit?: number | null
+    interval_ms?: 1000 | 750 | 500 | 300 | 250 | null
   }[]
   round_results: RoundResult[]
   break_ends_at: number | null

@@ -38,10 +38,14 @@ class Snake(BaseModel):
         return self.shield_until > tick
 
 
+TickInterval = Literal[1000, 750, 500, 300, 250]
+
+
 class MatchRules(BaseModel):
     championship: bool = False
+    scoring: Literal["points"] = "points"
     mode: Literal["survival", "score_attack"] = "survival"
-    interval_ms: Literal[1000, 750, 500, 300, 250] = 250
+    interval_ms: TickInterval = 250
     accelerating: bool = False
     period: int = Field(default=30, strict=True, ge=1, le=1000)
     minimum_ms: Literal[750, 500, 300, 250] = 250

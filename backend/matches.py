@@ -31,6 +31,7 @@ from backend.training.maps import MAX_SNAKES, MapDraft, materialize_map, snake_l
 from backend.training.state import (
     ArenaState,
     MatchRules,
+    TickInterval,
     arena_view,
     decode_state,
     encode_state,
@@ -40,11 +41,14 @@ MINIMUM_PLAYERS = 2
 FRAME_STRIDE = 1001
 MAP_EDITABLE_STATUSES = ("break", "preparing", "preparation_paused")
 Minutes = Annotated[StrictInt, Field(ge=1, le=120)]
+TickLimit = Annotated[StrictInt, Field(ge=1, le=1000)]
 
 
 class RoundScheduleEntry(BaseModel):
     preparation_minutes: Minutes
     break_before_minutes: Annotated[StrictInt, Field(ge=0, le=120)] | None = None
+    tick_limit: TickLimit | None = None
+    interval_ms: TickInterval | None = None
 
 
 def round_schedule(match: Match) -> list[dict]:
@@ -53,7 +57,18 @@ def round_schedule(match: Match) -> list[dict]:
     ]
 
 
+def round_rules(match: Match) -> dict | None:
+    entry = round_schedule(match)[match.round_number - 1]
+    if entry.get("interval_ms") is None:
+        return match.rules
+    return {**(match.rules or {}), "interval_ms": entry["interval_ms"]}
+
+
 def match_tick_limit(match: Match) -> int:
+    index = match.round_number if match.status == "break" else match.round_number - 1
+    limit = round_schedule(match)[index].get("tick_limit")
+    if limit is not None:
+        return limit
     if match.tick_limit is not None:
         return match.tick_limit
     if match.map_draft is not None:
@@ -76,7 +91,7 @@ class CreateMatch(BaseModel):
     board_size: Literal[16, 24, 32, 48, 64, 80, 100] | None = None
     map_draft: MapDraft | None = None
     preparation_minutes: Annotated[StrictInt, Field(ge=1, le=120)] = 10
-    tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
+    tick_limit: TickLimit | None = None
     allowed_controller_types: Annotated[
         list[ControllerType],
         Field(min_length=1, max_length=3),
@@ -124,7 +139,7 @@ class UpdateRoundSettings(MatchTarget):
     map_draft: MapDraft | None
     map_name: MatchName | None = None
     board_size: Literal[16, 24, 32, 48, 64, 80, 100] | None = None
-    tick_limit: Annotated[StrictInt, Field(ge=1, le=1000)] | None = None
+    tick_limit: TickLimit | None = None
     preparation_minutes: Minutes | None = None
 
 
@@ -416,7 +431,8 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         for result in results
     ]
     arena = arena_view(decode_state(game_data["state"])) if modern else None
-    rules = MatchRules.model_validate(match.rules or {})
+    active_rules = round_rules(match)
+    rules = MatchRules.model_validate(active_rules or {})
     completed = [entry["arena"] for entry in archived]
     if arena and match.status in ("break", "finished"):
         completed.append(arena)
@@ -450,7 +466,7 @@ def snapshot(db: Session, team_id: int, view: Subscription) -> dict:
         "server_time": time(),
         "round_started_at": game_data.get("started_at"),
         "tick_duration_ms": rules.duration(arena["tick"] if arena else 0)
-        if match.rules
+        if active_rules
         else game.TICK_SECONDS * 1000,
         "preparation_minutes": schedule[
             match.round_number - (0 if match.status == "break" else 1)
@@ -532,12 +548,14 @@ def create_match(
 ) -> tuple[int, bool]:
     require_role(db, team_id, "organizer")
     options = data.model_dump(mode="json")
-    if data.rules:
-        if data.rules.championship and len(data.round_schedule or []) > 5:
-            raise MatchError(
-                "invalid_rounds", "В чемпионате допускается до пяти раундов."
-            )
-        if data.rules.accelerating and data.rules.minimum_ms >= data.rules.interval_ms:
+    if data.rules and data.rules.accelerating:
+        intervals = [data.rules.interval_ms]
+        intervals.extend(
+            entry.interval_ms
+            for entry in data.round_schedule or []
+            if entry.interval_ms
+        )
+        if data.rules.minimum_ms >= min(intervals):
             raise MatchError(
                 "invalid_speed", "Для ускорения уменьшите конечный интервал."
             )
@@ -561,18 +579,24 @@ def create_match(
         )
     ).first()
     if previous is not None:
-        if list(controller_types(previous)) != options[
-            "allowed_controller_types"
-        ] or any(
-            (
-                MapDraft.model_validate(previous.map_draft).model_dump(mode="json")
-                if key == "map_draft" and previous.map_draft is not None
-                else getattr(previous, key)
-            )
-            != value
+        stored = {key: getattr(previous, key) for key in options}
+        if previous.rules is not None:
+            stored["rules"] = MatchRules.model_validate(previous.rules).model_dump()
+        if previous.round_schedule is not None:
+            stored["round_schedule"] = [
+                RoundScheduleEntry.model_validate(entry).model_dump()
+                for entry in previous.round_schedule
+            ]
+        if previous.map_draft is not None:
+            stored["map_draft"] = MapDraft.model_validate(
+                previous.map_draft
+            ).model_dump(mode="json")
+        stored["allowed_controller_types"] = list(controller_types(previous))
+        if any(
+            stored[key] != value
             for key, value in options.items()
             # У ранее сохранённых матчей название могло измениться.
-            if key not in ("allowed_controller_types", "name")
+            if key != "name"
         ):
             raise MatchError(
                 "request_id_reused",
@@ -823,7 +847,7 @@ def advance_round(db: Session, match_id: int) -> tuple[float | None, bool, bool]
             match.map_draft,
             tick_limit=match_tick_limit(match),
             allowed=controller_types(match),
-            rules=match.rules,
+            rules=round_rules(match),
         )
         if running:
             match.status = "countdown"
@@ -1150,13 +1174,13 @@ def mutate(db: Session, team_id: int, action: str, payload: dict, key: str):
                 if data.map_draft
                 else None
             )
-            if data.tick_limit is not None:
-                match.tick_limit = data.tick_limit
-            if data.preparation_minutes is not None:
+            if data.tick_limit is not None or data.preparation_minutes is not None:
                 schedule = [dict(entry) for entry in round_schedule(match)]
-                schedule[match.round_number]["preparation_minutes"] = (
-                    data.preparation_minutes
-                )
+                upcoming = schedule[match.round_number]
+                if data.tick_limit is not None:
+                    upcoming["tick_limit"] = data.tick_limit
+                if data.preparation_minutes is not None:
+                    upcoming["preparation_minutes"] = data.preparation_minutes
                 match.round_schedule = schedule
             changed = True
         elif isinstance(data, SelectSkin):

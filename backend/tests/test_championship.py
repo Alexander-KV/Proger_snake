@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlmodel import Session, SQLModel, create_engine
 
 from backend.matches import (
@@ -11,7 +12,7 @@ from backend.matches import (
     save_online_turn,
     snapshot,
 )
-from backend.models import MatchRound, Team
+from backend.models import Match, MatchRound, Team
 from backend.training.state import (
     ArenaState,
     MatchRules,
@@ -84,9 +85,32 @@ def test_championship_auto_advance_and_standings(tmp_path, monkeypatch):
         "tick_limit": 1,
         "rules": {"championship": True, "mode": "score_attack"},
     }
-    with pytest.raises(MatchError, match="пяти"):
-        act(1, "create_match", round_schedule=schedule + schedule[1:] * 4, **options)
-    match, _, _ = act(1, "create_match", round_schedule=schedule, **options)
+    schedule.extend(schedule[1:] * 18)
+    with pytest.raises(ValidationError, match="round_schedule"):
+        act(1, "create_match", round_schedule=schedule + schedule[1:2], **options)
+    with pytest.raises(MatchError, match="ускорения"):
+        act(
+            1,
+            "create_match",
+            capacity=2,
+            board_size=16,
+            rules={"interval_ms": 500, "accelerating": True},
+            round_schedule=[{"preparation_minutes": 1, "interval_ms": 250}],
+        )
+    schedule[1] = {**schedule[1], "interval_ms": 500, "tick_limit": 2}
+    key = uuid4().hex
+    payload = {**options, "round_schedule": schedule}
+    with Session(engine) as db:
+        match, _, _ = mutate(db, 1, "create_match", payload, key)
+        saved = db.get_one(Match, match)
+        # Прежний формат пропускал значения по умолчанию.
+        saved.rules = {k: v for k, v in saved.rules.items() if k != "scoring"}
+        saved.round_schedule = [
+            {k: v for k, v in entry.items() if v is not None}
+            for entry in saved.round_schedule
+        ]
+        db.commit()
+        assert mutate(db, 1, "create_match", payload, key)[:2] == (match, False)
     target = {"match_id": match}
     view = Subscription(view="lobby", **target)
     for i in (2, 3, 4):
@@ -94,7 +118,7 @@ def test_championship_auto_advance_and_standings(tmp_path, monkeypatch):
     act(1, "start_preparation", **target)
     for i in (2, 3):
         act(i, "submit_version", source="fixture", **target)
-    for number in (1, 2):
+    for number in range(1, 21):
         now += 60
         with Session(engine) as db:
             advance_round(db, match)
@@ -102,18 +126,24 @@ def test_championship_auto_advance_and_standings(tmp_path, monkeypatch):
             advance_round(db, match)
             state = decode_state(db.get_one(MatchRound, match).game["state"])
             assert state.score_attack
+            assert state.tick_limit == (2 if number == 2 else 1)
+            assert state.rules.interval_ms == (500 if number == 2 else 250)
+            current = snapshot(db, 2, view)
+            assert current["rules"]["scoring"] == "points"
+            assert current["tick_duration_ms"] == state.rules.interval_ms
+            assert current["tick_limit"] == state.tick_limit
             snakes = tuple(
                 s.model_copy(update={"score": 10 if s.id == 2 else 0})
                 for s in state.snakes
             )
-            end = state.model_copy(update={"tick": 1, "snakes": snakes})
+            end = state.model_copy(update={"tick": state.tick_limit, "snakes": snakes})
         with Session(engine) as db:
             save_online_turn(
                 db, match, 0, (end, {}, {}, {"2": {"tick": 1, "pending": True}}), now
             )
         with Session(engine) as db:
             result = snapshot(db, 1, view)
-            assert result["status"] == ("preparing" if number == 1 else "finished")
+            assert result["status"] == ("preparing" if number < 20 else "finished")
             assert result["algorithm_sample"] is None
             assert [row["points"] for row in result["standings"]] == [
                 3 * number,
