@@ -76,7 +76,8 @@ export type RoundResult = Pick<
 
 export type MatchRules = {
   championship: boolean
-  scoring?: 'points'
+  scoring?: 'points' | 'wins' | 'score' | 'combined'
+  win_weight?: number
   mode: 'survival' | 'score_attack'
   interval_ms: number
   accelerating: boolean
@@ -95,6 +96,8 @@ export type MatchLobbyData = MatchSummary & {
   rules: MatchRules
   standings: (TeamLabel & {
     points: number
+    wins: number
+    rating?: number
     score: number
     place: number
     played: number
@@ -104,6 +107,14 @@ export type MatchLobbyData = MatchSummary & {
   round_schedule: {
     preparation_minutes: number
     break_before_minutes: number | null
+    map_name?: string | null
+    board_size?: number | null
+    food?: {
+      normal: number | null
+      gold: number | null
+      randomize: boolean
+      replenish: boolean
+    } | null
     tick_limit?: number | null
     interval_ms?: 1000 | 750 | 500 | 300 | 250 | null
   }[]

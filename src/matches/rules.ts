@@ -16,3 +16,17 @@ export const defaultRules: MatchRules = {
   minimum_ms: 250,
   period: 30,
 }
+
+export const scoringLabels = {
+  points: 'Турнирные баллы',
+  wins: 'Количество побед',
+  score: 'Игровые очки',
+  combined: 'Комбинированный рейтинг',
+  separate: 'Без общего зачёта',
+}
+export type Scoring = keyof typeof scoringLabels
+export function scoringTitle(scoring: Scoring, weight: number) {
+  return scoring === 'combined'
+    ? 'Победы ' + weight + '% · игровые очки ' + (100 - weight) + '%'
+    : scoringLabels[scoring]
+}

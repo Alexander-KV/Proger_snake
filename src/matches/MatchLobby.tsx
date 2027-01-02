@@ -1,3 +1,4 @@
+import { scoringTitle } from './rules'
 import { CountdownPausedNotice } from './MatchCountdown'
 import ArchivedRoundResults, { RoundTeamTable } from './ArchivedRoundResults'
 import ModalDialog from '../components/ModalDialog'
@@ -409,6 +410,17 @@ function MatchLobbyContent({
           <div>
             <dt>Раунды</dt>
             <dd>{data.round_schedule.length}</dd>
+          </div>
+        )}
+        {data.rules.championship && (
+          <div>
+            <dt>Общий зачёт</dt>
+            <dd>
+              {scoringTitle(
+                data.rules.scoring ?? 'points',
+                data.rules.win_weight ?? 70,
+              )}
+            </dd>
           </div>
         )}
         <div className="match-lobby-methods">

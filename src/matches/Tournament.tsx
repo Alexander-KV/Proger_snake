@@ -9,7 +9,7 @@ import RoundReplayControls from './RoundReplayControls'
 import PreparationClock from './PreparationClock'
 import { ArenaBoard, ArenaResults } from '../training/ArenaBoard'
 import type { MatchLobbyData, RoundResult } from './socket'
-import { tickDuration } from './rules'
+import { tickDuration, scoringTitle } from './rules'
 import useMatchPlayback from './useMatchPlayback'
 import './tournament.css'
 import './studio.css'
@@ -36,6 +36,12 @@ export function Standings({
   return (
     <section className={lobby ? 'cup-table match-standings' : 'cup-table'}>
       <h2>{final ? 'Итоги чемпионата' : 'Общий зачёт'}</h2>
+      <p>
+        {scoringTitle(
+          data.rules.scoring ?? 'points',
+          data.rules.win_weight ?? 70,
+        )}
+      </p>
       {final && (
         <p className="cup-title">
           {leaders.length
@@ -49,9 +55,11 @@ export function Standings({
             <tr>
               {lobby && <th scope="col">Место</th>}
               <th scope="col">Команда</th>
-              <th scope="col">Игры</th>
+              <th scope="col">Победы</th>
               <th scope="col">Счёт</th>
-              <th scope="col">Очки</th>
+              <th scope="col">
+                {data.rules.scoring === 'combined' ? 'Рейтинг' : 'Баллы'}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -69,10 +77,12 @@ export function Standings({
                   {!lobby && `${row.place}. `}
                   {row.name}
                 </th>
-                <td>{row.played}</td>
+                <td>
+                  {row.wins} / {row.played}
+                </td>
                 <td>{row.score}</td>
                 <td>
-                  <strong key={row.points}>{row.points}</strong>
+                  <strong key={row.points}>{row.rating ?? row.points}</strong>
                 </td>
               </tr>
             ))}
@@ -85,9 +95,10 @@ export function Standings({
   )
 }
 function winners(data: MatchLobbyData) {
-  if (data.status !== 'finished' || data.finish_reason) return []
+  if (data.status !== 'finished') return []
   if (data.rules.championship)
     return data.standings.filter((s) => s.place === 1 && s.played > 0)
+  if (data.finish_reason) return []
   const arena = data.arena
   return arena ? arena.snakes.filter((s) => arena.winners.includes(s.id)) : []
 }

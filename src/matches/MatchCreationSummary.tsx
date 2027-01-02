@@ -4,11 +4,8 @@ import type { PreparedMap } from '../training/api'
 import ControllerMethodList from './ControllerMethodList'
 import type { ControllerType } from './controllerTypes'
 
-type Round = {
-  id: number
-  preparation: number | ''
-  pause: number | '' | null
-}
+import type { Round } from './roundPlan'
+import { RoundMapLabel } from './RoundPlanner'
 
 function SummaryCard({
   title,
@@ -62,6 +59,7 @@ export default function MatchCreationSummary({
   map,
   boardSize,
   rounds,
+  scoringText,
   busy,
   onEdit,
 }: {
@@ -73,15 +71,23 @@ export default function MatchCreationSummary({
   map?: PreparedMap
   boardSize: number
   rounds: Round[]
+  scoringText: string
   busy: boolean
   onEdit: (step: number) => void
 }) {
   const width = map?.arena.width ?? boardSize
   const height = map?.arena.height ?? boardSize
   const totalMinutes = rounds.reduce(
-    (total, round) => total + Number(round.preparation) + Number(round.pause),
+    (total, round, i) =>
+      total + Number(round.preparation) + (i ? Number(round.pause) : 0),
     0,
   )
+  const maxSeconds =
+    totalMinutes * 60 +
+    rounds.reduce(
+      (sum, r) => sum + 3 + (Number(r.ticks) * r.interval) / 1000,
+      0,
+    )
   const roundWord =
     rounds.length === 1 ? 'раунд' : rounds.length <= 4 ? 'раунда' : 'раундов'
 
@@ -104,6 +110,7 @@ export default function MatchCreationSummary({
               <dd>{intervalMs} мс</dd>
             </div>
           </dl>
+          <p>{scoringText}</p>
           <p>Способы создания алгоритма</p>
           <ControllerMethodList
             methods={allowedControllers}
@@ -150,24 +157,43 @@ export default function MatchCreationSummary({
         description={`${rounds.length} ${roundWord}`}
         onEdit={() => onEdit(2)}
       >
-        <table className="match-review-rounds" aria-label="Расписание раундов">
-          <thead>
-            <tr>
-              <th scope="col">Раунд</th>
-              <th scope="col">Перерыв</th>
-              <th scope="col">Подготовка</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rounds.map((round, index) => (
-              <tr key={round.id}>
-                <th scope="row">Раунд {index + 1}</th>
-                <td>{round.pause === null ? '—' : `${round.pause} мин.`}</td>
-                <td>{round.preparation} мин.</td>
+        <div className="plan-scroll">
+          <table
+            className="match-review-rounds"
+            aria-label="Расписание раундов"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Раунд</th>
+                <th scope="col">Карта</th>
+                <th scope="col">Яблоки · обычные + золотые</th>
+                <th scope="col">Перерыв до</th>
+                <th scope="col">Подготовка</th>
+                <th scope="col">Такты</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rounds.map((round, index) => (
+                <tr key={index}>
+                  <th scope="row">Раунд {index + 1}</th>
+                  <td>
+                    <RoundMapLabel map={round.map} />
+                  </td>
+                  <td>
+                    {round.normal} + {round.gold} ·{' '}
+                    {round.randomize ? 'случайно' : 'фиксировано'} ·{' '}
+                    {round.replenish ? 'с восполнением' : 'без восполнения'}
+                  </td>
+                  <td>{index === 0 ? '—' : `${round.pause} мин.`}</td>
+                  <td>{round.preparation} мин.</td>
+                  <td>
+                    {round.ticks} × {round.interval} мс
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <dl className="match-review-total">
           <dt>
             <svg
@@ -189,7 +215,8 @@ export default function MatchCreationSummary({
           <dd>{totalMinutes} мин.</dd>
         </dl>
         <p className="match-review-note">
-          Без учёта продолжительности игровых раундов
+          По расписанию с играми и отсчётами — до {Math.ceil(maxSeconds / 60)}{' '}
+          мин.
         </p>
       </SummaryCard>
     </fieldset>

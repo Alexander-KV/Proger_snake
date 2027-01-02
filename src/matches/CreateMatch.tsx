@@ -1,7 +1,21 @@
 import { maxSnakes, snakeLimit, standardBoardSizes } from '../training/api'
 import MatchCreationSummary from './MatchCreationSummary'
 import { MATCH_NAME_LIMIT } from './title'
-import { defaultRules, intervals } from './rules'
+import RoundPlanner, { AppleFields } from './RoundPlanner'
+import {
+  appleCount,
+  mapProblem,
+  roundPayload,
+  roundProblem,
+  type Round,
+} from './roundPlan'
+import {
+  defaultRules,
+  intervals,
+  scoringLabels,
+  scoringTitle,
+  type Scoring,
+} from './rules'
 import NumberField from '../components/NumberField'
 import { useToast } from '../components/useToast'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
@@ -41,16 +55,12 @@ export default function CreateMatch({
   const [allowedControllers, setAllowedControllers] = useState<
     ControllerType[]
   >(availableControllerTypes)
-  const [rounds, setRounds] = useState([
-    {
-      id: 1,
-      preparation: 10 as number | '',
-      pause: null as number | '' | null,
-    },
-  ])
-  const nextRoundId = useRef(2)
-  const roundPlan = useRef<HTMLDivElement>(null)
-  const showAddedRound = useRef(false)
+  const [count, setCount] = useState<number | ''>(1)
+  const [scoring, setScoring] = useState<Scoring>('points')
+  const [weight, setWeight] = useState(70)
+  const [editingRound, setEditingRound] = useState<number | null>(null)
+  const [defaults, setDefaults] = useState<Partial<Round>>({})
+  const [changes, setChanges] = useState<Record<number, Partial<Round>>>({})
   const [tickLimit, setTickLimit] = useState<number | ''>(300)
   const [boardSize, setBoardSize] = useState(24)
   const [custom, setCustom] = useState<PreparedMap>()
@@ -68,12 +78,55 @@ export default function CreateMatch({
     }
   }, [step])
 
-  useLayoutEffect(() => {
-    if (showAddedRound.current && roundPlan.current) {
-      showAddedRound.current = false
-      roundPlan.current.scrollLeft = roundPlan.current.scrollWidth
+  const baseMap = custom ?? boardSize
+  const common: Round = {
+    map: baseMap,
+    ticks: tickLimit,
+    interval: intervalMs,
+    preparation: 10,
+    pause: 5,
+    normal: appleCount(baseMap, 'normal'),
+    gold: appleCount(baseMap, 'gold'),
+    randomize: true,
+    replenish: true,
+    ...defaults,
+  }
+  const rounds = Array.from(
+    { length: Math.max(1, Math.min(20, Math.floor(Number(count)))) },
+    (_, index) => {
+      const map = changes[index]?.map ?? baseMap
+      return {
+        ...common,
+        map,
+        normal: defaults.normal ?? appleCount(map, 'normal'),
+        gold: defaults.gold ?? appleCount(map, 'gold'),
+        ...changes[index],
+      }
+    },
+  )
+  const commonProblem = mapProblem(common, capacity)
+  const problems = rounds.map((round, i) => roundProblem(round, capacity, i))
+  const invalid = problems.findIndex(Boolean)
+  const problem =
+    invalid < 0 ? '' : 'Раунд ' + (invalid + 1) + '. ' + problems[invalid]
+  const championship = rounds.length > 1 && scoring !== 'separate'
+  const scoringText = championship
+    ? scoringTitle(scoring, weight)
+    : 'Итоги по раундам'
+
+  function updateCommon(values: Partial<Round>) {
+    setDefaults({ ...defaults, ...values })
+    optionsChanged()
+  }
+  function update(indices: number[], values: Partial<Round> | null) {
+    const next = { ...changes }
+    for (const index of indices) {
+      if (values === null) delete next[index]
+      else next[index] = { ...next[index], ...values }
     }
-  }, [rounds.length])
+    setChanges(next)
+    optionsChanged()
+  }
 
   const editing = mapPanel === 'new' || mapPanel === 'edit'
   const compatible =
@@ -102,12 +155,15 @@ export default function CreateMatch({
     event.preventDefault()
     if (
       busy ||
+      editingRound !== null ||
+      (step >= 2 && problem) ||
       !allowedControllers.length ||
       (step === 1 && (mapPanel || !compatible))
     )
       return
+    if (step === 2 && count !== rounds.length) return
     if (step < steps.length - 1) {
-      if (returnToReview && compatible) {
+      if (returnToReview && compatible && !problem) {
         setReturnToReview(false)
         navigate(steps.length - 1)
       } else {
@@ -125,12 +181,17 @@ export default function CreateMatch({
           name: name.trim() || null,
           capacity,
           allowed_controller_types: allowedControllers,
-          rules: { ...defaultRules, interval_ms: intervalMs },
+          rules: {
+            ...defaultRules,
+            interval_ms: intervalMs,
+            championship,
+            scoring: championship ? scoring : 'points',
+            win_weight: weight,
+          },
           ...(custom ? { map_draft: custom.draft } : { board_size: boardSize }),
-          round_schedule: rounds.map(({ preparation, pause }) => ({
-            preparation_minutes: preparation,
-            break_before_minutes: pause,
-          })),
+          round_schedule: rounds.map((round, i) =>
+            roundPayload(round, i, common),
+          ),
           tick_limit: tickLimit,
         },
         key.current,
@@ -361,96 +422,105 @@ export default function CreateMatch({
                 </label>
               </div>
             )}
+            {!mapPanel && (
+              <fieldset className="plan-food">
+                <legend>Яблоки</legend>
+                <AppleFields round={common} change={updateCommon} />
+                {commonProblem && compatible && (
+                  <p className="match-error" role="alert">
+                    {commonProblem}
+                  </p>
+                )}
+                <p className="match-muted">
+                  По умолчанию количество берётся с каждой карты. Введённые
+                  значения применяются ко всем раундам. На превью показан пример
+                  размещения.
+                </p>
+                <button
+                  type="button"
+                  className="match-link"
+                  onClick={() => {
+                    const next = { ...defaults }
+                    delete next.normal
+                    delete next.gold
+                    setDefaults(next)
+                    optionsChanged()
+                  }}
+                >
+                  Вернуть количество с карт
+                </button>
+              </fieldset>
+            )}
           </div>
         ) : step === 2 ? (
           <>
-            <div className="match-round-plan" ref={roundPlan}>
-              {rounds.map((round, index) => (
-                <div className="match-round-plan-entry" key={round.id}>
-                  {round.pause !== null && (
-                    <fieldset className="match-round-card">
-                      <legend>Перерыв</legend>
-                      <NumberField
-                        label="Отдых, мин."
-                        min={0}
-                        max={120}
-                        required
-                        value={round.pause}
-                        onValueChange={(pause) => {
-                          setRounds(
-                            rounds.map((entry) =>
-                              entry.id === round.id
-                                ? { ...entry, pause }
-                                : entry,
-                            ),
-                          )
-                          optionsChanged()
-                        }}
-                      />
-                    </fieldset>
-                  )}
-                  <fieldset className="match-round-card">
-                    <legend>Раунд {index + 1}</legend>
-                    <NumberField
-                      label={
-                        index === 0
-                          ? 'Написание алгоритмов, мин.'
-                          : 'Доработка алгоритмов, мин.'
-                      }
-                      min={1}
-                      max={120}
-                      required
-                      value={round.preparation}
-                      onValueChange={(preparation) => {
-                        setRounds(
-                          rounds.map((entry) =>
-                            entry.id === round.id
-                              ? { ...entry, preparation }
-                              : entry,
-                          ),
-                        )
-                        optionsChanged()
-                      }}
-                    />
-                    {rounds.length > 1 && (
-                      <button
-                        type="button"
-                        className="match-button"
-                        onClick={() => {
-                          setRounds(
-                            rounds
-                              .filter((entry) => entry.id !== round.id)
-                              .map((entry, position) =>
-                                position === 0
-                                  ? { ...entry, pause: null }
-                                  : entry,
-                              ),
-                          )
-                          optionsChanged()
-                        }}
-                      >
-                        Удалить раунд
-                      </button>
-                    )}
-                  </fieldset>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="match-button"
-              disabled={rounds.length >= 20}
-              onClick={() => {
-                showAddedRound.current = true
-                setRounds([
-                  ...rounds,
-                  { id: nextRoundId.current++, preparation: 10, pause: 5 },
-                ])
+            <RoundPlanner
+              rounds={rounds}
+              common={common}
+              capacity={capacity}
+              count={count}
+              setCount={(value) => {
+                setCount(value)
                 optionsChanged()
               }}
-            >
-              Добавить раунд
-            </button>
+              update={update}
+              updateCommon={updateCommon}
+              editing={editingRound}
+              setEditing={setEditingRound}
+            />
+            {editingRound === null && rounds.length > 1 && (
+              <div
+                className="plan-scoring match-settings"
+                onChange={optionsChanged}
+              >
+                <label>
+                  <span>Система зачёта</span>
+                  <select
+                    value={scoring}
+                    onChange={(e) => setScoring(e.target.value as Scoring)}
+                  >
+                    {Object.entries(scoringLabels).map(([key, title]) => (
+                      <option key={key} value={key}>
+                        {title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {scoring === 'combined' && (
+                  <label>
+                    <span>{scoringText}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={weight}
+                      onChange={(e) => setWeight(Number(e.target.value))}
+                    />
+                  </label>
+                )}
+                <p className="match-muted">
+                  {
+                    {
+                      points:
+                        '3 балла за победу, 1 за другое участие, 0 за пропуск. При равенстве сравниваются игровые очки.',
+                      wins: 'Побеждает команда с наибольшим числом побед. При равенстве решают игровые очки.',
+                      score:
+                        'Учитывается сумма очков за яблоки. При равенстве решает число побед.',
+                      combined:
+                        'Складываются взвешенные доли побед и очков от лучшей суммы. При равенстве решают победы, затем очки.',
+                      separate:
+                        'Победители определяются в каждом раунде отдельно.',
+                    }[scoring]
+                  }
+                </p>
+              </div>
+            )}
+            {problem && (
+              <p role="alert" className="match-error">
+                {problem}
+              </p>
+            )}
           </>
         ) : (
           <MatchCreationSummary
@@ -462,6 +532,7 @@ export default function CreateMatch({
             map={custom}
             boardSize={boardSize}
             rounds={rounds}
+            scoringText={scoringText}
             busy={busy}
             onEdit={(target) => {
               setReturnToReview(true)
@@ -470,7 +541,7 @@ export default function CreateMatch({
           />
         )}
       </section>
-      {!(step === 1 && mapPanel) && (
+      {editingRound === null && !(step === 1 && mapPanel) && (
         <div className="match-actions">
           <button
             type="button"
@@ -491,11 +562,12 @@ export default function CreateMatch({
               busy ||
               !allowedControllers.length ||
               (step === 1 && !compatible) ||
+              (step >= 2 && !!problem) ||
               (step === steps.length - 1 && !online)
             }
           >
             {step < steps.length - 1
-              ? returnToReview && compatible
+              ? returnToReview && compatible && !problem
                 ? 'К проверке настроек'
                 : 'Далее'
               : busy
